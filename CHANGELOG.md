@@ -6,6 +6,10 @@
 
 ## 2026-11-22
 
+- 重构 `sibs` 驾驶状态机与 `log` 25MB 自动分片（`selfblox.lua` `VERSION` 升至 `26.11.22.2.122`）：
+  - **修复「倒车无法触发解除急刹」并重构 `carTick`**：将 `carTick` 拆分为 `syncVehicle`、`flyStep`、`steerStep`、`driveStep` 与共享 `aimRay`；`driveStep` 改用边沿就绪状态 `brakeArmed`，油门（`acc`）与倒车（`dec` / 负 `Throttle`）均可触发 `W.brake(false)` 并当帧直通驱动（`cfly` 飞车模式同步解除），避免按住踏板点下急刹立刻自消、也解决倒车一直锁死急刹的问题；
+  - **新增 25MB 自动切片（`logslice`，默认开）**：`log` 新增持久化开关 `25MB切片`（`logslice`，`def = true`），当 `logmax == 0` 时自动按 `SLICE_KB = 24000`（`24,576,000` B，严格低于 25MB/25MiB 上传上限）将已满日志按序归档为 `Selfblox_log_001.txt`、`Selfblox_log_002.txt`…（启动若检测到存量超限 `Selfblox_log.txt` 亦自动按行切分后再续写，无需删旧 `Selfblox.json`）；
+  - **公共判定收敛与静态清理**：将重复的人物判定 `isChar` 提至公共区供 `gun`/`sibs`/`aim` 共用，重命名 `moc` 内部 `body()` 为 `charBody()` 消除对 UI `body` 的遮蔽，并补齐 `flat`/`hint`/`pierceCast`/`setWall`/`part` 的显式返回与 `; break` 语法清理。
 - 基于真机 28 MB 分片日志（`Selfblox_log_00.txt` + `Selfblox_log_01.txt`，`26.11.21.2.120` @ `place=3678761576`）修复 4 项实测问题（`selfblox.lua` `VERSION` 升至 `26.11.22.1.121`）：
   - **消除 `ui` 明细 16 MB / 58s 刷屏**：`uiProbe()` 新增去坐标结构签名 `uiSig`（`#inv:#uiFound:Parent/Name:Class`），`uiTxt()` 与 `ui` `DUMP(forLog)` 按 `uiSig` 去重，界面 1px 动画或叠层抖动不再重复写入 10129 行 `ui dump` 与 16 KB `moc` 行内清单（手动「诊断打包」仍完整输出）；
   - **消除 `grab` 明细 5.68 MB 刷屏**：`grabLines(forLog)` 签名移除走动时进出扫描半径的锚定地形总数 `nA`，未启用抓取时仅以 `nL > 0` 判变化，避免飞行弹丸与树丛进出每 0.2s 重刷 900 行；

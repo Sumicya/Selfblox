@@ -2,5 +2,6 @@
 Selfblox.json
 Selfblox_log.txt
 Selfblox_log.prev.txt
+Selfblox_log_*.txt
 selfblox_dump.txt
 __pycache__/

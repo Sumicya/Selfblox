@@ -2,7 +2,7 @@
 --
 -- Copyright (C) 2026 Sumicya
 -- SPDX-License-Identifier: GPL-3.0-or-later
--- 修改记录: 2026-11-22 基于 28MB 真机分片日志修复 gun 误匹配自身配置表/NoAmmo/fields 泄漏及 ui/grab 明细抖动刷屏 (GPL-3 §5)
+-- 修改记录: 2026-11-22 重构 sibs 驾驶/刹车状态机（倒车也可解除急刹）与 log 25MB 自动分片，清理公共判定与冗余 (GPL-3 §5)
 -- 本程序是自由软件: 你可以按自由软件基金会发布的 GNU 通用公共许可证第 3 版(或你选择的更高版本)重新分发和/或修改它。
 -- 本程序的发布是希望它有用, 但不含任何担保; 甚至不含对适销性或特定用途适用性的默示担保。详见 GNU 通用公共许可证。
 -- 你应当随本程序收到一份 GNU 通用公共许可证副本(仓库里的 LICENSE); 如果没有, 见 <https://www.gnu.org/licenses/>。
@@ -23,7 +23,7 @@
 --   语法基线就是 Luau(运行环境就是它): 26.10.5.28 起用了字符串插值(`{}`)、复合赋值(+= 等)与 if 表达式(if c then a else b),
 --            Lua 5.4 / fengari 都解析不了; 语法检查用官方 Luau 在 /tmp 里临时编, 不入库
 
-local VERSION = "26.11.22.1.121" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8); 标签是 v<VERSION>, 打标签要先获主人授权
+local VERSION = "26.11.22.2.122" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8); 标签是 v<VERSION>, 打标签要先获主人授权
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -65,11 +65,12 @@ local function mk(cls, props, parent) local i = Instance.new(cls); for k, v in p
 local function tap(i) return i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 end
 local function hum() local c = me.Character; return c and c:FindFirstChildOfClass("Humanoid") end
 local function mine(d) local c = me.Character; return c ~= nil and (d == c or d:IsDescendantOf(c)) end -- 零件是不是我人物的: 重生那几秒 Character 是 nil, 直接 IsDescendantOf(nil) 在真引擎里会抛错
+local function isChar(p) local m = p and p:FindFirstAncestorOfClass("Model"); return m ~= nil and m:FindFirstChildOfClass("Humanoid") ~= nil end
 local function root() local c = me.Character; return c and (c:FindFirstChild("HumanoidRootPart") or c:FindFirstChild("Root")) end
-local function flat(v) v = Vector3.new(v.X, 0, v.Z); if v.Magnitude > 1e-3 then return v.Unit end end
+local function flat(v) v = Vector3.new(v.X, 0, v.Z); if v.Magnitude > 1e-3 then return v.Unit end; return nil end
 local function reclipAll(col) for d in pairs(col) do if d.Parent then d.CanCollide = true end end; table.clear(col) end -- 穿墙还原: moc/sibs 原来各写了一份一模一样的
 local function nn(v) return tonumber(v) or 0 end -- 诊断/日志里的引擎数字: 拿不到就 0, 不能因为一个属性缺失把整份 dump 弄炸
-local function hint(name, list) name = name:lower(); for _, h in ipairs(list) do if name:find(h, 1, true) then return h end end end
+local function hint(name, list) name = name:lower(); for _, h in ipairs(list) do if name:find(h, 1, true) then return h end end; return nil end
 local function idx(t, k) return t[k] end
 local function fmt(v, depth)
 	local t = typeof(v)
@@ -317,9 +318,10 @@ do -- ═════════ 动: 角色 (速度 / 飞行 / 高跳 / 旋转
 	local base = setmetatable({}, { __mode = "k" }) -- humanoid -> 原始 WalkSpeed/JumpPower/JumpHeight
 	local col = setmetatable({}, { __mode = "k" }) -- 穿墙前 CanCollide=true 的部件
 	local prompts = setmetatable({}, { __mode = "k" }) -- prompt -> 原始属性
-	local function body() -- 角色在场才干活: 返回 character, humanoid, root
+	local function charBody() -- 角色在场才干活: 返回 character, humanoid, root (避免与外层 UI frame `body` 同名遮蔽)
 		local c, h, r = me.Character, hum(), root()
 		if c and h and r and r:IsDescendantOf(workspace) then return c, h, r end
+		return nil, nil, nil
 	end
 
 	local function baseOf(h) local b = base[h]; if not b then b = { h.WalkSpeed, h.JumpPower, h.JumpHeight }; base[h] = b end; return b end
@@ -501,7 +503,7 @@ do -- ═════════ 动: 角色 (速度 / 飞行 / 高跳 / 旋转
 		-- 16KB 是护栏不是筛选: 日志超 S.logmax 就整个重写, 上千物件的清单会把速度样本全冲掉。砍了几个明写出来。
 		local parts, used, cut = {}, 0, 0
 		for i, s in ipairs(inv) do
-			if used + #s > 16384 then cut = #inv - i + 1 break end
+			if used + #s > 16384 then cut = #inv - i + 1; break end
 			parts[#parts + 1] = s
 			used += #s + 1
 		end
@@ -597,16 +599,16 @@ do -- ═════════ 动: 角色 (速度 / 飞行 / 高跳 / 旋转
 	end
 
 	local function stopMove() -- 关速度 / 切模式时收尾: doSpeed 的一次性归零靠 moving, 而 set 里把 moving 清了它就再也不会跑, 残余速度得在这里自己清
-		local _, _, r = body(); if r then local v = r.AssemblyLinearVelocity; r.AssemblyLinearVelocity = Vector3.new(0, v.Y, 0) end
+		local _, _, r = charBody(); if r then local v = r.AssemblyLinearVelocity; r.AssemblyLinearVelocity = Vector3.new(0, v.Y, 0) end
 		moving = false
 		lastPos = nil -- cframe 门的位置基准也作废: 不清的话重开那一刻会拿旧位置算出一大步位移, 照着 -d 把人拽回去
 	end
-	local function speedTick(dt) local _, h, r = body(); if h and not h.SeatPart and h.Health > 0 then doSpeed(r, h, dt) end end
-	local function flyTick() local _, h, r = body(); if h then if h.SeatPart then W.fly(false) else doFly(r, h) end end end
-	local function jumpTick() local _, h = body(); if h then baseOf(h); if h.UseJumpPower then h.JumpPower = S.jump else h.JumpHeight = S.jump end end end
-	local function spinTick() local _, h, r = body(); if h then if h.SeatPart then if spinAV then stopSpin() end else doSpin(r) end end end
-	local function clipTick() local c = body(); if c then noclip(c) end end
-	local function nvTick() if body() and os.clock() - nvT > 0.5 then nvT = os.clock(); nvOn() end end -- 游戏会重置光照, 半秒补一次
+	local function speedTick(dt) local _, h, r = charBody(); if h and not h.SeatPart and h.Health > 0 then doSpeed(r, h, dt) end end
+	local function flyTick() local _, h, r = charBody(); if h then if h.SeatPart then W.fly(false) else doFly(r, h) end end end
+	local function jumpTick() local _, h = charBody(); if h then baseOf(h); if h.UseJumpPower then h.JumpPower = S.jump else h.JumpHeight = S.jump end end end
+	local function spinTick() local _, h, r = charBody(); if h then if h.SeatPart then if spinAV then stopSpin() end else doSpin(r) end end end
+	local function clipTick() local c = charBody(); if c then noclip(c) end end
+	local function nvTick() if charBody() and os.clock() - nvT > 0.5 then nvT = os.clock(); nvOn() end end -- 游戏会重置光照, 半秒补一次
 	feature{ kind = "page", id = "moc", tab = "动", info = function() -- 摇杆在这里现读, 不在 doSpeed 里缓存: 速度关着也要能看出摇杆到底回没回中
 		-- stick() 必须在这儿也调一次。上一版 info 只读 doSpeed 留下的 stickFrom/stickRaw, 而 doSpeed 只在速度开着时跑,
 		-- 于是 26.10.15.4.62 那份日志前 90 条全是「模块=无(还没探过)」—— 探针根本没跑, 白等 18 秒才看到真成因。
@@ -750,10 +752,6 @@ do -- ═════════ 枪: 无限子弹 / 子弹穿墙 / 探针报�
 	-- 穿墙: 只拦游戏脚本发起的 workspace.Raycast (checkcaller 滤掉执行器脚本); 内部用点调用绕过 __namecall, 天然无递归
 	local rp = RaycastParams.new()
 	rp.FilterType = Enum.RaycastFilterType.Exclude
-	local function isChar(p)
-		local m = p and p:FindFirstAncestorOfClass("Model")
-		return m ~= nil and m:FindFirstChildOfClass("Humanoid") ~= nil
-	end
 	local function pierceCast(origin, dir, params)
 		local res = workspace.Raycast(workspace, origin, dir, params) -- 点调用不走 __namecall
 		stat.rays += 1
@@ -781,12 +779,13 @@ do -- ═════════ 枪: 无限子弹 / 子弹穿墙 / 探针报�
 		if v then
 			if not hooked then
 				if not ncAdd("gun", { Raycast = true }, function(self, _, origin, dir, params)
-					if self ~= workspace or not F.gwall then return end
-					if checkcaller and checkcaller() then return end
-					if typeof(origin) ~= "Vector3" or typeof(dir) ~= "Vector3" then return end
+					if self ~= workspace or not F.gwall then return nil end
+					if checkcaller and checkcaller() then return nil end
+					if typeof(origin) ~= "Vector3" or typeof(dir) ~= "Vector3" then return nil end
 					local ok, res = pcall(pierceCast, origin, dir, params)
 					if ok then return table.pack(res) end
 					warn(`[Selfblox] gun raycast: {tostring(res)}`)
+					return nil
 				end) then
 					toast("执行器没有 hookmetamethod")
 					return false
@@ -844,7 +843,7 @@ end
 do -- ═════════ 车: 载具 (坐着 = 控制座位所在装配体; 没坐 = 准星"换车"锁定 / 自动绑最近的空座位) ═════════
 	S.turncap, S.hornkey, S.carmaxstuds, S.carswap = opt("turncap", 1), opt("hornkey", "H"), opt("carmaxstuds", 150), opt("carswap", true) -- 只读配置 (没有面板控件) -- maxstuds: 装配体外径超过这个数就不当成车(是地图/大容器). 量装配体不量 Model 容器: 车直接挂在超大容器里也认得出来
 	local picked, pickSeat, pickPath, autoPick, curSeat, curMax, att, vf, lv, clipCar, lastCar, lastAnch
-	local target, statT, autoT, swapT = 0, 0, 0, 0
+	local target, statT, autoT, swapT, brakeArmed = 0, 0, 0, 0, false
 	local lamps, lampSaved, col = {}, setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
 	local lampGen = 0 -- 闪灯按住循环的代号: 松手/卸载时让旧循环当场作废
 	local rp = RaycastParams.new()
@@ -899,6 +898,7 @@ do -- ═════════ 车: 载具 (坐着 = 控制座位所在装配
 			if node and node:IsA("BasePart") then picked = node; toast(`车被换掉, 自动更到 {node.Name}`) end
 		end
 		if picked and picked:IsDescendantOf(workspace) then return picked, pickSeat end
+		return nil, nil
 	end
 	local function scopeOf(p) -- 载具范围: 往上第一个"带座位"的 Model; 没有就取最近一个"尺寸像载具"的 Model; 绝不爬到整个街区
 		if not p then return nil end
@@ -994,11 +994,15 @@ do -- ═════════ 车: 载具 (坐着 = 控制座位所在装配
 	local okHorn, HORN = pcall(function() return Enum.KeyCode[S.hornkey] end) -- 存档里 hornkey 大小写写错时 Enum 索引直接抛错; horn 在卸载路径上, 不能让它炸
 	if not okHorn or not HORN then HORN = Enum.KeyCode.H end
 	local function horn(v) VIM:SendKeyEvent(v, HORN, false, game) end
-	local function pick()
+	local function aimRay()
 		local cam = workspace.CurrentCamera
-		if not cam then toast("相机尚未就绪"); return end
+		if not cam then return nil, false end
 		rp.FilterDescendantsInstances = { me.Character }
-		local hit = workspace.Raycast(workspace, cam.CFrame.Position, cam.CFrame.LookVector * 5000, rp) -- 点调用: 不被 gun 穿墙钩子改写
+		return workspace.Raycast(workspace, cam.CFrame.Position, cam.CFrame.LookVector * 5000, rp), true -- 点调用: 不被 gun 穿墙钩子改写
+	end
+	local function pick()
+		local hit, hasCam = aimRay()
+		if not hasCam then toast("相机尚未就绪"); return end
 		if not hit then toast("准星前面没东西"); return end
 		local inst = hit.Instance
 		if inst:FindFirstAncestorOfClass("Model") == nil and not inst:IsA("BasePart") then toast("打中的不是部件"); return end
@@ -1009,7 +1013,7 @@ do -- ═════════ 车: 载具 (坐着 = 控制座位所在装配
 			node = node:FindFirstAncestorOfClass("Model")
 		end
 		local r = (s or inst).AssemblyRootPart
-		if inst:FindFirstAncestorOfClass("Model") and inst:FindFirstAncestorOfClass("Model"):FindFirstChildOfClass("Humanoid") then toast("打中的是人, 不是车"); return end
+		if isChar(inst) then toast("打中的是人, 不是车"); return end
 		if not s then -- 没座位才要判"是不是地图". 量将要绑的那个装配体, 不量祖先 Model: 车直接挂在超大容器 Model 里时, 量容器会把真车一起拒掉 (= "新构建绑不上车")
 			local span, mass = asmDims(r)
 			if span > S.carmaxstuds then toast(string.format("打中的是地图/大容器, 不是车 (装配体外径 %.0f 格 > 上限 %d, 质量 %.0f)", span, S.carmaxstuds, mass)); return end -- 数字打进提示: 下次误拒/漏拒, 报告自己就能说明为什么
@@ -1095,7 +1099,7 @@ do -- ═════════ 车: 载具 (坐着 = 控制座位所在装配
 		applyDrag()
 	end
 
-	local function carTick(dt)
+	local function syncVehicle() -- 座位限速接管、自动绑车、锚定件改绑、状态提示与诊断快照缓存
 		local s = seat()
 		if s ~= curSeat then -- 换座: 还原旧座限速, 新座解限速, 灯重挂
 			if curSeat and curMax then curSeat.MaxSpeed = curMax end
@@ -1107,8 +1111,8 @@ do -- ═════════ 车: 载具 (坐着 = 控制座位所在装配
 		if s and autoPick then picked, pickSeat, pickPath, autoPick = nil, nil, nil, false end -- 坐下了: 座位优先, 自动绑的作废; 下车后再找最近的
 		local p, sp = part()
 		if not p and not s and F.carauto and os.clock() - autoT > 1 then autoT = os.clock(); autoBind(); p, sp = part() end -- 一进游戏就绑: 没坐没锁时每秒找一次
-		if p and not sp and p.Anchored and S.carswap and os.clock() - swapT > 1 then swapT = os.clock() -- 改绑跟 autoBind 一样每秒一次: 原来每帧都做一次 30 格球查询 + 逐件量装配体, 而锚定件一锚就是好几秒, 白烧帧. 代价是改绑最多晚 1 秒
-			-- 没座位的锚定件(还没解锁/装饰件): 就近改绑到能推的那件. 有座位的车不改绑: 座位所在装配体就是车, 锚着就等游戏解锁
+		if p and not sp and p.Anchored and S.carswap and os.clock() - swapT > 1 then
+			swapT = os.clock() -- 改绑跟 autoBind 一样每秒一次, 避免每帧做 30 格球查询 + 装配体遍历
 			local cand = heavyNear(p)
 			if cand and cand ~= p then
 				picked, pickSeat, pickPath = cand, nil, cand:GetFullName()
@@ -1117,50 +1121,85 @@ do -- ═════════ 车: 载具 (坐着 = 控制座位所在装配
 			end
 		end
 		track.Visible = p ~= nil
-		if not p then detach(); if clipCar then reclip() end; return end
-		attach(p) -- 锚定的车照样绑: 早先的实现一锚定就直接 return, 所以"要动一会(等游戏解锁)才能绑上"
-		local anch = p.Anchored -- 锚定 = 引擎不让推, 只能等游戏自己解锁; 滑条转向走 CFrame 照样有效
+		if not p then detach(); if clipCar then reclip() end; return nil, nil, nil end
+		attach(p) -- 锚定的车照样绑, 等游戏解锁后推力直接生效
+		local anch = p.Anchored
 		if anch ~= lastAnch then
-			if lastAnch and not anch then toast("车解锁了, 推力生效") end -- 之前锚着现在放开 = 游戏把车交出来了
+			if lastAnch and not anch then toast("车解锁了, 推力生效") end
 			lastAnch = anch
 		end
 		local m = model()
-		if lastCar then lastCar.p, lastCar.s, lastCar.m, lastCar.path = p, s, m, p:GetFullName() else lastCar = { p = p, s = s, m = m, path = p:GetFullName() } end -- 诊断打包用: 哪怕打包时已经下车
+		if lastCar then lastCar.p, lastCar.s, lastCar.m, lastCar.path = p, s, m, p:GetFullName() else lastCar = { p = p, s = s, m = m, path = p:GetFullName() } end
+		return p, sp, { s = s, m = m, anch = anch }
+	end
+	local function flyStep(p, fwd, anch, acc, dec) -- 飞车: 摇杆(前后左右) + 面板按钮都吃; 松手悬停
+		if not lv then lv = mk("LinearVelocity", { Attachment0 = att, MaxForce = math.huge, VectorVelocity = Vector3.zero, RelativeTo = Enum.ActuatorRelativeTo.World }, att) end
+		local mv = moveVec()
+		local dir = fwd * math.clamp(-mv.Z + ((if acc then 1 else 0)) - ((if dec then 1 else 0)), -1, 1) + (flat(p.CFrame.RightVector) or Vector3.xAxis) * math.clamp(mv.X, -1, 1)
+		if dir.Magnitude > 1 then dir = dir.Unit end
+		lv.VectorVelocity = anch and Vector3.zero or (dir * S.carfly + Vector3.yAxis * (S.carfly * (((if F.cup then 1 else 0)) - ((if F.cdown then 1 else 0)))))
+		vf.Force = Vector3.zero
+	end
+	local function steerStep(p, v, hv, fwd, spd, gst, st, dt) -- 转向: 游戏自带 Steer 让它自己转, 只叠加滑条多出来的部分
+		local extra = st - gst
+		if math.abs(extra) <= 0.02 then return end
+		p.CFrame = CFrame.fromAxisAngle(Vector3.yAxis, -extra * S.turn * math.clamp(spd / 25, 0.2, S.turncap) * dt) * p.CFrame.Rotation + p.Position
+		if spd > 1 then
+			local dir = hv:Dot(fwd) < 0 and -fwd or fwd
+			p.AssemblyLinearVelocity = hv.Unit:Lerp(dir, math.min(dt * S.grip, 1)).Unit * spd + Vector3.yAxis * v.Y
+		end
+	end
+	local function driveStep(p, v, hv, fwd, mass, anch, acc, dec) -- 急刹/油门/倒车/定速状态机: 前进和倒车都可解除急刹
+		if F.brake then
+			if not acc and not dec then
+				brakeArmed = true
+				brakeNow(p, v)
+				target = 0
+				vf.Force = Vector3.zero
+				return
+			elseif brakeArmed then
+				W.brake(false) -- 前进或倒车均自动解除急刹, 并当帧立即进入驱动分支
+				brakeArmed = false
+			else
+				brakeNow(p, v) -- 按住踏板期间刚点下急刹: 等松脚完成驻车后再允许下次踩下解除
+				target = 0
+				vf.Force = Vector3.zero
+				return
+			end
+		else
+			brakeArmed = false
+		end
+		local f, push = mass * S.acc, Vector3.zero
+		if acc and dec then brakeNow(p, v)
+		elseif acc then push = fwd * f
+		elseif dec then push = -fwd * (f * ((if hv:Dot(fwd) > 3 then 2 else 1))) -- 前进中双倍刹, 停稳或倒车态直接给倒车推力
+		elseif F.cruise then push = fwd * math.clamp((target - hv:Dot(fwd)) * mass * 2, -f, f) end
+		if not F.cruise then target = hv:Dot(fwd) end
+		vf.Force = if anch then Vector3.zero else push
+	end
+	local function carTick(dt)
+		local p, sp, meta = syncVehicle()
+		if not p then return end
 		local v = p.AssemblyLinearVelocity
 		local hv = Vector3.new(v.X, 0, v.Z)
 		local spd, mass, fwd = hv.Magnitude, p.AssemblyMass, facing()
 		local gst, thr, st = 0, 0, steer()
-		if sp and sp:IsA("VehicleSeat") then gst, thr, st = sp.Steer, sp.Throttle, math.clamp(st + sp.Steer, -1, 1) end -- 游戏自带的手机油门/方向盘也吃
+		if sp and sp:IsA("VehicleSeat") then gst, thr, st = sp.Steer, sp.Throttle, math.clamp(st + sp.Steer, -1, 1) end
 		local acc, dec = F.accel or thr > 0, F.decel or thr < 0
-		if os.clock() - statT > 0.2 then statT = os.clock(); say("car_status", `{(m and m.Name or p.Name)} · {(math.floor(spd + 0.5))}{((if s then "" else " · 准星锁定"))}{((if anch then " · 锚定(等游戏解锁)" else ""))}{(F.carclip and not F.carclipall and #clipList > 0 and not clipWheels and " · 穿墙没认到轮子(按最低块兜底)" or "")}`) end
+		if os.clock() - statT > 0.2 then
+			statT = os.clock()
+			say("car_status", `{(meta.m and meta.m.Name or p.Name)} · {(math.floor(spd + 0.5))}{((if meta.s then "" else " · 准星锁定"))}{((if meta.anch then " · 锚定(等游戏解锁)" else ""))}{(F.carclip and not F.carclipall and #clipList > 0 and not clipWheels and " · 穿墙没认到轮子(按最低块兜底)" or "")}`)
+		end
 		if F.carclipall then noclip(p, true) elseif F.carclip then noclip(p, false) elseif clipCar then reclip() end
-		if F.cfly then -- 飞车: 摇杆(前后左右) + 面板按钮都吃; 松手悬停
-			if not lv then lv = mk("LinearVelocity", { Attachment0 = att, MaxForce = math.huge, VectorVelocity = Vector3.zero, RelativeTo = Enum.ActuatorRelativeTo.World }, att) end
-			local mv = moveVec() -- 摇杆: 前推 Z=-1, 右推 X=1
-			local dir = fwd * math.clamp(-mv.Z + ((if acc then 1 else 0)) - ((if dec then 1 else 0)), -1, 1) + (flat(p.CFrame.RightVector) or Vector3.xAxis) * math.clamp(mv.X, -1, 1)
-			if dir.Magnitude > 1 then dir = dir.Unit end
-			lv.VectorVelocity = anch and Vector3.zero or (dir * S.carfly + Vector3.yAxis * (S.carfly * (((if F.cup then 1 else 0)) - ((if F.cdown then 1 else 0)))))
-			vf.Force = Vector3.zero
+		if F.cfly then
+			if F.brake then
+				if not acc and not dec then brakeArmed = true elseif brakeArmed then W.brake(false); brakeArmed = false end
+			else brakeArmed = false end
+			flyStep(p, fwd, meta.anch, acc, dec)
 			return
 		elseif lv then lv:Destroy(); lv = nil end
-		-- 转向: 游戏自己的 Steer 那部分让它自己转, 我们只转滑条多出来的部分, 不重复
-		local mine = st - gst
-		if math.abs(mine) > 0.02 then -- 停着也能转(原地打方向), 不再等车动起来
-			p.CFrame = CFrame.fromAxisAngle(Vector3.yAxis, -mine * S.turn * math.clamp(spd / 25, 0.2, S.turncap) * dt) * p.CFrame.Rotation + p.Position -- turncap = 转向速率随速度放大的上限
-			if spd > 1 then
-				local dir = hv:Dot(fwd) < 0 and -fwd or fwd
-				p.AssemblyLinearVelocity = hv.Unit:Lerp(dir, math.min(dt * S.grip, 1)).Unit * spd + Vector3.yAxis * v.Y
-			end
-		end
-		local f, push = mass * S.acc, Vector3.zero
-		if F.brake then -- 急刹: 刹到停, 再踩油门自动解除
-			if acc then W.brake(false) else brakeNow(p, v) end
-		elseif acc and dec then brakeNow(p, v)
-		elseif acc then push = fwd * f
-		elseif dec then push = -fwd * (f * ((if hv:Dot(fwd) > 3 then 2 else 1))) -- 前进中双倍刹, 停了就倒车
-		elseif F.cruise then push = fwd * math.clamp((target - hv:Dot(fwd)) * mass * 2, -f, f) end
-		if not F.cruise then target = hv:Dot(fwd) end -- 定速一开就锁当前车速
-		if anch then vf.Force = Vector3.zero else vf.Force = push end -- 锚定: 力无效, 清零等着
+		steerStep(p, v, hv, fwd, spd, gst, st, dt)
+		driveStep(p, v, hv, fwd, mass, meta.anch, acc, dec)
 	end
 
 	local function carLines()
@@ -1193,12 +1232,7 @@ do -- ═════════ 车: 载具 (坐着 = 控制座位所在装配
 			end
 		end
 		-- 准星现在打到什么: 车不听话时这一条最有用
-		local cam = workspace.CurrentCamera
-		local hit
-		if cam then
-			rp.FilterDescendantsInstances = { me.Character }
-			hit = workspace.Raycast(workspace, cam.CFrame.Position, cam.CFrame.LookVector * 5000, rp) -- 点调用: 不被 gun 穿墙钩子改写
-		end
+		local hit = aimRay()
 		L[#L + 1] = `-- 准星射线: {(hit and (hit.Instance.ClassName .. " " .. hit.Instance:GetFullName()) or "没打到东西")}`
 		if hit then
 			local chain, x = {}, hit.Instance
@@ -1206,12 +1240,10 @@ do -- ═════════ 车: 载具 (坐着 = 控制座位所在装配
 			L[#L + 1] = `    祖先: {table.concat(chain, " ← ")}`
 		end
 		L[#L + 1] = "-- 周围的座位 (以车为圆心 150 格内, 半径扫描, 不看场景多大)"
-		local op = OverlapParams.new()
-		op.FilterType = Enum.RaycastFilterType.Exclude
-		op.FilterDescendantsInstances = { me.Character }
+		setFilter()
 		local center = p.Position
 		local found = {}
-		for _, d in ipairs(workspace:GetPartBoundsInRadius(center, 150, op)) do if d:IsA("Seat") or d:IsA("VehicleSeat") then found[#found + 1] = d end end
+		for _, d in ipairs(workspace:GetPartBoundsInRadius(center, 150, swapParams)) do if d:IsA("Seat") or d:IsA("VehicleSeat") then found[#found + 1] = d end end
 		if #found == 0 then L[#L + 1] = "    车周围 150 格没有 Seat/VehicleSeat → 这辆车没有座位"
 		else
 			for _, d in ipairs(found) do
@@ -1220,7 +1252,7 @@ do -- ═════════ 车: 载具 (坐着 = 控制座位所在装配
 		end
 		L[#L + 1] = "-- 车周围 25 格里的部件 (车的真身, 不依赖 Model 层级)"
 		local near = 0
-		for _, d in ipairs(workspace:GetPartBoundsInRadius(center, 25, op)) do
+		for _, d in ipairs(workspace:GetPartBoundsInRadius(center, 25, swapParams)) do
 			if d:IsA("BasePart") and near < 24 then
 				near += 1
 				L[#L + 1] = string.format("    %-30s %-14s 距离=%.0f 质量=%.0f 尺寸=(%.0f,%.0f,%.0f)", d.Name, d.ClassName, (d.Position - center).Magnitude, nn(d.AssemblyMass), d.Size.X, d.Size.Y, d.Size.Z)
@@ -1231,7 +1263,7 @@ do -- ═════════ 车: 载具 (坐着 = 控制座位所在装配
 	local function seatInfo(s)
 		if not s then return " 没坐(准星锁定)"
 		elseif s:IsA("VehicleSeat") then return string.format(" 座=%s 油门=%.2f 方向=%.2f", s.Name, nn(s.Throttle), nn(s.Steer))
-		else return " 座=" .. s.Name .. "(普通座, 无油门/方向)" end
+		else return ` 座={s.Name}(普通座, 无油门/方向)` end
 	end
 	local function holdInfo() return ((if F.accel then " 按加速" else "")) .. ((if F.decel then " 按减速" else "")) .. ((if F.cup then " 按升" else "")) .. ((if F.cdown then " 按降" else "")) end
 	local function carInfo()
@@ -1241,9 +1273,9 @@ do -- ═════════ 车: 载具 (坐着 = 控制座位所在装配
 				S.grip, S.turn, S.turncap, p:GetFullName(), seatInfo(s), vf.Force.Magnitude, vf.Force.Magnitude / math.max(p.AssemblyMass, 1), p.AssemblyMass,
 				p.AssemblyLinearVelocity.Magnitude, (if p.Anchored then " 锚定(引擎不让推)" else ""), tostring(F.cruise), target, tostring(F.cfly), tostring(F.carclip), tostring(F.carclipall), tostring(F.brake), holdInfo())
 		end
-		return "抓地=" .. S.grip .. "/转向=" .. S.turn .. "/过弯上限=" .. S.turncap .. " 部件=-" .. seatInfo(nil) .. " 定速=" .. tostring(F.cruise) .. "@" .. math.floor(target) .. " 飞车=" .. tostring(F.cfly) .. " 穿墙=" .. tostring(F.carclip) .. " 全穿=" .. tostring(F.carclipall) .. " 急刹=" .. tostring(F.brake) .. holdInfo()
+		return `抓地={S.grip}/转向={S.turn}/过弯上限={S.turncap} 部件=-{seatInfo(nil)} 定速={tostring(F.cruise)}@{math.floor(target)} 飞车={tostring(F.cfly)} 穿墙={tostring(F.carclip)} 全穿={tostring(F.carclipall)} 急刹={tostring(F.brake)}{holdInfo()}`
 	end
-	local function carStop() detach(); reclip(); dropLamps(); horn(false); if curSeat and curMax then curSeat.MaxSpeed = curMax end end
+	local function carStop() brakeArmed = false; detach(); reclip(); dropLamps(); horn(false); if curSeat and curMax then curSeat.MaxSpeed = curMax end end
 	feature{ kind = "page", id = "sibs", tab = "车", info = carInfo }
 	feature{ kind = "num", key = "acc", def = 500, label = "加速" }
 	feature{ kind = "num", key = "carfly", def = 60, label = "飞速" }
@@ -1273,7 +1305,7 @@ do -- ═════════ 车: 载具 (坐着 = 控制座位所在装配
 	feature{ key = "carauto", save = "carauto", def = true, label = "自动绑车", w = 1 }
 	feature{ key = "hornon", label = `常声({S.hornkey})`, set = horn }
 	feature{ kind = "hold", label = "声", set = horn }
-	feature{ key = "brake", label = "急刹", w = 1, h = 36 } -- 单占一行, 加高方便触屏急停
+	feature{ key = "brake", label = "急刹", w = 1, h = 36, set = function(v) if not v then brakeArmed = false end end } -- 单占一行, 加高方便触屏急停
 	feature{ kind = "hold", key = "accel", label = "▲ 加速", h = 36 }
 	feature{ kind = "hold", key = "decel", label = "▼ 减速", h = 36 }
 	feature{ kind = "hold", key = "cup", label = "飞 ↑", h = 36 }
@@ -1376,8 +1408,23 @@ do -- ═════════ 显: 数据条 / 速度箭头 / 玩家 ESP (�
 	feature{ key = "esp", save = "esp", def = true, label = "玩家 ESP", w = 1 }
 end
 
-do -- ═════════ 志: 统一长时录制 / 诊断打包 ═════════
-	local count, written, inited, lastCfg, lastDump = 0, 0, false, nil, {}
+do -- ═════════ 志: 统一长时录制 / 25MB 自动切片 / 诊断打包 ═════════
+	local SLICE_KB = 24000 -- 24000 KiB = 24,576,000 B, 严格低于 25MB (25,000,000 B 与 25 MiB) 上传上限
+	local count, written, sliceIdx, inited, lastCfg, lastDump = 0, 0, 0, false, nil, {}
+	local function sliceCap()
+		local kb = nn(S.logmax)
+		if kb > 0 then return kb * 1024 end
+		if F.logslice then return SLICE_KB * 1024 end
+		return 0
+	end
+	local function nextSliceName()
+		local n = sliceIdx + 1
+		if isfile then
+			while n < 10000 and isfile(string.format("Selfblox_log_%03d.txt", n)) do n += 1 end
+		end
+		sliceIdx = n
+		return string.format("Selfblox_log_%03d.txt", n)
+	end
 	local function writeLog(txt, reset)
 		if reset then
 			if writefile then
@@ -1399,14 +1446,44 @@ do -- ═════════ 志: 统一长时录制 / 诊断打包 ══�
 		end
 		return false
 	end
+	local function archiveOversized(cur, cap) -- 把启动前已超限的旧日志按行切进多片, 每片 <= cap
+		if not writefile then return false end
+		local pos, len, made = 1, #cur, false
+		while pos <= len do
+			local stop = math.min(pos + cap - 1, len)
+			if stop < len then
+				local revNL = cur:sub(pos, stop):match("^.*()\n")
+				if revNL and revNL > 1 then stop = pos + revNL - 1 end
+			end
+			local okw = pcall(writefile, nextSliceName(), cur:sub(pos, stop))
+			if not okw then return false end
+			made = true
+			pos = stop + 1
+		end
+		return made
+	end
+	local function archiveLog(cur, cap, note)
+		if writefile and type(cur) == "string" and #cur > 0 then
+			local ok = if cap > 0 and #cur > cap then archiveOversized(cur, cap) else pcall(writefile, nextSliceName(), cur)
+			if not ok then pcall(writefile, PREVLOG, cur) end
+		end
+		lastCfg = nil; table.clear(lastDump)
+		writeLog(`---- Selfblox {VERSION} {os.date("%Y-%m-%d ")}{clock(true)} ({note}) ----\n`, true)
+	end
 	local function initLog()
 		if inited then return end
 		inited = true
+		local cur = ""
 		if isfile and readfile then
-			local okr, cur = pcall(function() return isfile(LOGFILE) and readfile(LOGFILE) or "" end)
-			if okr and type(cur) == "string" then written = #cur end
+			local okr, s = pcall(function() return isfile(LOGFILE) and readfile(LOGFILE) or "" end)
+			if okr and type(s) == "string" then cur = s; written = #s end
 		end
-		writeLog(`---- Selfblox {VERSION} {os.date("%Y-%m-%d ")}{clock(true)} ----\n`, false)
+		local cap = sliceCap()
+		if cap > 0 and #cur >= cap then
+			archiveLog(cur, cap, "已满自动切片")
+		else
+			writeLog(`---- Selfblox {VERSION} {os.date("%Y-%m-%d ")}{clock(true)} ----\n`, false)
+		end
 	end
 	local function logTick() -- 每 S.logint 秒一轮 (清单的 loop 每轮 pcall: 某个页的状态函数 / 序列化 / 写盘抛错, 记录也不会永久停)
 		initLog()
@@ -1430,27 +1507,30 @@ do -- ═════════ 志: 统一长时录制 / 诊断打包 ══�
 			end
 		end
 		local txt = `{table.concat(L, "\n")}\n`
-		local cap = nn(S.logmax) * 1024
-		if cap > 0 and written + #txt > cap then -- 设了上限才轮转到 .prev.txt, 默认 0 = 不限上限长时追加
-			if isfile and readfile and writefile then
-				pcall(function() if isfile(LOGFILE) then writefile(PREVLOG, readfile(LOGFILE) or "") end end)
+		local cap = sliceCap()
+		if cap > 0 and written > 0 and written + #txt > cap then -- 满片前先归档为 Selfblox_log_001.txt... 再续写新卷
+			local cur = ""
+			if isfile and readfile then
+				local okr, s = pcall(function() return isfile(LOGFILE) and readfile(LOGFILE) or "" end)
+				if okr and type(s) == "string" then cur = s end
 			end
-			lastCfg = nil; table.clear(lastDump)
-			writeLog(`---- Selfblox {VERSION} {os.date("%Y-%m-%d ")}{clock(true)} (续卷) ----\n`, true)
+			archiveLog(cur, cap, `第 {sliceIdx + 1} 片续卷`)
 		end
 		if not writeLog(txt, false) then say("log_status", "写盘失败 (缺 writefile/appendfile)"); return end
 		count += 1
-		local lim = nn(S.logmax) > 0 and (S.logmax .. "KB") or "不限"
-		say("log_status", `#{count} · {math.floor(written / 1024)}KB / {lim} · {(if F.logdetail then "明细" else "简略")}`)
+		local lim = if cap > 0 then `{math.floor(cap / 1024)}KB` else "不限"
+		local sl = if sliceIdx > 0 then `已切{sliceIdx}片 · ` else ""
+		say("log_status", `#{count} · {math.floor(written / 1024)}KB / {lim} · {sl}{(if F.logdetail then "明细" else "简略")}`)
 	end
 	feature{ kind = "page", id = "log", tab = "志" }
-	feature{ kind = "text", key = "log_status", label = `开 录制 后持续追加 {LOGFILE}` }
+	feature{ kind = "text", key = "log_status", label = `开 录制 后持续追加 {LOGFILE} (默认24MB自动切片)` }
 	feature{ kind = "btn", label = "诊断打包 (快照→剪贴板)", w = 1, fn = function() if dumpNow then dumpNow() end end }
 	feature{ kind = "num", key = "logint", def = 2, label = "间隔s" }
-	feature{ kind = "num", key = "logmax", def = 0, label = "上限KB(0不限)" }
+	feature{ kind = "num", key = "logmax", def = 0, label = "上限KB(0自动)" }
 	feature{ key = "rec", save = "rec", label = "录制", loop = logTick, every = function() return math.max(0.2, nn(S.logint)) end,
 		onerr = function(err) say("log_status", `记录出错 (下一轮再试): {tostring(err)}`) end }
 	feature{ key = "logdetail", save = "logdetail", label = "录明细", set = function(v) if v then table.clear(lastDump) end end }
+	feature{ key = "logslice", save = "logslice", def = true, label = "25MB切片", w = 1 }
 end
 
 do -- ═════════ 机: 飞机侦察 (找飞机 / 判队伍 / 列 Remote / 收发侦听 / 写报告) ═════════
@@ -1870,7 +1950,7 @@ do -- ═════════ 抓: 抓部件 + 抓界面 (物件名一个都
 		local used, cut = 0, 0
 		for i, x in ipairs(rows) do
 			local line = string.format("  %6.1f %s", x.d, x.s)
-			if used + #line > 32768 then cut = #rows - i + 1 break end
+			if used + #line > 32768 then cut = #rows - i + 1; break end
 			L[#L + 1] = line
 			used += #line
 		end
@@ -1912,7 +1992,7 @@ do -- ═════════ 抓: 抓部件 + 抓界面 (物件名一个都
 		local u2, cut2 = 0, 0
 		for i, x in ipairs(gb) do
 			local line = "  " .. x.s
-			if u2 + #line > 32768 then cut2 = #gb - i + 1 break end
+			if u2 + #line > 32768 then cut2 = #gb - i + 1; break end
 			L[#L + 1] = line
 			u2 += #line
 		end
@@ -1968,10 +2048,6 @@ do -- ═════════ 弹: 子弹追踪 (自己刚打出去的弹丸
 		local c, s = math.cos(rad), math.sin(rad)
 		return v * c + axis:Cross(v) * s + axis * (axis:Dot(v) * (1 - c))
 	end
-	local function charPart(p) -- 挂在人物 (玩家或 NPC) 身上的零件不是弹
-		local m = p:FindFirstAncestorOfClass("Model")
-		return m ~= nil and m:FindFirstChildOfClass("Humanoid") ~= nil
-	end
 	local function spawn(d) -- 只排进候选, 重活留到每帧去做: 地图流式加载会一口气灌进来几千个零件
 		if not F.bhome or not d:IsA("BasePart") then return end
 		if #cand >= 256 then table.clear(cand) end -- 一帧里灌进太多时整批丢掉重来: 弹丸总是刚生成的, 老的候选本来也来不及认
@@ -2005,7 +2081,7 @@ do -- ═════════ 弹: 子弹追踪 (自己刚打出去的弹丸
 					if not p.Parent or p.Anchored then return end
 					if (p.Position - r.Position).Magnitude > S.bradius then return end -- 别人的弹 / 远处的零件: 半径按「自己枪口能打到哪」给
 					if p.AssemblyLinearVelocity.Magnitude < S.bspdmin then return end -- 站着不动的零件不是弹
-					if mine(p) or charPart(p) then return end
+					if mine(p) or isChar(p) then return end
 					o[#o + 1] = { p = p, lv = p:FindFirstChildOfClass("LinearVelocity"), born = now }
 				end)
 			end
