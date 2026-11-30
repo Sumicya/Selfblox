@@ -2,7 +2,7 @@
 --
 -- Copyright (C) 2026 Sumicya
 -- SPDX-License-Identifier: GPL-3.0-or-later
--- 修改记录: 2026-11-30 修正误标日期为 UTC+8 真实日期并收敛 sibs/log 状态机与读盘逻辑 (GPL-3 §5)
+-- 修改记录: 2026-11-30 修复 moc root/cframe 松手继续走与俯视角/惯性不跟手问题 (GPL-3 §5)
 -- 本程序是自由软件: 你可以按自由软件基金会发布的 GNU 通用公共许可证第 3 版(或你选择的更高版本)重新分发和/或修改它。
 -- 本程序的发布是希望它有用, 但不含任何担保; 甚至不含对适销性或特定用途适用性的默示担保。详见 GNU 通用公共许可证。
 -- 你应当随本程序收到一份 GNU 通用公共许可证副本(仓库里的 LICENSE); 如果没有, 见 <https://www.gnu.org/licenses/>。
@@ -23,7 +23,7 @@
 --   语法基线就是 Luau(运行环境就是它): 26.10.5.28 起用了字符串插值(`{}`)、复合赋值(+= 等)与 if 表达式(if c then a else b),
 --            Lua 5.4 / fengari 都解析不了; 语法检查用官方 Luau 在 /tmp 里临时编, 不入库
 
-local VERSION = "26.11.30.1.123" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8); 标签是 v<VERSION>, 打标签要先获主人授权
+local VERSION = "26.11.30.2.124" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8); 标签是 v<VERSION>, 打标签要先获主人授权
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -311,9 +311,11 @@ local KIND = {
 local NOUI = { tick = true, dump = true }
 
 do -- ═════════ 动: 角色 (速度 / 飞行 / 高跳 / 旋转 / 无限跳 / 穿墙 / 夜视 / 秒互动) ═════════
-	local moving, nvT = false, 0
-	local pushN, tickN = 0, 0 -- 诊断: cframe 真推了几帧 / doSpeed 跑了几帧 (摇杆值在 info() 里现读, 不缓存: 缓存的话速度关着就一直是旧值, 上一版就是这么把 20 个初始零当成了证据)
-	local lastPos, gateOpen, gateSpd, netSpd = nil, false, 0, 0 -- cframe 门: 上一帧推完时人在哪 / 门开没开 / 游戏自己这一步 / 加完的净速度
+	local STICK_DEAD = 0.05 -- 摇杆死区: 滤掉触屏松手尾抖, 又保住轻推灵敏度
+	local moving, nvT, stopT, lastMd = false, 0, 0, Vector3.zero
+	local pushN, tickN = 0, 0 -- 诊断: cframe 真推了几帧 / doSpeed 跑了几帧
+	local lastPos, gateOpen, gateSpd, netSpd = nil, false, 0, 0 -- cframe 门: 上一帧推完位置 / 门开没开 / 游戏自己这一步 / 加完的净速度
+	local ctrlAlive, mdLive, lastHum = false, false, nil -- 确认输入源是否会归零, 用来判能否直接信摇杆而不等物理惯性
 	local att, flyLV, flyAO, spinAV, cc, nvSaved
 	local base = setmetatable({}, { __mode = "k" }) -- humanoid -> 原始 WalkSpeed/JumpPower/JumpHeight
 	local col = setmetatable({}, { __mode = "k" }) -- 穿墙前 CanCollide=true 的部件
@@ -401,36 +403,37 @@ do -- ═════════ 动: 角色 (速度 / 飞行 / 高跳 / 旋转
 				end
 			end
 		end
+		local h = hum()
+		if h ~= lastHum then lastHum, mdLive, stopT, lastMd, lastPos = h, false, 0, Vector3.zero, nil end
 		if ctrl then
 			local okM, mv = pcall(function() return ctrl:GetMoveVector() end)
-			if not okM then -- pcall 失败时第二个返回值是错误字符串, 不能当向量用; 丢掉缓存下一秒重探, 这一帧走下面的退回
-				-- stickFrom / ctrlPath / ctrlWhy 得跟着一起清: 只清 ctrl 的话下一份日志照样打「路=GetControls」,
-				-- 而 ctrl 已经是 nil —— 自相矛盾的读数比没读数更坏。stickFrom 尤其不能漏: info() 是靠它决定
-				-- 打「路=」还是打「无(...)」的, 不清它就永远走不到「无」那一支。
-				ctrl, ctrlT = nil, os.clock()
+			if not okM then
+				ctrl, ctrlT, ctrlAlive = nil, os.clock(), false
 				stickFrom, ctrlPath = false, ""
 				local es = tostring(mv)
 				local nl2 = es:find("\n", 1, true)
 				ctrlWhy = `GetMoveVector 抛错, 一秒后重探: {(nl2 and es:sub(1, nl2 - 1) or es):sub(1, 80)}`
 			else
 				stickFrom, stickRaw = true, mv or Vector3.zero
-				if stickRaw.Magnitude > 1e-4 then
-					local cf = workspace.CurrentCamera.CFrame -- 相机相对 → 世界。归一化: 推一半仍旧全速, 手感不变
-					local w = cf.RightVector * stickRaw.X + cf.UpVector * stickRaw.Y - cf.LookVector * stickRaw.Z
+				if stickRaw.Magnitude > STICK_DEAD then
+					ctrlAlive = true
+					local cf = workspace.CurrentCamera.CFrame -- 仅取水平相机轴: 俯视角不再把速度分进 Y 轴
+					local fwd = flat(cf.LookVector) or -Vector3.zAxis
+					local right = flat(cf.RightVector) or Vector3.xAxis
+					local w = right * stickRaw.X - fwd * stickRaw.Z
 					if w.Magnitude > 1e-4 then return w.Unit end
+				elseif ctrlAlive then
+					return Vector3.zero -- 已确认 GetMoveVector 在本游戏有效时, 归零即松手, 不回退吃 MoveDirection 的惯性拖尾
 				end
-				-- 模块报 0 不再直接当"松手": 26.10.15.6.89 的真机日志里它 162 条全是 0 而人一直在动, 这个 0 是
-				-- "源在这个游戏里是死的", 不是"手离开了摇杆"。所以再看一眼 MoveDirection —— 模块活着的普通
-				-- 游戏里, MoveDirection 就是控制模块每帧从 moveVector 写过去的, 两个一起归零, 不会因此误判。
-				local h = hum()
-				local md = h and h.MoveDirection
-				return (md and md.Magnitude > 1e-4 and md.Unit) or Vector3.zero
 			end
 		end
-		local h = hum() -- 取不到控制模块(游戏改过 PlayerScripts)才退回原路
+		if not ctrl then stickFrom, stickRaw = false, Vector3.zero end
 		local md = h and h.MoveDirection
-		stickFrom, stickRaw = false, Vector3.zero
-		return (md and md.Magnitude > 1e-4 and md.Unit) or Vector3.zero
+		if not md or md.Magnitude <= STICK_DEAD then
+			if h then mdLive = true end -- 确认 MoveDirection 会回零 (非冻死在 1.00 的游戏)
+			return Vector3.zero
+		end
+		return flat(md) or Vector3.zero
 	end
 
 	-- ── 游戏自己的输入物件探针 ─────────────────────────────────────────────
@@ -528,39 +531,39 @@ do -- ═════════ 动: 角色 (速度 / 飞行 / 高跳 / 旋转
 
 	local function doSpeed(r, h, dt)
 		local md = stick()
+		lastMd = md
 		tickN += 1
-		gateOpen, gateSpd = false, 0
+		gateOpen, gateSpd, netSpd = false, 0, 0
 		if F.spdmode == "walk" then baseOf(h); h.WalkSpeed = S.spd
 		elseif F.spdmode == "cframe" then
-			-- 水平速度每帧钉死: 逐帧写 CFrame 会让引擎给装配体攒出速度, 那点动量能带着人一直滑。
 			local v = r.AssemblyLinearVelocity
 			r.AssemblyLinearVelocity = Vector3.new(0, v.Y, 0)
-			-- "什么时候推"不看输入源了, 改成量游戏自己挪了多少: lastPos 记的是上一帧我们推完的位置, 到这一帧
-			-- 开始, 中间那段水平位移只有游戏/物理能造成。没挪 = 手已经离开摇杆 = 一帧都不推; 挪了就把这一步
-			-- 换成 spd*dt。出来的速度就是 spd, 游戏是靠速度挪人还是靠写位置挪人都一样, 也不用挑输入源。
 			local p = r.CFrame.Position
 			local d = lastPos and Vector3.new(p.X - lastPos.X, 0, p.Z - lastPos.Z) or nil
-			if d then
-				gateSpd = d.Magnitude / math.max(dt, 1e-6)
-				-- 下限: 水平不到 1 格/秒当没动 (阈值跟 dt 走, 掉帧不误判)。
-				-- 上限: 传送/重生那种一步几十格不算走路。这种帧要是当走路, 那个 -d 会照着原路把人拽回去, 所以只重新对位。
+			if d then gateSpd = d.Magnitude / math.max(dt, 1e-6) end
+			if ctrlAlive or mdLive then -- 输入源确认会回零: 推即走、转即跟、松即停, 不等物理加速也不放大松手滑行
+				gateOpen = md.Magnitude > 0
+				if gateOpen then
+					moving, stopT = true, 0
+					local step = md * (S.spd * dt)
+					r.CFrame = r.CFrame + (if d and d.Magnitude < 60 * dt then step - d else step)
+					pushN += 1; netSpd = S.spd
+				elseif moving then moving = false; stopT = os.clock() + 0.25 end
+			elseif d then -- 极少数输入源恒死/恒 1 的游戏回退按实移门判
 				gateOpen = d.Magnitude > dt and d.Magnitude < 60 * dt
-				-- spd 是绝对速度, 不是加成: 尾巴那个 -d 把游戏自己挪的那一步抵掉, 再按 d 的方向补 spd*dt,
-				-- 净出来就是 spd。26.10.16.2.92 一度改成相加(净 = 游戏自己 + spd), 主人当场否了: 加法语义下
-				-- 滑杆低于游戏自身速度就一点作用都没有, 想慢下来没有任何办法。旧游戏自己跑 22 格/秒, 所以
-				-- 16 档会比原版慢 —— 那正是要的, 慢速档本来就该能要。
-				-- 方向用 d.Unit 不用 md, 图的是不挑输入源。原先这里写的是「md 在这游戏冻住不归零」——
-				-- 26.10.16.7.97 真机 641 条把它否了: 摇杆模长 0.00 有 468 条、1.00 有 173 条, 松手是归零的,
-				-- 只是从来没有中间值。用 d.Unit 仍然对, 但别再拿那条被否掉的读数当依据。
-				netSpd = 0
 				if gateOpen then r.CFrame = r.CFrame + d.Unit * (S.spd * dt) - d; pushN += 1; netSpd = S.spd end
 			end
-			-- 基准必须记推完之后的位置: 记推之前的话, 下一帧量到的差里会混进自己刚才那一下, 推一帧停一帧地摆。
 			lastPos = r.CFrame.Position
-		else -- root: 直接写水平速度, 松摇杆归零一次
+		else -- root: 物理前与物理后双写水平速度, 松手后连续清零 0.25s 掐死 Humanoid 滑行惯性
 			local v = r.AssemblyLinearVelocity
-			if md.Magnitude > 0 then r.AssemblyLinearVelocity = Vector3.new(md.X * S.spd, v.Y, md.Z * S.spd); moving = true
-			elseif moving then r.AssemblyLinearVelocity = Vector3.new(0, v.Y, 0); moving = false end
+			if md.Magnitude > 0 then
+				moving, stopT = true, 0
+				r.AssemblyLinearVelocity = Vector3.new(md.X * S.spd, v.Y, md.Z * S.spd)
+				netSpd = S.spd
+			else
+				if moving then moving = false; stopT = os.clock() + 0.25 end
+				if os.clock() < stopT then r.AssemblyLinearVelocity = Vector3.new(0, v.Y, 0) end
+			end
 		end
 	end
 	local function noclip(c) for _, p in ipairs(c:GetDescendants()) do if p:IsA("BasePart") and p.CanCollide then col[p] = true; p.CanCollide = false end end end
@@ -598,12 +601,26 @@ do -- ═════════ 动: 角色 (速度 / 飞行 / 高跳 / 旋转
 		if m ~= "off" then for _, p in ipairs(workspace:GetDescendants()) do patch(p) end end
 	end
 
-	local function stopMove() -- 关速度 / 切模式时收尾: doSpeed 的一次性归零靠 moving, 而 set 里把 moving 清了它就再也不会跑, 残余速度得在这里自己清
+	local function stopMove() -- 关速度 / 切模式时收尾: 清残余速度、停滑窗口与 cframe 基准
 		local _, _, r = charBody(); if r then local v = r.AssemblyLinearVelocity; r.AssemblyLinearVelocity = Vector3.new(0, v.Y, 0) end
-		moving = false
-		lastPos = nil -- cframe 门的位置基准也作废: 不清的话重开那一刻会拿旧位置算出一大步位移, 照着 -d 把人拽回去
+		moving, stopT, lastMd, lastPos = false, 0, Vector3.zero, nil
 	end
-	local function speedTick(dt) local _, h, r = charBody(); if h and not h.SeatPart and h.Health > 0 then doSpeed(r, h, dt) end end
+	local function speedTick(dt)
+		local _, h, r = charBody()
+		if h and not h.SeatPart and h.Health > 0 then doSpeed(r, h, dt) else lastPos = nil end
+	end
+	local function speedPost() -- 物理步结束后补钉速度: 消掉 Humanoid 的加减速阻力与松手惯性
+		if not F.speed then return end
+		local _, h, r = charBody()
+		if not h or h.SeatPart or h.Health <= 0 then return end
+		local v = r.AssemblyLinearVelocity
+		if F.spdmode == "root" then
+			if lastMd.Magnitude > 0 then r.AssemblyLinearVelocity = Vector3.new(lastMd.X * S.spd, v.Y, lastMd.Z * S.spd)
+			elseif os.clock() < stopT then r.AssemblyLinearVelocity = Vector3.new(0, v.Y, 0) end
+		elseif F.spdmode == "cframe" and (lastMd.Magnitude > 0 or os.clock() < stopT) then
+			r.AssemblyLinearVelocity = Vector3.new(0, v.Y, 0)
+		end
+	end
 	local function flyTick() local _, h, r = charBody(); if h then if h.SeatPart then W.fly(false) else doFly(r, h) end end end
 	local function jumpTick() local _, h = charBody(); if h then baseOf(h); if h.UseJumpPower then h.JumpPower = S.jump else h.JumpHeight = S.jump end end end
 	local function spinTick() local _, h, r = charBody(); if h then if h.SeatPart then if spinAV then stopSpin() end else doSpin(r) end end end
@@ -626,7 +643,7 @@ do -- ═════════ 动: 角色 (速度 / 飞行 / 高跳 / 旋转
 		-- 游=游戏自己这一步, 净=换成 spd 之后实际该有的速度。两个并排打, 真机上一眼看得出换没换成。
 		return string.format("摇杆=(%.2f,%.2f,%.2f)|%.2f 模块=%s 门=%s 游=%.1f 净=%.1f格/秒 推=%d/跑=%d 态=%s 位=(%.0f,%.0f,%.0f) 游戏=%s", md.X, md.Y, md.Z, md.Magnitude, modTxt, gateTxt, gateSpd, netSpd, pushN, tickN, (okS and st and tostring(st.Name)) or "?", q.X, q.Y, q.Z, uiTxt())
 	end }
-	feature{ key = "speed", label = "速度", num = { "spd", 16 }, tick = speedTick, set = function(v) if v then moving, lastPos = false, nil end end, off = function() stopMove(); restoreSpeed() end }
+	feature{ key = "speed", label = "速度", num = { "spd", 16 }, init = function() on(RunService.PostSimulation, speedPost) end, tick = speedTick, set = function(v) if v then moving, stopT, lastMd, lastPos = false, 0, Vector3.zero, nil end end, off = function() stopMove(); restoreSpeed() end }
 	feature{ kind = "cycle", key = "spdmode", save = "spdmode", def = "root", cycle = { "root", "walk", "cframe" }, text = function(v) return "模式 " .. v end, set = function() stopMove(); restoreSpeed() end, w = 1 }
 	feature{ key = "fly", label = "飞行", num = { "flyspd", 50 }, tick = flyTick, off = stopFly }
 	feature{ key = "jump", label = "高跳", num = { "jump", 50 }, tick = jumpTick, off = restoreJump }

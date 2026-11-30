@@ -6,6 +6,10 @@
 
 ## 2026-11-30
 
+- 修复 `moc` `root` / `cframe` 模式「松手后还有一段走路、不跟手不灵敏」（`selfblox.lua` `VERSION` 升至 `26.11.30.2.124`）：
+  - **修复 `stick()` 俯视角掉速与松手拖尾**：将 `ControlModule:GetMoveVector()` 世界方向投影改为仅取水平面（`flat(cf.LookVector)` / `flat(cf.RightVector)`），消除相机俯视时速度被分进 `Y` 轴导致的慢半拍；死区收紧为 `STICK_DEAD = 0.05`，且已确认 `GetMoveVector()` 在当前游戏有效（`ctrlAlive`）时归零即直接返回零向量，不再回退读取 `Humanoid.MoveDirection` 的松手惯性拖尾；
+  - **修复 `cframe` 物理滞后与松手放大**：在确认输入源会归零（`ctrlAlive` 或 `mdLive`）的游戏中，`cframe` 改为直接按 `md` 瞬时步进并抵消本帧物理偏移 `d`，起停与急转不再受 `Humanoid` 惯性滞后或松手减速段 `d > dt` 放大影响（仅输入源恒死/恒 1 的特殊游戏保留 `d` 门控兜底）；
+  - **新增 `PostSimulation` 双写与 `0.25s` 停滑窗口**：`root` 与 `cframe` 在物理步前（`PreSimulation`）和物理步后（`PostSimulation`）协同钉死水平速度，松手后 `stopT`（`0.25s`）内持续掐掉 `Humanoid` 残留滑行速度，上车/重生亦重置 `lastPos` 基准。
 - 更正上一条（`f3dada3`）错用旧记忆日期 `2026-11-22` / `26.11.22.2.122` 的错误，按 `+08:00` 实际日期更新 `selfblox.lua` `VERSION` 至 `26.11.30.1.123`（原 `## 2026-11-22` 黑历史保留不删）：
   - **对齐 `Sumicya/selfs` `6824a3f2961954d006ffb5b004cef46adb59691e`**：更新 `README.md` 末行规范指针至 `6824a3f`，修正 `tools/blindspots.json` 中 `§10` 条目引用，并收敛 `sibs` 与 `log` 状态机及读盘重复逻辑（`selfblox.lua` 行数由 `2314` 减至 `2274`，消除 `syncVehicle` 每帧临时表分配与 `cfly`/`driveStep` 重复 `F.brake` 分支）；
   - **真机日志核验（`Selfblox_log_00.txt` + `Selfblox_log_01-2.txt`）**：`Selfblox_log_01-2.txt` 末尾 `26.11.22.1.121` 会话（`2026-11-29 04:45:47`–`04:46:13`，`13` 轮 `#0..#12`）实证 `uiSig` + `grab` 签名去重与 `plane` 增量输出生效——开着 `录明细` 连续 `#1..#8` 零重复刷屏，全会话仅 `1.37 MB`（注：该样本仍为 `26.11.22.1.121` 录制，尚未包含 `25MB切片` 与 `倒车解除急刹`）。
