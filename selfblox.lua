@@ -2,7 +2,7 @@
 --
 -- Copyright (C) 2026 Sumicya
 -- SPDX-License-Identifier: GPL-3.0-or-later
--- 修改记录: 2026-11-22 重构 sibs 驾驶/刹车状态机（倒车也可解除急刹）与 log 25MB 自动分片，清理公共判定与冗余 (GPL-3 §5)
+-- 修改记录: 2026-11-30 修正误标日期为 UTC+8 真实日期并收敛 sibs/log 状态机与读盘逻辑 (GPL-3 §5)
 -- 本程序是自由软件: 你可以按自由软件基金会发布的 GNU 通用公共许可证第 3 版(或你选择的更高版本)重新分发和/或修改它。
 -- 本程序的发布是希望它有用, 但不含任何担保; 甚至不含对适销性或特定用途适用性的默示担保。详见 GNU 通用公共许可证。
 -- 你应当随本程序收到一份 GNU 通用公共许可证副本(仓库里的 LICENSE); 如果没有, 见 <https://www.gnu.org/licenses/>。
@@ -23,7 +23,7 @@
 --   语法基线就是 Luau(运行环境就是它): 26.10.5.28 起用了字符串插值(`{}`)、复合赋值(+= 等)与 if 表达式(if c then a else b),
 --            Lua 5.4 / fengari 都解析不了; 语法检查用官方 Luau 在 /tmp 里临时编, 不入库
 
-local VERSION = "26.11.22.2.122" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8); 标签是 v<VERSION>, 打标签要先获主人授权
+local VERSION = "26.11.30.1.123" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8); 标签是 v<VERSION>, 打标签要先获主人授权
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -1121,7 +1121,7 @@ do -- ═════════ 车: 载具 (坐着 = 控制座位所在装配
 			end
 		end
 		track.Visible = p ~= nil
-		if not p then detach(); if clipCar then reclip() end; return nil, nil, nil end
+		if not p then detach(); if clipCar then reclip() end; return nil, nil, nil, nil, false end
 		attach(p) -- 锚定的车照样绑, 等游戏解锁后推力直接生效
 		local anch = p.Anchored
 		if anch ~= lastAnch then
@@ -1130,7 +1130,7 @@ do -- ═════════ 车: 载具 (坐着 = 控制座位所在装配
 		end
 		local m = model()
 		if lastCar then lastCar.p, lastCar.s, lastCar.m, lastCar.path = p, s, m, p:GetFullName() else lastCar = { p = p, s = s, m = m, path = p:GetFullName() } end
-		return p, sp, { s = s, m = m, anch = anch }
+		return p, sp, s, m, anch
 	end
 	local function flyStep(p, fwd, anch, acc, dec) -- 飞车: 摇杆(前后左右) + 面板按钮都吃; 松手悬停
 		if not lv then lv = mk("LinearVelocity", { Attachment0 = att, MaxForce = math.huge, VectorVelocity = Vector3.zero, RelativeTo = Enum.ActuatorRelativeTo.World }, att) end
@@ -1149,26 +1149,7 @@ do -- ═════════ 车: 载具 (坐着 = 控制座位所在装配
 			p.AssemblyLinearVelocity = hv.Unit:Lerp(dir, math.min(dt * S.grip, 1)).Unit * spd + Vector3.yAxis * v.Y
 		end
 	end
-	local function driveStep(p, v, hv, fwd, mass, anch, acc, dec) -- 急刹/油门/倒车/定速状态机: 前进和倒车都可解除急刹
-		if F.brake then
-			if not acc and not dec then
-				brakeArmed = true
-				brakeNow(p, v)
-				target = 0
-				vf.Force = Vector3.zero
-				return
-			elseif brakeArmed then
-				W.brake(false) -- 前进或倒车均自动解除急刹, 并当帧立即进入驱动分支
-				brakeArmed = false
-			else
-				brakeNow(p, v) -- 按住踏板期间刚点下急刹: 等松脚完成驻车后再允许下次踩下解除
-				target = 0
-				vf.Force = Vector3.zero
-				return
-			end
-		else
-			brakeArmed = false
-		end
+	local function driveStep(p, v, hv, fwd, mass, anch, acc, dec) -- 油门/倒车/定速驱动
 		local f, push = mass * S.acc, Vector3.zero
 		if acc and dec then brakeNow(p, v)
 		elseif acc then push = fwd * f
@@ -1178,7 +1159,7 @@ do -- ═════════ 车: 载具 (坐着 = 控制座位所在装配
 		vf.Force = if anch then Vector3.zero else push
 	end
 	local function carTick(dt)
-		local p, sp, meta = syncVehicle()
+		local p, sp, s, m, anch = syncVehicle()
 		if not p then return end
 		local v = p.AssemblyLinearVelocity
 		local hv = Vector3.new(v.X, 0, v.Z)
@@ -1188,18 +1169,18 @@ do -- ═════════ 车: 载具 (坐着 = 控制座位所在装配
 		local acc, dec = F.accel or thr > 0, F.decel or thr < 0
 		if os.clock() - statT > 0.2 then
 			statT = os.clock()
-			say("car_status", `{(meta.m and meta.m.Name or p.Name)} · {(math.floor(spd + 0.5))}{((if meta.s then "" else " · 准星锁定"))}{((if meta.anch then " · 锚定(等游戏解锁)" else ""))}{(F.carclip and not F.carclipall and #clipList > 0 and not clipWheels and " · 穿墙没认到轮子(按最低块兜底)" or "")}`)
+			say("car_status", `{(m and m.Name or p.Name)} · {(math.floor(spd + 0.5))}{((if s then "" else " · 准星锁定"))}{((if anch then " · 锚定(等游戏解锁)" else ""))}{(F.carclip and not F.carclipall and #clipList > 0 and not clipWheels and " · 穿墙没认到轮子(按最低块兜底)" or "")}`)
 		end
 		if F.carclipall then noclip(p, true) elseif F.carclip then noclip(p, false) elseif clipCar then reclip() end
-		if F.cfly then
-			if F.brake then
-				if not acc and not dec then brakeArmed = true elseif brakeArmed then W.brake(false); brakeArmed = false end
-			else brakeArmed = false end
-			flyStep(p, fwd, meta.anch, acc, dec)
-			return
+		if F.brake then -- 急刹状态机: 前进和倒车都可解除已就绪的急刹; 按住踏板期间点下急刹先驻车
+			if not acc and not dec then brakeArmed = true
+			elseif brakeArmed then W.brake(false); brakeArmed = false end
+		else brakeArmed = false end
+		if F.cfly then flyStep(p, fwd, anch, acc, dec); return
 		elseif lv then lv:Destroy(); lv = nil end
+		if F.brake then brakeNow(p, v); target = 0; vf.Force = Vector3.zero; return end
 		steerStep(p, v, hv, fwd, spd, gst, st, dt)
-		driveStep(p, v, hv, fwd, mass, meta.anch, acc, dec)
+		driveStep(p, v, hv, fwd, mass, anch, acc, dec)
 	end
 
 	local function carLines()
@@ -1411,39 +1392,26 @@ end
 do -- ═════════ 志: 统一长时录制 / 25MB 自动切片 / 诊断打包 ═════════
 	local SLICE_KB = 24000 -- 24000 KiB = 24,576,000 B, 严格低于 25MB (25,000,000 B 与 25 MiB) 上传上限
 	local count, written, sliceIdx, inited, lastCfg, lastDump = 0, 0, 0, false, nil, {}
+	local function readLog()
+		if not (isfile and readfile) then return "" end
+		local okr, cur = pcall(function() return isfile(LOGFILE) and readfile(LOGFILE) or "" end)
+		return okr and type(cur) == "string" and cur or ""
+	end
 	local function sliceCap()
 		local kb = nn(S.logmax)
-		if kb > 0 then return kb * 1024 end
-		if F.logslice then return SLICE_KB * 1024 end
-		return 0
+		return if kb > 0 then kb * 1024 elseif F.logslice then SLICE_KB * 1024 else 0
 	end
 	local function nextSliceName()
 		local n = sliceIdx + 1
-		if isfile then
-			while n < 10000 and isfile(string.format("Selfblox_log_%03d.txt", n)) do n += 1 end
-		end
+		if isfile then while n < 10000 and isfile(string.format("Selfblox_log_%03d.txt", n)) do n += 1 end end
 		sliceIdx = n
 		return string.format("Selfblox_log_%03d.txt", n)
 	end
 	local function writeLog(txt, reset)
-		if reset then
-			if writefile then
-				local okw = pcall(writefile, LOGFILE, txt)
-				if okw then written = #txt end
-				return okw
-			end
-			return false
-		end
-		if appendfile then
-			local oka = pcall(appendfile, LOGFILE, txt)
-			if oka then written += #txt; return true end
-		end
-		if writefile then
-			local old = ""
-			if isfile and readfile then local okr, cur = pcall(function() return isfile(LOGFILE) and readfile(LOGFILE) or "" end); if okr and type(cur) == "string" then old = cur end end
-			local okw = pcall(writefile, LOGFILE, old .. txt)
-			if okw then written = #old + #txt; return true end
-		end
+		if not reset and appendfile and pcall(appendfile, LOGFILE, txt) then written += #txt; return true end
+		if not writefile then return false end
+		local bodyTxt = reset and txt or (readLog() .. txt)
+		if pcall(writefile, LOGFILE, bodyTxt) then written = #bodyTxt; return true end
 		return false
 	end
 	local function archiveOversized(cur, cap) -- 把启动前已超限的旧日志按行切进多片, 每片 <= cap
@@ -1455,10 +1423,8 @@ do -- ═════════ 志: 统一长时录制 / 25MB 自动切片 / 
 				local revNL = cur:sub(pos, stop):match("^.*()\n")
 				if revNL and revNL > 1 then stop = pos + revNL - 1 end
 			end
-			local okw = pcall(writefile, nextSliceName(), cur:sub(pos, stop))
-			if not okw then return false end
-			made = true
-			pos = stop + 1
+			if not pcall(writefile, nextSliceName(), cur:sub(pos, stop)) then return false end
+			made = true; pos = stop + 1
 		end
 		return made
 	end
@@ -1473,17 +1439,11 @@ do -- ═════════ 志: 统一长时录制 / 25MB 自动切片 / 
 	local function initLog()
 		if inited then return end
 		inited = true
-		local cur = ""
-		if isfile and readfile then
-			local okr, s = pcall(function() return isfile(LOGFILE) and readfile(LOGFILE) or "" end)
-			if okr and type(s) == "string" then cur = s; written = #s end
-		end
+		local cur = readLog()
+		written = #cur
 		local cap = sliceCap()
-		if cap > 0 and #cur >= cap then
-			archiveLog(cur, cap, "已满自动切片")
-		else
-			writeLog(`---- Selfblox {VERSION} {os.date("%Y-%m-%d ")}{clock(true)} ----\n`, false)
-		end
+		if cap > 0 and #cur >= cap then archiveLog(cur, cap, "已满自动切片")
+		else writeLog(`---- Selfblox {VERSION} {os.date("%Y-%m-%d ")}{clock(true)} ----\n`, false) end
 	end
 	local function logTick() -- 每 S.logint 秒一轮 (清单的 loop 每轮 pcall: 某个页的状态函数 / 序列化 / 写盘抛错, 记录也不会永久停)
 		initLog()

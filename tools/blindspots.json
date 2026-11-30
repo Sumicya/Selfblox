@@ -2,7 +2,7 @@
   "excluded": [
     {
       "path": "selfblox.lua",
-      "why": "Roblox/Delta 运行时全局变量与外部实例（game/workspace/hookmetamethod/getgc/UIDragDetector/MobilePedals 等）无法在本地离线执行，按 §11 禁放假引擎替身。",
+      "why": "Roblox/Delta 运行时全局变量与外部实例（game/workspace/hookmetamethod/getgc/UIDragDetector/MobilePedals 等）无法在本地离线执行，按 §10 禁放假引擎替身。",
       "limit": "本地 luau-compile 与 luau-analyze 仅校验 Luau 语法与局部静态结构，无法验证 UI、__namecall 钩子、getgc 扫描与物理约束运行期行为。"
     },
     {

@@ -112,4 +112,4 @@ rm -f "/storage/emulated/0/Download/selfblox.lua"
 rm -f "/storage/emulated/0/Delta/workspace/selfblox.lua" "/storage/emulated/0/Delta/workspace/Selfblox.json" "/storage/emulated/0/Delta/workspace/Selfblox_log.txt" "/storage/emulated/0/Delta/workspace/Selfblox_log.prev.txt" "/storage/emulated/0/Delta/workspace/Selfblox_log_"*.txt "/storage/emulated/0/Delta/workspace/selfblox_dump.txt"
 ```
 
-规范指针：[Sumicya/selfs GLOBAL.md](https://github.com/Sumicya/selfs/blob/ccb9aebad23519b2a0d5ae597d349c7eda822092/GLOBAL.md)（生效提交 PR #15 head `ccb9aebad23519b2a0d5ae597d349c7eda822092`）
+规范指针：[Sumicya/selfs GLOBAL.md](https://github.com/Sumicya/selfs/blob/6824a3f2961954d006ffb5b004cef46adb59691e/GLOBAL.md)（生效提交 `main` head `6824a3f2961954d006ffb5b004cef46adb59691e`）
