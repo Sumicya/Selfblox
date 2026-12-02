@@ -16,7 +16,7 @@
 | 漂 | `drift` | 人物 `VectorForce` 持续前推，自动读取当前朝向 |
 | 显 | `hud` | 顶部数据条（延迟、帧率、内存、时间、人数、坐标）、速度箭头与玩家 ESP（原生 `Highlight` 与名牌距离） |
 | 志 | `log` | 配置与全部模块状态持续追加 `Selfblox_log.txt`（默认开启 `25MB切片` 按 `24000KB` 自动切分为 `Selfblox_log_001.txt`、`Selfblox_log_002.txt` 等），提供「录明细」开关将全部检测细节增量记入日志，「诊断打包」写入统一快照 `selfblox_dump.txt` 并复制剪贴板 |
-| 机 | `plane` | 查找飞机（含无座位机翼残骸）、判队伍、列 Remote、收发侦听（共享 `__namecall` 钩子）、高亮并与全部模块共用 `Selfblox_log.txt` 增量录制及 `selfblox_dump.txt` 快照 |
+| 机 | `plane` | 针对 Wing It 的全量侦察与录制：默认开启全量 Remote 收发侦听（按 Remote+目标折叠，动态新增自动挂载）、识别 `RemotePlanes` 与机库/飞行机体（质量/零件直方图/属性）、提取 `PlaneBuilderEdge` 等界面实时读数与只读 `getgc` 气动/配置表，接入 `Selfblox_log.txt` 与 `selfblox_dump.txt` |
 | 抓 | `grab` | 按范围三档（散件 / 带属性 / 全部）与推法三档（自动 / 只写速度 / 只搬位）拉近周边部件，批量触发启用中的 `ProximityPrompt` 并按关键字点击界面按钮 |
 | 弹 | `aim` | 对刚生成的实体弹丸做方向偏转追踪，支持转向速率、视角锥、射程、同时追踪数量、寿命、最低速度、生成半径、提前量、目标部位与队友过滤 |
 
@@ -41,7 +41,7 @@ _G.SB = { spd = 60, flyspd = 120, hornkey = "H", only = { "moc", "gun", "sibs" }
 | `clock` | `12` | 时钟制式（填 `24` 切 24 小时制） |
 | `logint` `logmax` | 2 0 | 日志间隔秒 / 自定义切片上限 KB（`0` 时按 `logslice` 自动按 `24000KB` 切片） |
 | `rec` `logdetail` `logslice` | false false true | 持续录制开关 / 录明细开关 / 25MB 自动切片开关 |
-| `pall` | false | 飞机侦察全录 Remote |
+| `pall` `pspy` `pwatch` `pgc` | true true true true | Wing It 飞机页：全录 Remote / 发侦听 / 收侦听 / 抓 GC 气动表 |
 | `gradius` `gspeed` `gscan` | 40 60 300 | 抓取半径 / 拉力 / 诊断扫描半径 |
 | `grange` `gmode` `gkey` | `loose` `auto` 空 | 抓取范围 `loose` `attr` `all` / 推法 `auto` `vel` `frame` / 点按钮关键字 |
 | `bhome` `bteam` `bpart` | false true `core` | 弹丸追踪开关 / 忽略队友 / 瞄 `core` 身体或 `head` 头 |

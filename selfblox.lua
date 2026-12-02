@@ -2,14 +2,14 @@
 --
 -- Copyright (C) 2026 Sumicya
 -- SPDX-License-Identifier: GPL-3.0-or-later
--- 修改记录: 2026-11-30 修复 moc root/cframe 松手继续走与俯视角/惯性不跟手问题 (GPL-3 §5)
+-- 修改记录: 2026-12-02 机模块切换为 Wing It 全录版 (GPL-3 §5)
 -- 本程序是自由软件: 你可以按自由软件基金会发布的 GNU 通用公共许可证第 3 版(或你选择的更高版本)重新分发和/或修改它。
 -- 本程序的发布是希望它有用, 但不含任何担保; 甚至不含对适销性或特定用途适用性的默示担保。详见 GNU 通用公共许可证。
 -- 你应当随本程序收到一份 GNU 通用公共许可证副本(仓库里的 LICENSE); 如果没有, 见 <https://www.gnu.org/licenses/>。
 -- 单文件被单独转走时, 这几行是唯一还跟着走的声明, 别删。
 -- 版本: 下面的 VERSION 是唯一来源(五段 yy.m.d.当日序号.总序号, 序号按实际交付手动计数); 面板标题 / 诊断快照 / 启动打印都读它
 -- 用法:  loadstring(game:HttpGet("https://raw.githubusercontent.com/Sumicya/Selfblox/arena/e2985d6c-selfblox/selfblox.lua"))()
--- 覆盖:  执行前 _G.SB = { spd = 50, flyspd = 80, only = {"moc", "sibs"} }
+-- 覆盖:  执行前 _G.SB = { spd = 60, flyspd = 80, only = {"moc", "sibs"} }
 -- 优先级: _G.SB > Selfblox.json(面板里改过的值) > 默认值
 -- 卸载:  _G.SB_UNLOAD()   重跑会自动先卸载
 -- 检查:  提交前用官方 Luau 在 /tmp 里编一遍查语法 (编译器与假引擎替身都不入库); 真机行为以实测为准
@@ -23,7 +23,7 @@
 --   语法基线就是 Luau(运行环境就是它): 26.10.5.28 起用了字符串插值(`{}`)、复合赋值(+= 等)与 if 表达式(if c then a else b),
 --            Lua 5.4 / fengari 都解析不了; 语法检查用官方 Luau 在 /tmp 里临时编, 不入库
 
-local VERSION = "26.11.30.2.124" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8); 标签是 v<VERSION>, 打标签要先获主人授权
+local VERSION = "26.12.2.1.125" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8); 标签是 v<VERSION>, 打标签要先获主人授权
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -34,7 +34,6 @@ local GuiService = game:GetService("GuiService")
 local Http = game:GetService("HttpService")
 local Lighting = game:GetService("Lighting")
 local Stats = game:GetService("Stats")
-local Teams = game:GetService("Teams")
 local RS = game:GetService("ReplicatedStorage")
 local VIM = game:GetService("VirtualInputManager")
 local me = Players.LocalPlayer
@@ -75,13 +74,14 @@ local function idx(t, k) return t[k] end
 local function fmt(v, depth)
 	local t = typeof(v)
 	if t == "Instance" then return v:GetFullName()
-	elseif t == "Vector3" then return string.format("(%.0f,%.0f,%.0f)", v.X, v.Y, v.Z)
+	elseif t == "Vector3" then return string.format("(%.1f,%.1f,%.1f)", v.X, v.Y, v.Z)
+	elseif t == "Vector2" then return string.format("(%.1f,%.1f)", v.X, v.Y)
 	elseif t == "CFrame" then return fmt(v.Position)
-	elseif t == "string" then return '"' .. v:sub(1, 60) .. '"'
+	elseif t == "string" then return '"' .. v:sub(1, 120) .. '"'
 	elseif t == "table" then
-		if (depth or 0) >= 2 then return "{…}" end
+		if (depth or 0) >= 3 then return "{…}" end
 		local o = {}
-		for k, x in pairs(v) do o[#o + 1] = `{tostring(k)}={fmt(x, (depth or 0) + 1)}`; if #o >= 8 then break end end
+		for k, x in next, v do o[#o + 1] = `{tostring(k)}={fmt(x, (depth or 0) + 1)}`; if #o >= 16 then break end end
 		return "{" .. table.concat(o, ",") .. "}"
 	end
 	return tostring(v)
@@ -1510,103 +1510,69 @@ do -- ═════════ 志: 统一长时录制 / 25MB 自动切片 / 
 	feature{ key = "logslice", save = "logslice", def = true, label = "25MB切片", w = 1 }
 end
 
-do -- ═════════ 机: 飞机侦察 (找飞机 / 判队伍 / 列 Remote / 收发侦听 / 写报告) ═════════
-	local HINT = { "plane", "jet", "aircraft", "fighter", "bomber", "heli", "glider", "warbird", "biplane", "gunship", "blimp" }
-	local WING = { "wing", "aileron", "rudder", "elevator", "propeller", "rotor", "flap", "stabilizer", "tailfin" }
-	local TEAMK = { "team", "faction", "side", "country", "nation" }
-	local OWNK = { "owner", "pilot" } -- OldOwner/Owner/Pilot 这类属性: 被服务器接管的飞机座位是空的, 只剩属性还写着你的名字
-	local RHINT = { "fire", "shoot", "shot", "bullet", "gun", "weapon", "attack", "damage", "hit", "kill", "launch", "missile", "rocket", "bomb", "plane", "spawn", "team", "seat", "pilot" }
-	local planes, remotes, sent, got, hls, watch = {}, {}, {}, {}, {}, {}
-	local function args(a) local o = {}; for i = 1, a.n do o[i] = fmt(a[i]) end; return table.concat(o, ", ") end
-	local CAP, rev, scanVer, logRev, logScan = 2000, 0, 0, 0, -1 -- 长时录制扩容至 2000 组; logRev/logScan 供录明细增量写入
-	local function keyOf(a) local v = a[1]; return typeof(v) == "Instance" and v:GetFullName() or "" end -- 折叠键: 同一个 Remote 打同一个目标算一组
-	local function push(log, k, s) -- 连续同键的只累加次数, 并留下首末两条 payload: 刷屏的复制包不再吃掉整个窗口
-		rev += 1
-		local e = log[#log]
-		if e and e.k == k then e.n, e.t1, e.s1, e.rev = e.n + 1, clock(true), s, rev; return end
-		local t = clock(true)
-		log[#log + 1] = { k = k, n = 1, t0 = t, t1 = t, s0 = s, s1 = s, rev = rev }
-		if #log > CAP then table.remove(log, 1) end
+do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / 机体结构 / UI 实时读数 / GC 气动表) ═════════
+	local WING_REMOTES = { "planenet", "plane", "blueprint", "cargo", "runner", "weapon", "raid", "war", "boss", "crash", "rearm", "qops", "admin", "playerstats" }
+	local WING_PARTS = { "wing", "tailplane", "fin", "canard", "cockpit", "fuselage", "intake", "engine", "fuel", "pylon", "cone", "coupler", "aileron", "rudder", "elevator", "flap", "propeller", "rotor", "stabilizer" }
+	local GC_KEYS = { "thrust", "stall", "lift", "drag", "canard", "airspeed", "aoa", "gforce", "wing", "flap", "aileron", "elevator", "rudder", "fuel", "planenet", "blueprint", "rearm", "climb", "mach", "ryanj", "mass", "centre", "center" }
+	local planes, remotes, sent, got, sentIdx, gotIdx, hooked, watchConns = {}, {}, {}, {}, {}, {}, setmetatable({}, { __mode = "k" }), {}
+	ownTbl[WING_PARTS], ownTbl[GC_KEYS], ownTbl[planes], ownTbl[remotes], ownTbl[sent], ownTbl[got], ownTbl[sentIdx], ownTbl[gotIdx] = true, true, true, true, true, true, true, true
+	local CAP, rev, scanVer, logRev, logScan, scanAt = 2000, 0, 0, 0, -1, nil
+	local function isRemote(d) return d:IsA("RemoteEvent") or d:IsA("RemoteFunction") or d:IsA("UnreliableRemoteEvent") end
+	local function wantRemote(d) return F.pall or hint(d:GetFullName(), WING_REMOTES) ~= nil end
+	local function args(a) local o = {}; for i = 1, a.n do local ok, s = pcall(fmt, a[i]); o[i] = ok and s or tostring(a[i]) end; return table.concat(o, ", ") end
+	local function keyOf(a)
+		local v = a[1]
+		if typeof(v) == "Instance" then return v:GetFullName()
+		elseif type(v) == "string" then return v:sub(1, 40)
+		elseif type(v) == "boolean" then return tostring(v) end
+		return ""
 	end
-	local function tot(log) local n = 0; for _, e in ipairs(log) do n = n + e.n end; return n end -- 折叠前的真实条数
+	local function push(log, idxMap, k, s) -- 按 (Remote, 目标/首参) 折叠: 高频 PlaneNet.State 多机交错也不占满 CAP
+		rev += 1
+		local e = idxMap[k]
+		if e then e.n, e.t1, e.s1, e.rev = e.n + 1, clock(true), s, rev; return end
+		local t = clock(true)
+		e = { k = k, n = 1, t0 = t, t1 = t, s0 = s, s1 = s, rev = rev }
+		log[#log + 1] = e
+		idxMap[k] = e
+		if #log > CAP then
+			local old = table.remove(log, 1)
+			if old then idxMap[old.k] = nil end
+		end
+	end
+	local function tot(log) local n = 0; for _, e in ipairs(log) do n += e.n end; return n end
 	local function fmtEntry(e, o)
 		o[#o + 1] = `  {(e.n > 1 and e.t0 .. "→" .. e.t1 .. " ×" .. e.n .. " " or e.t0 .. " ")}{e.s0}`
 		if e.n > 1 and e.s1 ~= e.s0 then o[#o + 1] = `      末 {e.s1}` end
 	end
-	local function dump(log) -- 报告行: 一组一行 (时间跨度 + ×N + 首条), 首末不同再补一行「末」→ EngineSync 从 0.64 衰减到 0 这种趋势还看得见
-		local o = {}
-		for _, e in ipairs(log) do fmtEntry(e, o) end
-		return o
-	end
-	local function team(p) -- 属性 → Value → 乘员队伍 → 名字 → 最大部件颜色最接近的 Team
-		for k, v in pairs(p.model:GetAttributes()) do if hint(k, TEAMK) then return tostring(v), "attr:" .. k end end
-		if p.teamVal then return p.teamVal, "value" end
-		if p.occ and p.occ.Team then return p.occ.Team.Name, "乘员", p.occ.Team end
-		local n = hint(p.model.Name, { "red", "blue", "axis", "allied", "ally" })
-		if n then return n, "名字" end
-		if p.big then
-			local best, bd, c0 = nil, 0.5, p.big.Color
-			for _, t in ipairs(Teams:GetTeams()) do
-				local c = t.TeamColor.Color
-				local d = (Vector3.new(c0.R, c0.G, c0.B) - Vector3.new(c.R, c.G, c.B)).Magnitude
-				if d < bd then best, bd = t, d end
-			end
-			if best then return best.Name, "涂装≈", best end
-		end
-		return "?", "-"
-	end
-	local function isRemote(d) return d:IsA("RemoteEvent") or d:IsA("RemoteFunction") or d:IsA("UnreliableRemoteEvent") end
-	local function inspect(m)
-		local p = { model = m, path = m:GetFullName(), hint = hint(m.Name, HINT), seat = false, wings = 0, parts = 0, remotes = {}, vol = 0 }
-		for _, d in ipairs(m:GetDescendants()) do
-			if d:IsA("Seat") or d:IsA("VehicleSeat") then
-				p.seat = true
-				local o = d.Occupant
-				p.occ = p.occ or (o and Players:GetPlayerFromCharacter(o.Parent))
-			elseif isRemote(d) then p.remotes[#p.remotes + 1] = d
-			elseif d:IsA("BasePart") then
-				p.parts += 1
-				if hint(d.Name, WING) then p.wings = p.wings + 1 end
-				local vol = d.Size.X * d.Size.Y * d.Size.Z
-				if vol > p.vol then p.big, p.vol = d, vol end
-			elseif d:IsA("ValueBase") and hint(d.Name, TEAMK) then p.teamVal = p.teamVal or (`{d.Name}={fmt(d.Value)}`) end
-		end
-		p.score = ((if p.hint then 40 else 0)) + ((if p.seat then 35 else 0)) + math.min(p.wings, 2) * 12 + ((if p.parts >= 8 then 10 else 0)) + ((if p.occ then 5 else 0))
-		p.team, p.src, p.teamObj = team(p)
-		p.mine = p.occ == me
-		if not p.mine then -- 被服务器接管的自家飞机: 座位空着, 只剩 OldOwner 这类属性还写着你 → 只看乘员会把它算成别人的残留机
-			for k, v in pairs(m:GetAttributes()) do
-				if hint(k, OWNK) and (v == me or v == me.Name) then p.mine, p.ownBy = true, k; break end
-			end
-		end
-		return p
-	end
-	local function highlight()
-		for _, h in ipairs(hls) do h:Destroy() end
-		table.clear(hls)
-		if not F.hl then return end
-		for _, p in ipairs(planes) do
-			local c = p.mine and Color3.fromRGB(80, 255, 80) or (p.teamObj and me.Team and (p.teamObj == me.Team and Color3.fromRGB(80, 140, 255) or Color3.fromRGB(255, 70, 70))) or Color3.fromRGB(170, 170, 170)
-			hls[#hls + 1] = mk("Highlight", { Adornee = p.model, FillColor = c, OutlineColor = c, FillTransparency = 0.75 }, FX)
+	local function attachRemote(r)
+		if not F.watch or hooked[r] then return end
+		if (r:IsA("RemoteEvent") or r:IsA("UnreliableRemoteEvent")) and wantRemote(r) then
+			hooked[r] = true
+			watchConns[#watchConns + 1] = r.OnClientEvent:Connect(function(...)
+				local a = table.pack(...)
+				pcall(function() local p = r:GetFullName(); push(got, gotIdx, `{p} <- {keyOf(a)}`, `{p} <- {args(a)}`) end)
+			end)
 		end
 	end
 	local function setWatch(v)
-		for _, c in ipairs(watch) do c:Disconnect() end
-		table.clear(watch)
+		for _, c in ipairs(watchConns) do c:Disconnect() end
+		table.clear(watchConns)
+		table.clear(hooked)
 		if not v then return end
-		if #remotes == 0 then say("plane_status", "收侦听开着但一个都没挂上: 先点 重扫 (收 是拿扫出来的 Remote 列表挂 OnClientEvent 的)"); return end -- 没扫描过 → remotes 是空的 → 收 永远 0, 看着像"服务器没发"
-		for _, r in ipairs(remotes) do
-			if r:IsA("RemoteEvent") or r:IsA("UnreliableRemoteEvent") then
-				watch[#watch + 1] = r.OnClientEvent:Connect(function(...) local a = table.pack(...); push(got, `{r:GetFullName()} <- {keyOf(a)}`, `{r:GetFullName()} <- {args(a)}`) end)
-			end
-		end
+		for _, r in ipairs(remotes) do attachRemote(r) end
 	end
 	local function setSpy(v)
 		if v then
 			if not ncAdd("plane", { FireServer = true, InvokeServer = true }, function(self, m, ...)
 				if not F.spy then return end
 				local a = table.pack(...)
-				pcall(function() local path = self:GetFullName(); if F.pall or hint(path, RHINT) then push(sent, `{path}:{m} {keyOf(a)}`, `{path}:{m} {args(a)}`) end end) -- 记录失败不能拦住游戏自己的调用
+				pcall(function()
+					if wantRemote(self) then
+						local p = self:GetFullName()
+						push(sent, sentIdx, `{p}:{m} {keyOf(a)}`, `{p}:{m} {args(a)}`)
+					end
+				end)
 			end) then
 				toast("执行器没有 hookmetamethod")
 				return false
@@ -1616,65 +1582,187 @@ do -- ═════════ 机: 飞机侦察 (找飞机 / 判队伍 / 列
 		end
 		return true
 	end
-	local scanAt, rejects = nil, {} -- rejects: 扫到但没过门槛的, 报告里列出来 → 下次该把门槛调到哪, 报告自己会说
-	local function outerModel(d) local m = d:FindFirstAncestorOfClass("Model"); while m and m.Parent and m.Parent:IsA("Model") do m = m.Parent end; return m end -- ponytail: 全部飞机套在一个 Model 里会被并成一架
+	local function inspectPlane(m, tag)
+		local p = { model = m, path = m:GetFullName(), tag = tag, parts = 0, mass = 0, wings = 0, seat = false, occ = nil, mine = false, counts = {}, attrs = {}, vals = {}, remotes = {}, ref = nil }
+		for k, v in pairs(m:GetAttributes()) do
+			p.attrs[#p.attrs + 1] = `{k}={fmt(v)}`
+			if (k:lower():find("owner", 1, true) or k:lower():find("pilot", 1, true)) and (v == me or v == me.Name or v == me.UserId) then p.mine = true end
+		end
+		table.sort(p.attrs)
+		for _, d in ipairs(m:GetDescendants()) do
+			if d:IsA("Seat") or d:IsA("VehicleSeat") then
+				p.seat = true
+				local o = d.Occupant
+				local pl = o and Players:GetPlayerFromCharacter(o.Parent)
+				if pl then p.occ = p.occ or pl; if pl == me then p.mine = true end end
+			elseif isRemote(d) then
+				p.remotes[#p.remotes + 1] = d
+			elseif d:IsA("BasePart") then
+				p.parts += 1
+				p.mass += nn(d.AssemblyMass)
+				if hint(d.Name, WING_PARTS) then p.wings += 1 end
+				p.counts[d.Name] = (p.counts[d.Name] or 0) + 1
+				if not p.ref or (d.Size.Magnitude > p.ref.Size.Magnitude) then p.ref = d end
+			elseif d:IsA("ValueBase") then
+				p.vals[#p.vals + 1] = `{d.Name}={fmt(d.Value)}`
+			end
+		end
+		if m.Name:find(me.Name, 1, true) then p.mine = true end
+		table.sort(p.vals)
+		return p
+	end
 	local function scan()
 		table.clear(planes)
 		table.clear(remotes)
-		table.clear(rejects)
-		local cand = {}
-		local function remote(d) if isRemote(d) and (F.pall or hint(d:GetFullName(), RHINT)) then remotes[#remotes + 1] = d end end
+		local seenP, seenR = {}, {}
+		local function addRemote(d) if isRemote(d) and not seenR[d] and wantRemote(d) then seenR[d] = true; remotes[#remotes + 1] = d end end
+		local rp = workspace:FindFirstChild("RemotePlanes")
+		if rp then
+			for _, c in ipairs(rp:GetChildren()) do
+				if not seenP[c] then seenP[c] = true; planes[#planes + 1] = inspectPlane(c, "RemotePlanes") end
+			end
+		end
 		for _, d in ipairs(workspace:GetDescendants()) do
-			remote(d)
-			if d:IsA("Seat") or d:IsA("VehicleSeat") then -- 候选一: 有座位的最外层 Model
-				local m = outerModel(d); if m then cand[m] = "座" end
-			elseif d:IsA("BasePart") and hint(d.Name, WING) then -- 候选二: 没座位的飞机(机库/菜单/刚落地的残留机)只能靠机翼名认: 只从座位出发会把自己那架整个漏掉
-				local m = outerModel(d); if m and not cand[m] then cand[m] = "翼" end
+			addRemote(d)
+			if d:IsA("Model") and not seenP[d] and d ~= rp and (not rp or not d:IsDescendantOf(rp)) and not d:FindFirstChildOfClass("Humanoid") then
+				local parentModel = d.Parent and d.Parent:FindFirstAncestorOfClass("Model")
+				if not parentModel then
+					local hasSeat, wc, bc = false, 0, 0
+					for _, x in ipairs(d:GetDescendants()) do
+						if x:IsA("Seat") or x:IsA("VehicleSeat") then hasSeat = true
+						elseif x:IsA("BasePart") then bc += 1; if hint(x.Name, WING_PARTS) then wc += 1 end end
+					end
+					if hasSeat or wc >= 3 or (hint(d.Name, { "plane", "aircraft", "hangar", "jet" }) and bc >= 4) then
+						seenP[d] = true
+						planes[#planes + 1] = inspectPlane(d, if hasSeat then "座" else "翼")
+					end
+				end
 			end
 		end
-		for m, why in pairs(cand) do
-			if not m:FindFirstChildOfClass("Humanoid") then
-				local p = inspect(m)
-				-- 门槛 55 是"有座位"那条路. 机型名(M21/P51/BF109/Gloster/Ki10)一个都不在 HINT 里 → hint 那 40 分永远拿不到, 没座位时只剩 24+10=34 分, 所以再给一条实机路子: 2 个机翼名 + 12 件以上
-				if p.score >= 55 or (p.wings >= 2 and p.parts >= 12) then planes[#planes + 1] = p
-				elseif #rejects < 20 then p.why = why; rejects[#rejects + 1] = p end
-			end
-		end
-		for _, d in ipairs(RS:GetDescendants()) do remote(d) end
-		table.sort(planes, function(a, b) if a.score ~= b.score then return a.score > b.score end; return a.path < b.path end) -- 同分按路径: pairs 顺序不定, 两次报告要能对着看
+		for _, d in ipairs(RS:GetDescendants()) do addRemote(d) end
+		table.sort(remotes, function(a, b) return a:GetFullName() < b:GetFullName() end)
+		table.sort(planes, function(a, b)
+			if a.mine ~= b.mine then return a.mine end
+			if a.parts ~= b.parts then return a.parts > b.parts end
+			return a.path < b.path
+		end)
 		scanAt = clock(true)
 		scanVer += 1
 		if F.watch then setWatch(true) end
-		highlight()
-		say("plane_status", `飞机 {#planes} · Remote {#remotes} · 发 {tot(sent)}/{#sent}组 收 {tot(got)}/{#got}组`)
+		say("plane_status", `Wing It · 机 {#planes} · Remote {#remotes} · 发 {tot(sent)}/{#sent}组 收 {tot(got)}/{#got}组`)
+	end
+	local function envSummary()
+		local L = {}
+		local ws, rs, ps = {}, {}, {}
+		for _, c in ipairs(workspace:GetChildren()) do
+			if not c:IsA("Terrain") and not c:IsA("Camera") then ws[#ws + 1] = `{c.Name}:{c.ClassName}({#c:GetChildren()})` end
+		end
+		table.sort(ws)
+		L[#L + 1] = `  Workspace({#ws}): {table.concat(ws, ", ")}`
+		for _, c in ipairs(RS:GetChildren()) do rs[#rs + 1] = `{c.Name}:{c.ClassName}({#c:GetChildren()})` end
+		table.sort(rs)
+		L[#L + 1] = `  ReplicatedStorage({#rs}): {table.concat(rs, ", ")}`
+		local psc = me:FindFirstChildOfClass("PlayerScripts")
+		if psc then
+			for _, c in ipairs(psc:GetChildren()) do ps[#ps + 1] = `{c.Name}:{c.ClassName}` end
+			table.sort(ps)
+			L[#L + 1] = `  PlayerScripts({#ps}): {table.concat(ps, ", ")}`
+		end
+		local ma = {}
+		for k, v in pairs(me:GetAttributes()) do ma[#ma + 1] = `{k}={fmt(v)}` end
+		local ls = me:FindFirstChild("leaderstats")
+		if ls then for _, v in ipairs(ls:GetChildren()) do if v:IsA("ValueBase") then ma[#ma + 1] = `stat.{v.Name}={fmt(v.Value)}` end end end
+		if #ma > 0 then table.sort(ma); L[#L + 1] = `  玩家属性: {table.concat(ma, ", ")}` end
+		return L
+	end
+	local function uiSummary()
+		local pg = me:FindFirstChildOfClass("PlayerGui")
+		if not pg then return {} end
+		local out = {}
+		for _, rootGui in ipairs(pg:GetChildren()) do
+			if rootGui.Name ~= "KeyStore" and rootGui.Name ~= "PhoneGame" and (not rootGui:IsA("ScreenGui") or rootGui.Enabled) then
+				for _, d in ipairs(rootGui:GetDescendants()) do
+					if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Visible then
+						local tx = d.Text
+						if type(tx) == "string" and #tx > 0 and #tx <= 120 then
+							local full = d:GetFullName()
+							if not full:find("Tiles.", 1, true) and not full:find("EngineCatalogue", 1, true) then
+								out[#out + 1] = `  {full:gsub("^.*PlayerGui%.", "")} = "{tx:gsub("\n", " ")}"`
+							end
+						end
+					end
+				end
+			end
+		end
+		table.sort(out)
+		if #out > 150 then local n = #out; while #out > 150 do table.remove(out) end; out[#out + 1] = `  …UI 读数共 {n} 条(已截留前 150)` end
+		return out
+	end
+	local function gcProbe()
+		if type(getgc) ~= "function" then return { "  getgc 不可用" } end
+		local ok, gc = pcall(getgc, false)
+		if not ok or type(gc) ~= "table" then return {} end
+		local out = {}
+		for _, o in ipairs(gc) do
+			if type(o) == "table" and not ownTbl[o] and not (table.isfrozen and table.isfrozen(o)) then
+				local hits, cnt, fields = 0, 0, {}
+				local seenK = {}
+				for k, v in next, o do
+					cnt += 1
+					if cnt > 128 then break end
+					if type(k) == "string" then
+						local kl = k:lower()
+						if hint(kl, GC_KEYS) and not seenK[kl] then seenK[kl] = true; hits += 1 end
+						if #fields < 16 then local okf, fs = pcall(fmt, v); fields[#fields + 1] = `{k}={okf and fs or tostring(v)}` end
+					end
+				end
+				if hits >= 2 and #fields > 0 then
+					table.sort(fields)
+					out[#out + 1] = `  [hits={hits}/keys={cnt}] \{{table.concat(fields, ", ")}\}`
+					if #out >= 40 then break end
+				end
+			end
+		end
+		return out
 	end
 	local function planeLines(forLog)
-		if not forLog and #planes == 0 and #remotes == 0 then scan() -- 快照前自动扫一次, 防止空表假象
-		elseif forLog and scanVer == 0 then scan() end -- 明细日志首轮自动扫一次, 后续不每 2s 全图遍历
+		if not forLog or scanVer == 0 then scan() end
 		local L = {}
 		if not forLog or logScan ~= scanVer then
-			L[#L + 1] = `-- 飞机 {#planes} · Remote {#remotes} · 重扫于 {(scanAt or "从未")}`
+			L[#L + 1] = `-- Wing It 采集 · 飞机 {#planes} · Remote {#remotes} · 重扫于 {(scanAt or "从未")}`
+			for _, s in ipairs(envSummary()) do L[#L + 1] = s end
 			for _, p in ipairs(planes) do
-				L[#L + 1] = `[{p.score}] {p.path}{(p.mine and " ★我" .. (p.ownBy and "(" .. p.ownBy .. ")" or "") or "")} | 座:{((if p.seat then "有" else "无"))} 翼:{p.wings} 件:{p.parts} | 队:{p.team}({p.src}){(p.occ and " 乘员:" .. p.occ.Name or "")}`
-				for k, v in pairs(p.model:GetAttributes()) do L[#L + 1] = `    attr {k}={fmt(v)}` end
+				local pos, vel = p.ref and fmt(p.ref.Position) or "?", p.ref and string.format("%.1f", p.ref.AssemblyLinearVelocity.Magnitude) or "?"
+				L[#L + 1] = `  [{p.tag}] {p.path}{(p.mine and " ★我" or "")} | 件:{p.parts} 翼:{p.wings} 质量:{string.format("%.0f", p.mass)} 位置:{pos} 速:{vel}{(p.occ and " 乘员:" .. p.occ.Name or "")}`
+				if #p.attrs > 0 then L[#L + 1] = `    attr: {table.concat(p.attrs, ", ")}` end
+				if #p.vals > 0 then L[#L + 1] = `    vals: {table.concat(p.vals, ", ")}` end
+				local hist = {}
+				for nm, cnt in pairs(p.counts) do hist[#hist + 1] = `{nm}×{cnt}` end
+				table.sort(hist)
+				if #hist > 0 then
+					local shown = {}
+					for i = 1, math.min(#hist, 20) do shown[i] = hist[i] end
+					L[#L + 1] = `    零件: {table.concat(shown, ", ")}{(#hist > 20 and ` …共{#hist}类` or "")}`
+				end
 				for _, r in ipairs(p.remotes) do L[#L + 1] = `    {r.ClassName} {r:GetFullName()}` end
-			end
-			if #rejects > 0 then
-				L[#L + 1] = `-- 疑似 {#rejects} (扫到但没过门槛; 靠「座」=有座位, 靠「翼」=只认到机翼名)`
-				for _, p in ipairs(rejects) do L[#L + 1] = `[{p.score}] {p.path} | 靠{p.why} 座:{((if p.seat then "有" else "无"))} 翼:{p.wings} 件:{p.parts}` end
 			end
 			L[#L + 1] = `-- Remote {#remotes}`
 			for _, r in ipairs(remotes) do L[#L + 1] = `  {r.ClassName} {r:GetFullName()}` end
+			local uiL = uiSummary()
+			if #uiL > 0 then L[#L + 1] = `-- Wing It 界面读数 ({#uiL})`; for _, x in ipairs(uiL) do L[#L + 1] = x end end
+			if F.pgc then
+				local gcL = gcProbe()
+				if #gcL > 0 then L[#L + 1] = `-- GC 气动/配置表 ({#gcL})`; for _, x in ipairs(gcL) do L[#L + 1] = x end end
+			end
 			if forLog then logScan = scanVer end
 		end
 		if not forLog then
-			L[#L + 1] = `-- 发 {tot(sent)} 条 / {#sent} 组 (上限 {CAP} 组; 连续同 Remote 同目标折叠成一组, 首末 payload 都留着)`
-			for _, s in ipairs(dump(sent)) do L[#L + 1] = s end
-			L[#L + 1] = `-- 收 {tot(got)} 条 / {#got} 组{(F.watch and #watch == 0 and " ← 收侦听开着却一个都没挂上 (要先点 重扫)" or "")}`
-			for _, s in ipairs(dump(got)) do L[#L + 1] = s end
+			L[#L + 1] = `-- 发 {tot(sent)} 条 / {#sent} 组 (上限 {CAP} 组; 按 Remote+目标 折叠)`
+			for _, e in ipairs(sent) do fmtEntry(e, L) end
+			L[#L + 1] = `-- 收 {tot(got)} 条 / {#got} 组`
+			for _, e in ipairs(got) do fmtEntry(e, L) end
 		else
-			local maxR = logRev
-			local ds, dg = {}, {}
+			local maxR, ds, dg = logRev, {}, {}
 			for _, e in ipairs(sent) do if e.rev > logRev then fmtEntry(e, ds); if e.rev > maxR then maxR = e.rev end end end
 			for _, e in ipairs(got) do if e.rev > logRev then fmtEntry(e, dg); if e.rev > maxR then maxR = e.rev end end end
 			if #ds > 0 then L[#L + 1] = `-- 发增量 ({#ds} 行, 累计 {tot(sent)} 条/{#sent} 组)`; for _, x in ipairs(ds) do L[#L + 1] = x end end
@@ -1684,16 +1772,23 @@ do -- ═════════ 机: 飞机侦察 (找飞机 / 判队伍 / 列
 		return L
 	end
 
-	feature{ kind = "page", id = "plane", tab = "机", info = function() return "飞机=" .. #planes .. " Remote=" .. #remotes .. " 发=" .. tot(sent) .. "/" .. #sent .. "组 收=" .. tot(got) .. "/" .. #got .. "组 侦听=" .. tostring(F.spy) .. (F.watch and #watch == 0 and " 收没挂上(先重扫)" or "") end }
+	feature{ kind = "page", id = "plane", tab = "机", info = function()
+		return `飞机={#planes} Remote={#remotes} 发={tot(sent)}/{#sent}组 收={tot(got)}/{#got}组 侦听={tostring(F.spy)} 收={tostring(F.watch)} 全录={tostring(F.pall)}`
+	end }
 	feature{ kind = "btn", label = "重扫", fn = scan }
 	feature{ kind = "btn", label = "写报告", fn = function() scan(); if dumpNow then dumpNow() end end }
-	feature{ key = "spy", label = "发侦听", set = setSpy, off = function() ncDel("plane") end }
-	feature{ key = "watch", label = "收侦听", set = setWatch, off = function() setWatch(false) end }
-	feature{ key = "hl", label = "高亮", set = highlight, off = function() F.hl = false; highlight() end }
+	feature{ key = "spy", save = "pspy", def = true, label = "发侦听", set = setSpy, off = function() ncDel("plane") end }
+	feature{ key = "watch", save = "pwatch", def = true, label = "收侦听", set = setWatch, off = function() setWatch(false) end }
+	feature{ key = "pall", save = "pall", def = true, label = "全录", set = function() scan() end }
+	feature{ key = "pgc", save = "pgc", def = true, label = "抓GC表" }
 	feature{ key = "autoscan", label = "自动 5s", loop = scan, every = 5 }
-	feature{ key = "pall", save = "pall", label = "全录" }
-	feature{ kind = "btn", label = "清空记录", fn = function() table.clear(sent); table.clear(got); logRev = rev end }
-	feature{ kind = "text", key = "plane_status", label = "上机 → 发侦听 → 开几枪 → 写报告" }
+	feature{ kind = "btn", label = "清空记录", fn = function() table.clear(sent); table.clear(got); table.clear(sentIdx); table.clear(gotIdx); logRev = rev end }
+	feature{ kind = "text", key = "plane_status", label = "Wing It 全录就绪: 开 志→录制+录明细 或点 写报告", init = function()
+		if F.spy and not setSpy(true) then F.spy = false; if W.spy then W.spy(false, true) end end
+		on(RS.DescendantAdded, function(d) if isRemote(d) and wantRemote(d) then if not table.find(remotes, d) then remotes[#remotes + 1] = d end; attachRemote(d) end end)
+		on(workspace.DescendantAdded, function(d) if isRemote(d) and wantRemote(d) then if not table.find(remotes, d) then remotes[#remotes + 1] = d end; attachRemote(d) end end)
+		pcall(scan)
+	end }
 	feature{ kind = "dump", key = "plane", dump = planeLines }
 end
 

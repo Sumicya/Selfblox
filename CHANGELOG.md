@@ -4,6 +4,13 @@
 
 - 本仓不出包，产物命名与版本号规则没有适用对象；不新增构建工作流。
 
+## 2026-12-02
+
+- 将 `机`（`plane`）模块重写为 **Wing It 全录版**（`selfblox.lua` `VERSION` 由 `26.11.30.2.124` 升至 `26.12.2.1.125`）：
+  - **全量网络收发默认开（`pspy`/`pwatch`/`pall` 默认 `true`）**：开面板即挂上 `__namecall`（`FireServer`/`InvokeServer`）与所有 `RemoteEvent`/`UnreliableRemoteEvent`（含 `ReplicatedStorage.PlaneNet.State` 等及动态 `DescendantAdded` 新增接口）监听，改用索引折叠表按 `(Remote, 目标/首参)` 折叠，避免高频多机交错封包冲爆 2000 组上限；
+  - **Wing It 专属现场采集**：删除旧通用战机队伍猜测/涂装匹配/`Highlight`/未使用 `Teams` 服务，改为采集 `Workspace.RemotePlanes` 与座舱/机翼机体结构（零件数、总质量、位置、速度、属性、`ValueBase` 与零件直方图）、`Workspace`/`ReplicatedStorage`/`PlayerScripts`/`LocalPlayer` 目录与属性摘要、`PlayerGui.PlaneBuilderEdge` 等非图鉴实时读数，以及只读 `getgc` 气动/引擎/配置表采样（`pgc`，默认 `true`，`ownTbl` 防自扫）；
+  - **同步更新 `README.md` 与 `fmt` 格式化**：`fmt` 支持 `Vector2` 与更深/更长 table/string 输出（`next` 遍历防元表陷阱），`README.md` 同步 `机` 行与 `pall`/`pspy`/`pwatch`/`pgc` 覆盖参数说明。
+
 ## 2026-11-30
 
 - 修复 `moc` `root` / `cframe` 模式「松手后还有一段走路、不跟手不灵敏」（`selfblox.lua` `VERSION` 升至 `26.11.30.2.124`）：
