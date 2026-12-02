@@ -2,7 +2,7 @@
 --
 -- Copyright (C) 2026 Sumicya
 -- SPDX-License-Identifier: GPL-3.0-or-later
--- 修改记录: 2026-12-02 机模块切换为 Wing It 全录版 (GPL-3 §5)
+-- 修改记录: 2026-12-02 修复 Wing It 全录字符串截断、机库自机与 GC/UI 体积膨胀 (GPL-3 §5)
 -- 本程序是自由软件: 你可以按自由软件基金会发布的 GNU 通用公共许可证第 3 版(或你选择的更高版本)重新分发和/或修改它。
 -- 本程序的发布是希望它有用, 但不含任何担保; 甚至不含对适销性或特定用途适用性的默示担保。详见 GNU 通用公共许可证。
 -- 你应当随本程序收到一份 GNU 通用公共许可证副本(仓库里的 LICENSE); 如果没有, 见 <https://www.gnu.org/licenses/>。
@@ -23,7 +23,7 @@
 --   语法基线就是 Luau(运行环境就是它): 26.10.5.28 起用了字符串插值(`{}`)、复合赋值(+= 等)与 if 表达式(if c then a else b),
 --            Lua 5.4 / fengari 都解析不了; 语法检查用官方 Luau 在 /tmp 里临时编, 不入库
 
-local VERSION = "26.12.2.1.125" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8); 标签是 v<VERSION>, 打标签要先获主人授权
+local VERSION = "26.12.2.2.126" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8); 标签是 v<VERSION>, 打标签要先获主人授权
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -71,17 +71,17 @@ local function reclipAll(col) for d in pairs(col) do if d.Parent then d.CanColli
 local function nn(v) return tonumber(v) or 0 end -- 诊断/日志里的引擎数字: 拿不到就 0, 不能因为一个属性缺失把整份 dump 弄炸
 local function hint(name, list) name = name:lower(); for _, h in ipairs(list) do if name:find(h, 1, true) then return h end end; return nil end
 local function idx(t, k) return t[k] end
-local function fmt(v, depth)
+local function fmt(v, depth, lim)
 	local t = typeof(v)
 	if t == "Instance" then return v:GetFullName()
 	elseif t == "Vector3" then return string.format("(%.1f,%.1f,%.1f)", v.X, v.Y, v.Z)
 	elseif t == "Vector2" then return string.format("(%.1f,%.1f)", v.X, v.Y)
 	elseif t == "CFrame" then return fmt(v.Position)
-	elseif t == "string" then return '"' .. v:sub(1, 120) .. '"'
+	elseif t == "string" then return '"' .. v:sub(1, lim or 120) .. '"'
 	elseif t == "table" then
 		if (depth or 0) >= 3 then return "{…}" end
 		local o = {}
-		for k, x in next, v do o[#o + 1] = `{tostring(k)}={fmt(x, (depth or 0) + 1)}`; if #o >= 16 then break end end
+		for k, x in next, v do o[#o + 1] = `{tostring(k)}={fmt(x, (depth or 0) + 1, lim)}`; if #o >= 16 then break end end
 		return "{" .. table.concat(o, ",") .. "}"
 	end
 	return tostring(v)
@@ -662,7 +662,8 @@ do -- ═════════ 动: 角色 (速度 / 飞行 / 高跳 / 旋转
 		if #uiFull == 0 then return { "还没扫过界面 (先让「动」页跑一轮再点诊断打包)" }, (if forLog then "empty" else nil) end
 		local L = { `-- 界面物件全清单 {#uiFull} 个 (一个不筛、一个不砍, 按字符串排)` }
 		for _, x in ipairs(uiFull) do L[#L + 1] = "  " .. x end
-		return L, (if forLog then uiSig else nil)
+		-- 录明细时按 PlaceId+滑块有无去重: 避免切换商店/建造子面板就反复重写 1.3 万行 650KB 全清单 (手点诊断打包仍全吐)
+		return L, (if forLog then `{game.PlaceId}:{next(uiFound) ~= nil}` else nil)
 	end }
 end
 
@@ -1513,13 +1514,13 @@ end
 do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / 机体结构 / UI 实时读数 / GC 气动表) ═════════
 	local WING_REMOTES = { "planenet", "plane", "blueprint", "cargo", "runner", "weapon", "raid", "war", "boss", "crash", "rearm", "qops", "admin", "playerstats" }
 	local WING_PARTS = { "wing", "tailplane", "fin", "canard", "cockpit", "fuselage", "intake", "engine", "fuel", "pylon", "cone", "coupler", "aileron", "rudder", "elevator", "flap", "propeller", "rotor", "stabilizer" }
-	local GC_KEYS = { "thrust", "stall", "lift", "drag", "canard", "airspeed", "aoa", "gforce", "wing", "flap", "aileron", "elevator", "rudder", "fuel", "planenet", "blueprint", "rearm", "climb", "mach", "ryanj", "mass", "centre", "center" }
+	local GC_KEYS = { "thrust", "stall", "lift", "drag", "canard", "airspeed", "aoa", "gforce", "wing", "flap", "aileron", "elevator", "rudder", "fuel", "planenet", "blueprint", "rearm", "climb", "mach", "ryanj", "mass", "centre", "center", "tailarea", "tiptwist", "sweep", "span", "taper", "flaptravel", "incidence", "tailplane", "airbrake", "altitude", "tanks", "controls", "wings", "chord", "dihedral", "engine", "throttle", "balance" }
 	local planes, remotes, sent, got, sentIdx, gotIdx, hooked, watchConns = {}, {}, {}, {}, {}, {}, setmetatable({}, { __mode = "k" }), {}
 	ownTbl[WING_PARTS], ownTbl[GC_KEYS], ownTbl[planes], ownTbl[remotes], ownTbl[sent], ownTbl[got], ownTbl[sentIdx], ownTbl[gotIdx] = true, true, true, true, true, true, true, true
 	local CAP, rev, scanVer, logRev, logScan, scanAt = 2000, 0, 0, 0, -1, nil
 	local function isRemote(d) return d:IsA("RemoteEvent") or d:IsA("RemoteFunction") or d:IsA("UnreliableRemoteEvent") end
 	local function wantRemote(d) return F.pall or hint(d:GetFullName(), WING_REMOTES) ~= nil end
-	local function args(a) local o = {}; for i = 1, a.n do local ok, s = pcall(fmt, a[i]); o[i] = ok and s or tostring(a[i]) end; return table.concat(o, ", ") end
+	local function args(a) local o = {}; for i = 1, a.n do local ok, s = pcall(fmt, a[i], 0, 2000); o[i] = ok and s or tostring(a[i]) end; return table.concat(o, ", ") end
 	local function keyOf(a)
 		local v = a[1]
 		if typeof(v) == "Instance" then return v:GetFullName()
@@ -1599,10 +1600,12 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 				p.remotes[#p.remotes + 1] = d
 			elseif d:IsA("BasePart") then
 				p.parts += 1
-				p.mass += nn(d.AssemblyMass)
+				if not d.Anchored then p.mass += nn(d.AssemblyMass) end
 				if hint(d.Name, WING_PARTS) then p.wings += 1 end
 				p.counts[d.Name] = (p.counts[d.Name] or 0) + 1
-				if not p.ref or (d.Size.Magnitude > p.ref.Size.Magnitude) then p.ref = d end
+				local moving = not d.Anchored and d.Position.Magnitude > 1
+				local refMoving = p.ref and (not p.ref.Anchored and p.ref.Position.Magnitude > 1)
+				if not p.ref or (moving and not refMoving) or (moving == refMoving and d.Size.Magnitude > p.ref.Size.Magnitude) then p.ref = d end
 			elseif d:IsA("ValueBase") then
 				p.vals[#p.vals + 1] = `{d.Name}={fmt(d.Value)}`
 			end
@@ -1616,6 +1619,13 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 		table.clear(remotes)
 		local seenP, seenR = {}, {}
 		local function addRemote(d) if isRemote(d) and not seenR[d] and wantRemote(d) then seenR[d] = true; remotes[#remotes + 1] = d end end
+		local pbp = workspace:FindFirstChild("PlaneBuilderPlane")
+		if pbp and not seenP[pbp] then
+			seenP[pbp] = true
+			local pp = inspectPlane(pbp, "机库自机")
+			pp.mine = true
+			planes[#planes + 1] = pp
+		end
 		local rp = workspace:FindFirstChild("RemotePlanes")
 		if rp then
 			for _, c in ipairs(rp:GetChildren()) do
@@ -1624,7 +1634,7 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 		end
 		for _, d in ipairs(workspace:GetDescendants()) do
 			addRemote(d)
-			if d:IsA("Model") and not seenP[d] and d ~= rp and (not rp or not d:IsDescendantOf(rp)) and not d:FindFirstChildOfClass("Humanoid") then
+			if d:IsA("Model") and not seenP[d] and d ~= rp and d ~= pbp and (not rp or not d:IsDescendantOf(rp)) and (not pbp or not d:IsDescendantOf(pbp)) and not d:FindFirstChildOfClass("Humanoid") then
 				local parentModel = d.Parent and d.Parent:FindFirstAncestorOfClass("Model")
 				if not parentModel then
 					local hasSeat, wc, bc = false, 0, 0
@@ -1662,6 +1672,15 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 		for _, c in ipairs(RS:GetChildren()) do rs[#rs + 1] = `{c.Name}:{c.ClassName}({#c:GetChildren()})` end
 		table.sort(rs)
 		L[#L + 1] = `  ReplicatedStorage({#rs}): {table.concat(rs, ", ")}`
+		for _, fn in ipairs({ "FlowSim", "WingBuilder" }) do
+			local f = RS:FindFirstChild(fn)
+			if f then
+				local kids = {}
+				for _, c in ipairs(f:GetChildren()) do kids[#kids + 1] = `{c.Name}:{c.ClassName}` end
+				table.sort(kids)
+				if #kids > 0 then L[#L + 1] = `  RS.{fn}({#kids}): {table.concat(kids, ", ")}` end
+			end
+		end
 		local psc = me:FindFirstChildOfClass("PlayerScripts")
 		if psc then
 			for _, c in ipairs(psc:GetChildren()) do ps[#ps + 1] = `{c.Name}:{c.ClassName}` end
@@ -1702,23 +1721,31 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 		if type(getgc) ~= "function" then return { "  getgc 不可用" } end
 		local ok, gc = pcall(getgc, false)
 		if not ok or type(gc) ~= "table" then return {} end
+		local function scanTbl(t)
+			local hits, cnt, fields, seenK = 0, 0, {}, {}
+			for k, v in next, t do
+				cnt += 1
+				if cnt > 512 then break end
+				if type(k) == "string" then
+					local kl = k:lower()
+					if hint(kl, GC_KEYS) and not seenK[kl] then seenK[kl] = true; hits += 1 end
+					if #fields < 16 then local okf, fs = pcall(fmt, v, 0, 240); fields[#fields + 1] = `{k}={okf and fs or tostring(v)}` end
+				end
+			end
+			return hits, cnt, fields
+		end
 		local out = {}
 		for _, o in ipairs(gc) do
 			if type(o) == "table" and not ownTbl[o] and not (table.isfrozen and table.isfrozen(o)) then
-				local hits, cnt, fields = 0, 0, {}
-				local seenK = {}
-				for k, v in next, o do
-					cnt += 1
-					if cnt > 128 then break end
-					if type(k) == "string" then
-						local kl = k:lower()
-						if hint(kl, GC_KEYS) and not seenK[kl] then seenK[kl] = true; hits += 1 end
-						if #fields < 16 then local okf, fs = pcall(fmt, v); fields[#fields + 1] = `{k}={okf and fs or tostring(v)}` end
-					end
+				local hits, cnt, fields = scanTbl(o)
+				local tag = ""
+				if hits < 2 and type(o[1]) == "table" and not ownTbl[o[1]] then
+					hits, cnt, fields = scanTbl(o[1])
+					tag = `arr#{#o} `
 				end
 				if hits >= 2 and #fields > 0 then
 					table.sort(fields)
-					out[#out + 1] = `  [hits={hits}/keys={cnt}] \{{table.concat(fields, ", ")}\}`
+					out[#out + 1] = `  [{tag}hits={hits}/keys={cnt}] \{{table.concat(fields, ", ")}\}`
 					if #out >= 40 then break end
 				end
 			end

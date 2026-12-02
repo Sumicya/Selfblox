@@ -6,6 +6,10 @@
 
 ## 2026-12-02
 
+- 依据真机日志 `Selfblox_log_003.txt` 与 `Selfblox_log_004.txt` 修复 Wing It 全录截断与日志暴涨（`selfblox.lua` `VERSION` 由 `26.12.2.1.125` 升至 `26.12.2.2.126`）：
+  - **解除 Wing It Remote 负载 120 字符截断**：`fmt()` 新增可选字符上限参数 `lim`（默认仍为 `120`），`plane` 的 `args()` 传入 `2000`，完整保留 `PlaneNet.Design:FireServer` 的机翼/油箱/尾翼 JSON 与 `CargoRemote:InvokeServer "flight", "save"` 嵌套存档表；
+  - **补全机库自机与 `getgc` 气动/目录采集**：`scan()` 显式纳入 `Workspace.PlaneBuilderPlane`（`Folder` 形态，原仅扫 `Model` 时被跳过，标记为 `机库自机` 且 `mine = true`），`inspectPlane()` 忽略锚定零件质量（避免 `RemotePlanes` 出现 `质量:inf`）并优先取非锚定移动件作为参考位/速；`envSummary()` 增加 `ReplicatedStorage.FlowSim` / `WingBuilder` 子脚本名清单；`gcProbe()` 扩充 `tailarea`/`tiptwist`/`sweep`/`span`/`taper`/`flaptravel`/`incidence`/`tailplane`/`airbrake`/`altitude`/`tanks`/`controls`/`wings`/`chord`/`dihedral`/`engine`/`throttle`/`balance` 关键字、将键扫描上限从 `128` 放宽至 `512`，并支持数组型表首元素（`arr#N`）扫描；
+  - **遏制 `ui dump` 在 `录明细` 下的 48 MB 重复刷盘**：`Selfblox_log_003/004.txt` 实测 `ui dump` 因 builder/HUD 子物件微调而重复吐出 76 次（每次 ~1.35 万行、累计约 103 万行）；现 `forLog` 模式下按 `{game.PlaceId}:{next(uiFound) ~= nil}` 去重，单局仅落盘一次完整 UI 清单，手点「诊断打包」仍输出全量清单。
 - 将 `机`（`plane`）模块重写为 **Wing It 全录版**（`selfblox.lua` `VERSION` 由 `26.11.30.2.124` 升至 `26.12.2.1.125`）：
   - **全量网络收发默认开（`pspy`/`pwatch`/`pall` 默认 `true`）**：开面板即挂上 `__namecall`（`FireServer`/`InvokeServer`）与所有 `RemoteEvent`/`UnreliableRemoteEvent`（含 `ReplicatedStorage.PlaneNet.State` 等及动态 `DescendantAdded` 新增接口）监听，改用索引折叠表按 `(Remote, 目标/首参)` 折叠，避免高频多机交错封包冲爆 2000 组上限；
   - **Wing It 专属现场采集**：删除旧通用战机队伍猜测/涂装匹配/`Highlight`/未使用 `Teams` 服务，改为采集 `Workspace.RemotePlanes` 与座舱/机翼机体结构（零件数、总质量、位置、速度、属性、`ValueBase` 与零件直方图）、`Workspace`/`ReplicatedStorage`/`PlayerScripts`/`LocalPlayer` 目录与属性摘要、`PlayerGui.PlaneBuilderEdge` 等非图鉴实时读数，以及只读 `getgc` 气动/引擎/配置表采样（`pgc`，默认 `true`，`ownTbl` 防自扫）；
