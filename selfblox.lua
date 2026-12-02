@@ -2,7 +2,7 @@
 --
 -- Copyright (C) 2026 Sumicya
 -- SPDX-License-Identifier: GPL-3.0-or-later
--- 修改记录: 2026-12-02 修复 Wing It 全录字符串截断、机库自机与 GC/UI 体积膨胀 (GPL-3 §5)
+-- 修改记录: 2026-12-02 Wing It 全录补全起飞后自动重扫、buffer 解码、完整 Design JSON 与 GC 增量去重 (GPL-3 §5)
 -- 本程序是自由软件: 你可以按自由软件基金会发布的 GNU 通用公共许可证第 3 版(或你选择的更高版本)重新分发和/或修改它。
 -- 本程序的发布是希望它有用, 但不含任何担保; 甚至不含对适销性或特定用途适用性的默示担保。详见 GNU 通用公共许可证。
 -- 你应当随本程序收到一份 GNU 通用公共许可证副本(仓库里的 LICENSE); 如果没有, 见 <https://www.gnu.org/licenses/>。
@@ -23,7 +23,7 @@
 --   语法基线就是 Luau(运行环境就是它): 26.10.5.28 起用了字符串插值(`{}`)、复合赋值(+= 等)与 if 表达式(if c then a else b),
 --            Lua 5.4 / fengari 都解析不了; 语法检查用官方 Luau 在 /tmp 里临时编, 不入库
 
-local VERSION = "26.12.2.2.126" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8); 标签是 v<VERSION>, 打标签要先获主人授权
+local VERSION = "26.12.2.3.127" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8); 标签是 v<VERSION>, 打标签要先获主人授权
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -77,11 +77,16 @@ local function fmt(v, depth, lim)
 	elseif t == "Vector3" then return string.format("(%.1f,%.1f,%.1f)", v.X, v.Y, v.Z)
 	elseif t == "Vector2" then return string.format("(%.1f,%.1f)", v.X, v.Y)
 	elseif t == "CFrame" then return fmt(v.Position)
+	elseif t == "buffer" and buffer and buffer.len then
+		local n = buffer.len(v)
+		local b = {}
+		for i = 0, math.min(n, 48) - 1 do b[i + 1] = string.format("%02x", buffer.readu8(v, i)) end
+		return `buf[{n}]:{table.concat(b)}{(if n > 48 then "…" else "")}`
 	elseif t == "string" then return '"' .. v:sub(1, lim or 120) .. '"'
 	elseif t == "table" then
 		if (depth or 0) >= 3 then return "{…}" end
-		local o = {}
-		for k, x in next, v do o[#o + 1] = `{tostring(k)}={fmt(x, (depth or 0) + 1, lim)}`; if #o >= 16 then break end end
+		local o, maxK = {}, if (lim or 120) > 120 then 32 else 16
+		for k, x in next, v do o[#o + 1] = `{tostring(k)}={fmt(x, (depth or 0) + 1, lim)}`; if #o >= maxK then break end end
 		return "{" .. table.concat(o, ",") .. "}"
 	end
 	return tostring(v)
@@ -1514,13 +1519,13 @@ end
 do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / 机体结构 / UI 实时读数 / GC 气动表) ═════════
 	local WING_REMOTES = { "planenet", "plane", "blueprint", "cargo", "runner", "weapon", "raid", "war", "boss", "crash", "rearm", "qops", "admin", "playerstats" }
 	local WING_PARTS = { "wing", "tailplane", "fin", "canard", "cockpit", "fuselage", "intake", "engine", "fuel", "pylon", "cone", "coupler", "aileron", "rudder", "elevator", "flap", "propeller", "rotor", "stabilizer" }
-	local GC_KEYS = { "thrust", "stall", "lift", "drag", "canard", "airspeed", "aoa", "gforce", "wing", "flap", "aileron", "elevator", "rudder", "fuel", "planenet", "blueprint", "rearm", "climb", "mach", "ryanj", "mass", "centre", "center", "tailarea", "tiptwist", "sweep", "span", "taper", "flaptravel", "incidence", "tailplane", "airbrake", "altitude", "tanks", "controls", "wings", "chord", "dihedral", "engine", "throttle", "balance" }
-	local planes, remotes, sent, got, sentIdx, gotIdx, hooked, watchConns = {}, {}, {}, {}, {}, {}, setmetatable({}, { __mode = "k" }), {}
-	ownTbl[WING_PARTS], ownTbl[GC_KEYS], ownTbl[planes], ownTbl[remotes], ownTbl[sent], ownTbl[got], ownTbl[sentIdx], ownTbl[gotIdx] = true, true, true, true, true, true, true, true
-	local CAP, rev, scanVer, logRev, logScan, scanAt = 2000, 0, 0, 0, -1, nil
+	local GC_KEYS = { "thrust", "stall", "lift", "drag", "canard", "airspeed", "aoa", "gforce", "wing", "flap", "aileron", "elevator", "rudder", "fuel", "planenet", "blueprint", "rearm", "climb", "mach", "ryanj", "mass", "centre", "center", "tailarea", "tiptwist", "sweep", "span", "taper", "flaptravel", "incidence", "tailplane", "airbrake", "altitude", "tanks", "controls", "wings", "chord", "dihedral", "engine", "throttle", "balance", "maxthrust", "isp", "bypass", "afterburner", "drythrust", "wetthrust", "fuelburn", "airdensity", "cd0", "clmax", "stallangle", "wingarea", "aspectratio", "loadfactor", "maxg", "maxspeed", "gimbal", "vector" }
+	local planes, remotes, sent, got, sentIdx, gotIdx, hooked, watchConns, gcSeen = {}, {}, {}, {}, {}, {}, setmetatable({}, { __mode = "k" }), {}, {}
+	ownTbl[WING_PARTS], ownTbl[GC_KEYS], ownTbl[planes], ownTbl[remotes], ownTbl[sent], ownTbl[got], ownTbl[sentIdx], ownTbl[gotIdx], ownTbl[gcSeen] = true, true, true, true, true, true, true, true, true
+	local CAP, rev, scanVer, logRev, logScan, scanAt, lastRescanAt, lastRemN, lastEnvS, lastPS, lastUS, wsN, hadLoading, needRescan = 2000, 0, 0, 0, -1, nil, 0, -1, "", "", "", -1, false, false
 	local function isRemote(d) return d:IsA("RemoteEvent") or d:IsA("RemoteFunction") or d:IsA("UnreliableRemoteEvent") end
 	local function wantRemote(d) return F.pall or hint(d:GetFullName(), WING_REMOTES) ~= nil end
-	local function args(a) local o = {}; for i = 1, a.n do local ok, s = pcall(fmt, a[i], 0, 2000); o[i] = ok and s or tostring(a[i]) end; return table.concat(o, ", ") end
+	local function args(a) local o = {}; for i = 1, a.n do local ok, s = pcall(fmt, a[i], 0, 8000); o[i] = ok and s or tostring(a[i]) end; return table.concat(o, ", ") end
 	local function keyOf(a)
 		local v = a[1]
 		if typeof(v) == "Instance" then return v:GetFullName()
@@ -1571,6 +1576,7 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 				pcall(function()
 					if wantRemote(self) then
 						local p = self:GetFullName()
+						if p:find("Design", 1, true) or p:find("CargoRemote", 1, true) then needRescan = true end
 						push(sent, sentIdx, `{p}:{m} {keyOf(a)}`, `{p}:{m} {args(a)}`)
 					end
 				end)
@@ -1658,6 +1664,11 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 		end)
 		scanAt = clock(true)
 		scanVer += 1
+		lastRescanAt = os.clock()
+		wsN = #workspace:GetChildren()
+		needRescan = false
+		local pg = me:FindFirstChildOfClass("PlayerGui")
+		hadLoading = (pg and pg:FindFirstChild("LoadingScreen") ~= nil) or false
 		if F.watch then setWatch(true) end
 		say("plane_status", `Wing It · 机 {#planes} · Remote {#remotes} · 发 {tot(sent)}/{#sent}组 收 {tot(got)}/{#got}组`)
 	end
@@ -1681,6 +1692,31 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 				if #kids > 0 then L[#L + 1] = `  RS.{fn}({#kids}): {table.concat(kids, ", ")}` end
 			end
 		end
+		local pb = RS:FindFirstChild("PlaneBuilder")
+		if pb then
+			local scripts = {}
+			for _, d in ipairs(pb:GetDescendants()) do
+				if d:IsA("LuaSourceContainer") then scripts[#scripts + 1] = `{d.Name}:{d.ClassName}` end
+			end
+			table.sort(scripts)
+			if #scripts > 0 then L[#L + 1] = `  RS.PlaneBuilder脚本({#scripts}): {table.concat(scripts, ", ")}` end
+		end
+		if type(getloadedmodules) == "function" then
+			local okm, mods = pcall(getloadedmodules)
+			if okm and type(mods) == "table" then
+				local wm = {}
+				for _, m in ipairs(mods) do
+					if typeof(m) == "Instance" then
+						local fn = m:GetFullName()
+						if fn:find("FlowSim", 1, true) or fn:find("WingBuilder", 1, true) or fn:find("PlaneBuilder", 1, true) then
+							wm[#wm + 1] = fn:gsub("^ReplicatedStorage%.", "")
+						end
+					end
+				end
+				table.sort(wm)
+				if #wm > 0 then L[#L + 1] = `  已加载模块({#wm}): {table.concat(wm, ", ")}` end
+			end
+		end
 		local psc = me:FindFirstChildOfClass("PlayerScripts")
 		if psc then
 			for _, c in ipairs(psc:GetChildren()) do ps[#ps + 1] = `{c.Name}:{c.ClassName}` end
@@ -1699,7 +1735,7 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 		if not pg then return {} end
 		local out = {}
 		for _, rootGui in ipairs(pg:GetChildren()) do
-			if rootGui.Name ~= "KeyStore" and rootGui.Name ~= "PhoneGame" and (not rootGui:IsA("ScreenGui") or rootGui.Enabled) then
+			if rootGui.Name ~= "KeyStore" and rootGui.Name ~= "PhoneGame" and rootGui.Name ~= "LoadingScreen" and (not rootGui:IsA("ScreenGui") or rootGui.Enabled) then
 				for _, d in ipairs(rootGui:GetDescendants()) do
 					if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Visible then
 						local tx = d.Text
@@ -1717,7 +1753,7 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 		if #out > 150 then local n = #out; while #out > 150 do table.remove(out) end; out[#out + 1] = `  …UI 读数共 {n} 条(已截留前 150)` end
 		return out
 	end
-	local function gcProbe()
+	local function gcProbe(skipSeen)
 		if type(getgc) ~= "function" then return { "  getgc 不可用" } end
 		local ok, gc = pcall(getgc, false)
 		if not ok or type(gc) ~= "table" then return {} end
@@ -1745,40 +1781,62 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 				end
 				if hits >= 2 and #fields > 0 then
 					table.sort(fields)
-					out[#out + 1] = `  [{tag}hits={hits}/keys={cnt}] \{{table.concat(fields, ", ")}\}`
-					if #out >= 40 then break end
+					local line = `  [{tag}hits={hits}/keys={cnt}] \{{table.concat(fields, ", ")}\}`
+					if not skipSeen or not skipSeen[line] then
+						if skipSeen then skipSeen[line] = true end
+						out[#out + 1] = line
+						if #out >= 40 then break end
+					end
 				end
 			end
 		end
 		return out
 	end
 	local function planeLines(forLog)
-		if not forLog or scanVer == 0 then scan() end
+		local pg = me:FindFirstChildOfClass("PlayerGui")
+		local loadingGone = hadLoading and not (pg and pg:FindFirstChild("LoadingScreen"))
+		if not forLog or scanVer == 0 or needRescan or loadingGone or (#workspace:GetChildren() ~= wsN) or (os.clock() - lastRescanAt >= 15) then
+			scan()
+		end
 		local L = {}
 		if not forLog or logScan ~= scanVer then
-			L[#L + 1] = `-- Wing It 采集 · 飞机 {#planes} · Remote {#remotes} · 重扫于 {(scanAt or "从未")}`
-			for _, s in ipairs(envSummary()) do L[#L + 1] = s end
+			local envL = envSummary()
+			local envS = table.concat(envL, "\n")
+			local pL = {}
 			for _, p in ipairs(planes) do
 				local pos, vel = p.ref and fmt(p.ref.Position) or "?", p.ref and string.format("%.1f", p.ref.AssemblyLinearVelocity.Magnitude) or "?"
-				L[#L + 1] = `  [{p.tag}] {p.path}{(p.mine and " ★我" or "")} | 件:{p.parts} 翼:{p.wings} 质量:{string.format("%.0f", p.mass)} 位置:{pos} 速:{vel}{(p.occ and " 乘员:" .. p.occ.Name or "")}`
-				if #p.attrs > 0 then L[#L + 1] = `    attr: {table.concat(p.attrs, ", ")}` end
-				if #p.vals > 0 then L[#L + 1] = `    vals: {table.concat(p.vals, ", ")}` end
+				pL[#pL + 1] = `  [{p.tag}] {p.path}{(p.mine and " ★我" or "")} | 件:{p.parts} 翼:{p.wings} 质量:{string.format("%.0f", p.mass)} 位置:{pos} 速:{vel}{(p.occ and " 乘员:" .. p.occ.Name or "")}`
+				if #p.attrs > 0 then pL[#pL + 1] = `    attr: {table.concat(p.attrs, ", ")}` end
+				if #p.vals > 0 then pL[#pL + 1] = `    vals: {table.concat(p.vals, ", ")}` end
 				local hist = {}
 				for nm, cnt in pairs(p.counts) do hist[#hist + 1] = `{nm}×{cnt}` end
 				table.sort(hist)
 				if #hist > 0 then
 					local shown = {}
 					for i = 1, math.min(#hist, 20) do shown[i] = hist[i] end
-					L[#L + 1] = `    零件: {table.concat(shown, ", ")}{(#hist > 20 and ` …共{#hist}类` or "")}`
+					pL[#pL + 1] = `    零件: {table.concat(shown, ", ")}{(#hist > 20 and ` …共{#hist}类` or "")}`
 				end
-				for _, r in ipairs(p.remotes) do L[#L + 1] = `    {r.ClassName} {r:GetFullName()}` end
+				for _, r in ipairs(p.remotes) do pL[#pL + 1] = `    {r.ClassName} {r:GetFullName()}` end
 			end
-			L[#L + 1] = `-- Remote {#remotes}`
-			for _, r in ipairs(remotes) do L[#L + 1] = `  {r.ClassName} {r:GetFullName()}` end
+			local pS = table.concat(pL, "\n")
 			local uiL = uiSummary()
-			if #uiL > 0 then L[#L + 1] = `-- Wing It 界面读数 ({#uiL})`; for _, x in ipairs(uiL) do L[#L + 1] = x end end
-			if F.pgc then
-				local gcL = gcProbe()
+			local uiS = table.concat(uiL, "\n")
+			local gcL = if F.pgc then gcProbe(if forLog then gcSeen else nil) else {}
+			local chg = (not forLog) or (envS ~= lastEnvS) or (pS ~= lastPS) or (#remotes ~= lastRemN) or (uiS ~= lastUS) or (#gcL > 0)
+			if chg then
+				L[#L + 1] = `-- Wing It 采集 · 飞机 {#planes} · Remote {#remotes} · 重扫于 {(scanAt or "从未")}`
+				if not forLog or envS ~= lastEnvS then for _, s in ipairs(envL) do L[#L + 1] = s end; lastEnvS = envS end
+				if not forLog or pS ~= lastPS then for _, s in ipairs(pL) do L[#L + 1] = s end; lastPS = pS end
+				if not forLog or #remotes ~= lastRemN then
+					L[#L + 1] = `-- Remote {#remotes}`
+					for _, r in ipairs(remotes) do L[#L + 1] = `  {r.ClassName} {r:GetFullName()}` end
+					lastRemN = #remotes
+				end
+				if #uiL > 0 and (not forLog or uiS ~= lastUS) then
+					L[#L + 1] = `-- Wing It 界面读数 ({#uiL})`
+					for _, x in ipairs(uiL) do L[#L + 1] = x end
+					lastUS = uiS
+				end
 				if #gcL > 0 then L[#L + 1] = `-- GC 气动/配置表 ({#gcL})`; for _, x in ipairs(gcL) do L[#L + 1] = x end end
 			end
 			if forLog then logScan = scanVer end

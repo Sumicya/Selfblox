@@ -6,6 +6,10 @@
 
 ## 2026-12-02
 
+- 依据 `Selfblox_log.txt`（`26.12.2.2.126` 13 分钟实录仅 6.76 MB）补全 Wing It 起飞后自动重扫、二进制状态解码与完整设计 JSON 采集（`selfblox.lua` `VERSION` 由 `26.12.2.2.126` 升至 `26.12.2.3.127`）：
+  - **触发起飞后自动重扫与 `getgc` 增量去重**：修正此前 `LoadingScreen` 尚未消失时在 `#0` 扫过一次后全程不再重扫、导致 `gcProbe()` 与飞行 HUD 漏抓的问题；现 `LoadingScreen` 消失、`PlaneNet.Design`/`CargoRemote` 触发、`Workspace` 子物件数变化或每隔 `15s` 自动重扫 `planes`/`uiSummary()`/`gcProbe()`，并通过 `gcSeen` 仅增量写入新增 GC 气动/引擎/配置表，同时避免前面已见项占满 40 条配额；
+  - **解码 `PlaneNet.State` `buffer` 并放开 `Design` JSON 完整长度**：`fmt()` 新增 `buffer` 十六进制前 48 字节解码（不再只印内存地址 `0x...`），`plane` 的 `args()` 长度上限放宽至 `8000` 字符（table 键数放宽至 `32`），完整捕获 `PlaneNet.Design:FireServer` 全量设计 JSON 与 `CargoRemote "flight", "save"`；
+  - **补全 `PlaneBuilder` 脚本清单与排除加载遮罩**：`uiSummary()` 跳过 `LoadingScreen` 逐字动画标签，`envSummary()` 增列 `ReplicatedStorage.PlaneBuilder` 下全部 `Script`/`ModuleScript` 与 `getloadedmodules()` 已加载的 `FlowSim`/`WingBuilder`/`PlaneBuilder` 模块路径。
 - 依据真机日志 `Selfblox_log_003.txt` 与 `Selfblox_log_004.txt` 修复 Wing It 全录截断与日志暴涨（`selfblox.lua` `VERSION` 由 `26.12.2.1.125` 升至 `26.12.2.2.126`）：
   - **解除 Wing It Remote 负载 120 字符截断**：`fmt()` 新增可选字符上限参数 `lim`（默认仍为 `120`），`plane` 的 `args()` 传入 `2000`，完整保留 `PlaneNet.Design:FireServer` 的机翼/油箱/尾翼 JSON 与 `CargoRemote:InvokeServer "flight", "save"` 嵌套存档表；
   - **补全机库自机与 `getgc` 气动/目录采集**：`scan()` 显式纳入 `Workspace.PlaneBuilderPlane`（`Folder` 形态，原仅扫 `Model` 时被跳过，标记为 `机库自机` 且 `mine = true`），`inspectPlane()` 忽略锚定零件质量（避免 `RemotePlanes` 出现 `质量:inf`）并优先取非锚定移动件作为参考位/速；`envSummary()` 增加 `ReplicatedStorage.FlowSim` / `WingBuilder` 子脚本名清单；`gcProbe()` 扩充 `tailarea`/`tiptwist`/`sweep`/`span`/`taper`/`flaptravel`/`incidence`/`tailplane`/`airbrake`/`altitude`/`tanks`/`controls`/`wings`/`chord`/`dihedral`/`engine`/`throttle`/`balance` 关键字、将键扫描上限从 `128` 放宽至 `512`，并支持数组型表首元素（`arr#N`）扫描；
