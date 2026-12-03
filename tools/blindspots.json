@@ -14,8 +14,8 @@
   "deferred": [
     {
       "path": "selfblox.lua",
-      "why": "当前沙箱无 Android Delta 执行器与 Roblox 客户端，九个模块（含新增 gun、sibs 滑条转向与穿墙、grab、aim、plane）真机端到端行为延期至真机实测。",
-      "limit": "所有真机运行时效果、内存与帧率表现当前处于未验证状态。"
+      "why": "2026-12-02 Wing It 真机日志（26.12.2.2.126 与 26.12.2.3.127，共 1682 轮）里 hud / log / plane 的开关全开并跑通，moc / gun / sibs / grab / aim 的开关全是关的，drift 的推进开着但角色根件锚定。",
+      "limit": "moc / gun / sibs / grab / aim 打开后的效果与 drift 在非锚定车体上的推进没有实测，本轮改动也没有上真机。"
     }
   ],
   "open_questions": [
@@ -23,6 +23,11 @@
       "path": "selfblox.lua",
       "why": "服务端权威弹药或服务端射线命中游戏的 gun 模块定向适配依赖目标游戏的 selfblox_dump.txt 与 Selfblox_log.txt 真机采样，尚待实测确认。",
       "limit": "在仅由服务端扣减弹药或不调用客户端 workspace:Raycast 的游戏中，通用无限子弹与子弹穿墙本地钩子不会生效。"
+    },
+    {
+      "path": "selfblox.lua",
+      "why": "录明细下 plane 每 15 秒或每次 Workspace 子物件数变化就重扫，机体清单带实时位置与速度，几乎每轮都变。26.12.2.3.127 真机 22 分钟落盘 11.4 MB，占该段日志 64.8%。",
+      "limit": "要不要降频或去掉位置与速度没有定。删掉会少掉飞行轨迹证据，留着每片 24 MB 约 50 分钟写满。"
     }
   ]
 }

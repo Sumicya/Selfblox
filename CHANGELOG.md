@@ -4,6 +4,21 @@
 
 - 本仓不出包，产物命名与版本号规则没有适用对象；不新增构建工作流。
 
+## 2026-12-03
+
+- 前分支 `arena/e2985d6c-selfblox`（比 `main` 多 121 提交，head `4be8cef85991f2a6638223106de6330176a99721`）快进并入 `arena/af7b2e01-selfblox`。本轮清掉能证明的死代码、重复与过期引用，`selfblox.lua` `VERSION` 由 `26.12.2.3.127` 升至 `26.12.3.1.128`。
+  - **拉取地址改指当前分支**：`README.md`「从哪下」「在线加载」与 `selfblox.lua` 头部用法行原指 `arena/e2985d6c-selfblox`。前分支没有合入 `main`，旧地址会拉到 2026-10-15 的 `e4b24fd`。三处改指 `arena/af7b2e01-selfblox`。
+  - **删掉没人用的控件种类**：`KIND.custom` 依赖的 `kind = "custom"` 全仓 0 处。删这一行和注册表注释里的 `build(p)`。
+  - **合并重复的自家界面判定**：`moc` 的 `sbOwn` 与 `grab` 的 `ownGui` 函数体逐字相同。`ownGui` 提到公共区，`sbOwn` 删掉。
+  - **启动时清掉配置里的死键**：真机日志 `Selfblox_log_001.txt` 的 `配置` 行有 35 个键，其中 `oignore` / `steeropen` / `dbrake` 在 `selfblox.lua` 里各 0 次出现，却因 `save()` 整表写盘一直带着走。现在启动末尾按本版认得的键清一次 `saved`，有删才写盘。
+  - **盲区清单按真机日志更新**：`tools/blindspots.json` 的 `deferred` 原写九个模块全部未实测，改为 2026-12-02 真机日志已覆盖的范围。`open_questions` 增记 `plane` 全量采集在录明细下的体积。
+  - **四问**：
+    1. 顶尖的人会做哪些没点到的动作：先证死再删，证不出的不碰。前分支 121 个提交全部保留，不压成一条。删远端分支等主人指名批准。
+    2. 从哪份原始材料入手：commit `4be8cef` 的 `selfblox.lua`，真机日志 `Selfblox_log_001.txt`（`26.12.2.2.126` 与 `26.12.2.3.127`）和 `Selfblox_log.txt`。
+    3. 用什么方法和工具：`python3 tools/deadscan.py`、`grep -w` 计数、官方 Luau 0.748 的 `luau-compile` 与 `luau-analyze`。
+    4. 用什么外部指标证明对：deadscan 退出码 0 且对构造反例报红，`luau-analyze` 没有新增告警，下一份真机日志的 `配置` 行不再有这三个键。
+  - **验证**：`python3 tools/deadscan.py` 退出码 0（问题 0）。在 `/tmp` 副本里加死码、只写不读键、死引用、坏盲区路径各一处后退出码 1（问题 4）。官方 Luau 0.748 `luau-compile` 通过。`luau-analyze` 除 Roblox 全局未定义外有 9 条告警，改前改后是同一组。清理块用真机配置行单独跑过，35 个键剩 32 个。行数 2471 → 2477，字节 150592 → 151250（`git show 4be8cef:selfblox.lua | wc -l -c && wc -l -c selfblox.lua`）。行数涨的 6 行是清理块和它的登记，不是功能变多。真机未验证。
+
 ## 2026-12-02
 
 - 依据 `Selfblox_log.txt`（`26.12.2.2.126` 13 分钟实录仅 6.76 MB）补全 Wing It 起飞后自动重扫、二进制状态解码与完整设计 JSON 采集（`selfblox.lua` `VERSION` 由 `26.12.2.2.126` 升至 `26.12.2.3.127`）：

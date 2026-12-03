@@ -3,12 +3,13 @@
 -- Copyright (C) 2026 Sumicya
 -- SPDX-License-Identifier: GPL-3.0-or-later
 -- 修改记录: 2026-12-02 Wing It 全录补全起飞后自动重扫、buffer 解码、完整 Design JSON 与 GC 增量去重 (GPL-3 §5)
+-- 修改记录: 2026-12-03 删掉没人用的 custom 控件种类、合并重复的自家界面判定、启动时清掉配置里的死键、拉取地址改指本分支 (GPL-3 §5)
 -- 本程序是自由软件: 你可以按自由软件基金会发布的 GNU 通用公共许可证第 3 版(或你选择的更高版本)重新分发和/或修改它。
 -- 本程序的发布是希望它有用, 但不含任何担保; 甚至不含对适销性或特定用途适用性的默示担保。详见 GNU 通用公共许可证。
 -- 你应当随本程序收到一份 GNU 通用公共许可证副本(仓库里的 LICENSE); 如果没有, 见 <https://www.gnu.org/licenses/>。
 -- 单文件被单独转走时, 这几行是唯一还跟着走的声明, 别删。
 -- 版本: 下面的 VERSION 是唯一来源(五段 yy.m.d.当日序号.总序号, 序号按实际交付手动计数); 面板标题 / 诊断快照 / 启动打印都读它
--- 用法:  loadstring(game:HttpGet("https://raw.githubusercontent.com/Sumicya/Selfblox/arena/e2985d6c-selfblox/selfblox.lua"))()
+-- 用法:  loadstring(game:HttpGet("https://raw.githubusercontent.com/Sumicya/Selfblox/arena/af7b2e01-selfblox/selfblox.lua"))()
 -- 覆盖:  执行前 _G.SB = { spd = 60, flyspd = 80, only = {"moc", "sibs"} }
 -- 优先级: _G.SB > Selfblox.json(面板里改过的值) > 默认值
 -- 卸载:  _G.SB_UNLOAD()   重跑会自动先卸载
@@ -23,7 +24,7 @@
 --   语法基线就是 Luau(运行环境就是它): 26.10.5.28 起用了字符串插值(`{}`)、复合赋值(+= 等)与 if 表达式(if c then a else b),
 --            Lua 5.4 / fengari 都解析不了; 语法检查用官方 Luau 在 /tmp 里临时编, 不入库
 
-local VERSION = "26.12.2.3.127" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8); 标签是 v<VERSION>, 打标签要先获主人授权
+local VERSION = "26.12.3.1.128" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8); 标签是 v<VERSION>, 打标签要先获主人授权
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -43,8 +44,10 @@ local ROOT = (pcall(gethui) and gethui()) or game:GetService("CoreGui") -- gethu
 local O = type(rawget(_G, "SB")) == "table" and _G.SB or {}
 local FILE, saved = "Selfblox.json", {}
 if isfile and isfile(FILE) then local okf, d = pcall(Http.JSONDecode, Http, readfile(FILE)); if okf and type(d) == "table" then saved = d end end -- 配置文件坏了不能连面板一起死
-local function opt(k, d) local v = O[k]; if v == nil then v = saved[k] end; if v == nil then v = d end; return v end
+local KNOWN = {} -- 本版认得的配置键: opt 读过或 save 写过的, 启动末尾拿它清掉旧版本留在 Selfblox.json 里的死键
+local function opt(k, d) KNOWN[k] = true; local v = O[k]; if v == nil then v = saved[k] end; if v == nil then v = d end; return v end
 local function save(k, v)
+	KNOWN[k] = true
 	saved[k] = v
 	if writefile then -- 存盘炸了不能连累调用它的那个功能 (改一个数值就整个面板报错)
 		local okw, errw = pcall(function() writefile(FILE, Http:JSONEncode(saved)) end)
@@ -57,7 +60,7 @@ local function clock(sec) return os.date(((if CLOCK12 then "%I" else "%H")) .. (
 -- ───────── 公共 ─────────
 local LOGFILE, PREVLOG, DUMPFILE = "Selfblox_log.txt", "Selfblox_log.prev.txt", "selfblox_dump.txt"
 local alive, conns, DUMP = true, {}, {}
-local ownTbl = setmetatable({ [O] = true, [saved] = true, [DUMP] = true }, { __mode = "k" }) -- 自家表登记: 避免 gun getgc 扫到 Selfblox 自己的配置/状态表
+local ownTbl = setmetatable({ [O] = true, [saved] = true, [DUMP] = true, [KNOWN] = true }, { __mode = "k" }) -- 自家表登记: 避免 gun getgc 扫到 Selfblox 自己的配置/状态表
 local function dumpKeys() local ks = {}; for k in pairs(DUMP) do ks[#ks + 1] = k end; table.sort(ks); return ks end
 local function on(sig, fn) local c = sig:Connect(fn); conns[#conns + 1] = c; return c end
 local function mk(cls, props, parent) local i = Instance.new(cls); for k, v in pairs(props) do i[k] = v end; i.Parent = parent; return i end
@@ -134,6 +137,7 @@ local PW, ROW = 184, 26 -- 面板宽 200 → 184: 半行按钮 100 → 92, 一�
 local FOLDW = 18 -- 折叠钮占宽 (原 26)。标题栏现在只放五段版本: 15 字符 × 最保守 7px @12 号 = 105, 折叠钮两侧各让 18 共 36, 合计 141 < 面板 184, 余 43px。原先带 "Selfblox " 前缀时 24 字符要 186px, 总序号一上三位数就撑爆 —— 面板宽度是主人定的 184, 所以动的是标题
 local gui = mk("ScreenGui", { Name = "Selfblox", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 99999 }, ROOT)
 local FX = mk("Folder", { Name = "Selfblox_FX" }, ROOT) -- Highlight / BillboardGui 放这里, 卸载一起删
+local function ownGui(g) local p = g; while p do if p == gui or p == FX then return true end; p = p.Parent end; return false end -- 自家界面物件: moc 的界面探针和 grab 的按钮清单共用 (原来两处各写了一份)
 
 local BASE = { BackgroundColor3 = OFF, BackgroundTransparency = CLEAR, BorderSizePixel = 0, Font = FONT, TextSize = 12, TextColor3 = WHITE, TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center }
 local ORD = 0
@@ -256,7 +260,7 @@ local dumpNow -- 启动完再赋值; 模块里的按钮闭包先引用这个局�
 -- 建页 / 存盘 / 每帧连接 / 卸载 / 诊断全从这张表生成, 核心不为新功能改一个字. 清单顺序 = 页内控件顺序.
 -- 行字段 (按 kind 取用): id 页名 · kind 控件种类 (KIND 表, 缺省 toggle) · key 状态键 · label 文字 · w 宽 (缺省半行) · h 行高
 --   save 存盘键 · def 默认值 · num={键, 默认} 紧跟的数字框 · set(v) 变了调 · tick(dt) 开着每帧调 (sig="render" 走 PreRender) · off() 关掉/卸载调
---   init(page) 建好后调一次 (接事件) · fn 按钮回调 · build(p) 自定义控件 · dump 诊断提供者 · info() 页状态追加
+--   init(page) 建好后调一次 (接事件) · fn 按钮回调 · dump 诊断提供者 · info() 页状态追加
 local F, S, W, FEATURES, ACTIVE = {}, {}, {}, {}, {} -- F 开关 / S 数值 / W 控件 (开关存 set(v) 句柄, 文字行存 TextLabel) / 清单 / 装上的页
 ownTbl[F], ownTbl[S], ownTbl[W], ownTbl[FEATURES], ownTbl[ACTIVE], ownTbl[ncHandlers] = true, true, true, true, true, true
 local pageInfos -- 启动完再赋值 (日志模块先引用)
@@ -310,7 +314,6 @@ local KIND = {
 		W[e.key] = tb
 	end,
 	text = function(e, p, w) W[e.key] = text(p, e.label, w) end,
-	custom = function(e, p) e.build(p) end,
 	tick = function() end, dump = function() end, -- 没有控件的行: 只挂每帧 / 诊断
 }
 local NOUI = { tick = true, dump = true }
@@ -451,7 +454,6 @@ do -- ═════════ 动: 角色 (速度 / 飞行 / 高跳 / 旋转
 	-- #140 起同一排变成 y=183 63x63 (x 1121…1611, 间距 98), Active 方块 54 → 64。是横排的一排图标, 还没认出来。
 	local uiFound, uiSeen, uiInv, uiInvN, uiSent, uiSig, uiDone, uiT = {}, {}, "", 0, nil, "", false, -1e9
 	local uiFull = {} -- 没截断的那份: 日志行有字节护栏, 诊断打包里没有, 全清单在打包里
-	local function sbOwn(p) while p do if p == gui or p == FX then return true end; p = p.Parent end; return false end
 	local function halfW() return ((vp and vp.X) or 800) / 2 end
 	-- 滑块相对底座几何中心的偏移, 归一到 -1..1。不认「静止位置」: 那得等松手才知道, 而松手正是分不清的时候
 	local function knobVal(base, knob)
@@ -481,7 +483,7 @@ do -- ═════════ 动: 角色 (速度 / 飞行 / 高跳 / 旋转
 				for _, g in ipairs(list) do
 					-- 逐个包 pcall: 有些物件读 Active/Visible 本身就会抛(不是 GuiObject 却混在树里), 不能因为一个坏物件丢掉整棵树
 					pcall(function()
-						if not g:IsA("GuiObject") or sbOwn(g) then return end
+						if not g:IsA("GuiObject") or ownGui(g) then return end
 						local sz, ap, par, nc = g.AbsoluteSize, g.AbsolutePosition, g.Parent, 0
 						for _, c in ipairs(g:GetChildren()) do if c:IsA("GuiObject") then nc += 1 end end
 						-- 标志两位: 可见 V/v, Active A/-。隐的和 Active=false 的一起列 —— 触屏控件常常
@@ -1976,7 +1978,6 @@ do -- ═════════ 抓: 抓部件 + 抓界面 (物件名一个都
 	end
 
 	-- ── 界面: 3693 个物件里绝大多数是 Label, 真正点得着的是 GuiButton ──
-	local function ownGui(g) local p = g; while p do if p == gui or p == FX then return true end; p = p.Parent end; return false end
 	local function btnText(b) -- ImageButton 自己没有文字, 名字常常是无意义的图, 得去子物件里找一行字
 		local ok, t = pcall(function()
 			if b:IsA("TextButton") and type(b.Text) == "string" and b.Text ~= "" then return b.Text end
@@ -2407,6 +2408,11 @@ do
 	end
 end
 if #ACTIVE > 0 then show(pages[opt("tab", "moc")] and opt("tab", "moc") or ACTIVE[1].id) end
+do -- 旧版本留在 Selfblox.json 里的键本版不读不写 (真机日志的配置行里 oignore / steeropen / dbrake 就是这种): 清一次, 有删才写盘
+	local stale = 0
+	for k in pairs(saved) do if not KNOWN[k] then saved[k] = nil; stale += 1 end end
+	if stale > 0 and writefile then pcall(function() writefile(FILE, Http:JSONEncode(saved)) end) end
+end
 
 pageInfos = function() -- 各页状态, 一页一行 (给日志 / 诊断快照用): 清单行按 开关=值 生成, 页自己的 info() 追加详细状态
 	local o = {}

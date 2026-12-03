@@ -65,10 +65,10 @@ Copyright (C) 2026 Sumicya
 
 ## 从哪下
 
-当前最新代码位于分支 `arena/e2985d6c-selfblox`（尚未合入 `main`），拉取并保存到手机目录 `/storage/emulated/0/Download`：
+当前最新代码位于分支 `arena/af7b2e01-selfblox`（尚未合入 `main`），拉取并保存到手机目录 `/storage/emulated/0/Download`：
 
 ```bash
-curl -fL "https://raw.githubusercontent.com/Sumicya/Selfblox/arena/e2985d6c-selfblox/selfblox.lua" -o "/storage/emulated/0/Download/selfblox.lua" && ls -l "/storage/emulated/0/Download/selfblox.lua"
+curl -fL "https://raw.githubusercontent.com/Sumicya/Selfblox/arena/af7b2e01-selfblox/selfblox.lua" -o "/storage/emulated/0/Download/selfblox.lua" && ls -l "/storage/emulated/0/Download/selfblox.lua"
 ```
 
 ## 怎么装
@@ -78,7 +78,7 @@ curl -fL "https://raw.githubusercontent.com/Sumicya/Selfblox/arena/e2985d6c-self
 在 Delta 执行器内直接运行当前分支最新脚本：
 
 ```lua
-loadstring(game:HttpGet("https://raw.githubusercontent.com/Sumicya/Selfblox/arena/e2985d6c-selfblox/selfblox.lua"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/Sumicya/Selfblox/arena/af7b2e01-selfblox/selfblox.lua"))()
 ```
 
 ### 离线副本加载
