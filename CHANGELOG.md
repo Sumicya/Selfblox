@@ -22,6 +22,16 @@
   - `sbOwn` 与 `ownGui` 是循环体逐字相同，不是函数体逐字相同。`ownGui` 多一句 `local p = g`。
   - 三个死键在 `4be8cef` 的 `selfblox.lua` 里各 0 次出现。本轮只在清理块的注释里各写了一次名字。
   - `tools/blindspots.json` 里的占比按 `LC_ALL=C awk` 逐行数字节重算，由 64.8% 改为 65.3%（11414831 / 17480101 字节）。
+- 读完两份 2026-12-02 真机日志（`Selfblox_log_001.txt` 24566082 字节、`Selfblox_log.txt` 2084611 字节，共 206497 行）后，按日志能证明的两处改了 `plane` 与 `grab` 的诊断输出（`selfblox.lua` 行数 2477 → 2487，字节 151250 → 151654；`VERSION` 不变）：
+  - **plane 环境摘要按行去重**：原来 8 行环境摘要里任一行变了就整块重打。`RS.PlaneBuilder脚本(546)` 与 `已加载模块(543)` 两行各约 14 KB，26.12.2.3.127 的 190 次输出里合计 5366724 字节。改成按行首标签（`Workspace` / `RS.PlaneBuilder脚本` / `玩家属性` …）逐行比对，只打变了的行，其余的打一行 `(其余 N 行环境摘要同上)`。按同一份日志重算，环境摘要 6197266 → 1397757 字节，整段 17480101 → 12680592 字节。
+  - **grab 两处清单标题不再写「全列」**：`扫描半径内部件` 与 `界面可点按钮` 两段都有 32KB 护栏。115 个 grab dump 里按钮清单每段只列 206–214 行，另有 1029–1427 个被砍掉，标题却写「全列」。两处改成「最多列 32KB」。`workspace … ProximityPrompt` 与 `Remote` 两段没有护栏，标题没动。
+  - **盲区清单增记三条**：`tools/blindspots.json` 的 `open_questions` 增记「没认出滑块」104 轮（含 24 轮状态行内嵌 16KB 清单）、「抓GC表=true 但 GC 段 0 次」、日志含非法 UTF-8 字节。`plane` 体积那条改写成按日志重算的数。
+  - **四问**：
+    1. 顶尖的人会做哪些没点到的动作：只改日志能证明的两处。「没认出滑块」和 GC 段 0 次的原因日志里没有，不猜不改，只记进盲区清单。非法 UTF-8 要不要转义留给主人定。
+    2. 从哪份原始材料入手：两份真机日志的逐行归类结果，以及 `selfblox.lua` 的 `planeLines()` 与 `grab` 诊断段。
+    3. 用什么方法和工具：`python3 tools/deadscan.py`、官方 Luau 0.748 的 `luau-compile` 与 `luau-analyze`、把去重块从 `selfblox.lua` 原样抽出来的独立 Luau 测试、按日志重算的 Python 模拟。
+    4. 用什么外部指标证明对：deadscan 退出码 0；`luau-compile` 通过；`luau-analyze` 非全局告警仍是同一组 9 条；独立测试打印 `DEDUP_OK`；下一份真机日志的 plane 采集段出现 `(其余 N 行环境摘要同上)`。
+  - **验证**：`python3 tools/deadscan.py` 退出码 0（问题 0）。官方 Luau 0.748 `luau-compile --null selfblox.lua` 退出码 0。`luau-analyze` 除 Roblox/Delta 全局未定义外仍是 9 条告警（`TableOperations` ×3、`UnknownType` ×4、`ImplicitReturn`、`SameLineStatement`），只有 `ImplicitReturn` 里引用的行号随行数变了。独立测试把 `envKey` 与去重块原样抽出跑了 5 组：首次全列 7 行、只变 1 行时打 1 行加注、变 2 行时打 2 行加注、非日志模式全列 7 行、可选行整行消失时只打注。可选行整行消失时不点名是少了哪一行；1503 个 plane dump 里没发生过。真机未验证。
 
 ## 2026-12-02
 

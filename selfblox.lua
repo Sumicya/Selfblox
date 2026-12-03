@@ -1524,7 +1524,7 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 	local GC_KEYS = { "thrust", "stall", "lift", "drag", "canard", "airspeed", "aoa", "gforce", "wing", "flap", "aileron", "elevator", "rudder", "fuel", "planenet", "blueprint", "rearm", "climb", "mach", "ryanj", "mass", "centre", "center", "tailarea", "tiptwist", "sweep", "span", "taper", "flaptravel", "incidence", "tailplane", "airbrake", "altitude", "tanks", "controls", "wings", "chord", "dihedral", "engine", "throttle", "balance", "maxthrust", "isp", "bypass", "afterburner", "drythrust", "wetthrust", "fuelburn", "airdensity", "cd0", "clmax", "stallangle", "wingarea", "aspectratio", "loadfactor", "maxg", "maxspeed", "gimbal", "vector" }
 	local planes, remotes, sent, got, sentIdx, gotIdx, hooked, watchConns, gcSeen = {}, {}, {}, {}, {}, {}, setmetatable({}, { __mode = "k" }), {}, {}
 	ownTbl[WING_PARTS], ownTbl[GC_KEYS], ownTbl[planes], ownTbl[remotes], ownTbl[sent], ownTbl[got], ownTbl[sentIdx], ownTbl[gotIdx], ownTbl[gcSeen] = true, true, true, true, true, true, true, true, true
-	local CAP, rev, scanVer, logRev, logScan, scanAt, lastRescanAt, lastRemN, lastEnvS, lastPS, lastUS, wsN, hadLoading, needRescan = 2000, 0, 0, 0, -1, nil, 0, -1, "", "", "", -1, false, false
+	local CAP, rev, scanVer, logRev, logScan, scanAt, lastRescanAt, lastRemN, lastEnv, lastEnvS, lastPS, lastUS, wsN, hadLoading, needRescan = 2000, 0, 0, 0, -1, nil, 0, -1, {}, "", "", "", -1, false, false
 	local function isRemote(d) return d:IsA("RemoteEvent") or d:IsA("RemoteFunction") or d:IsA("UnreliableRemoteEvent") end
 	local function wantRemote(d) return F.pall or hint(d:GetFullName(), WING_REMOTES) ~= nil end
 	local function args(a) local o = {}; for i = 1, a.n do local ok, s = pcall(fmt, a[i], 0, 8000); o[i] = ok and s or tostring(a[i]) end; return table.concat(o, ", ") end
@@ -1732,6 +1732,7 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 		if #ma > 0 then table.sort(ma); L[#L + 1] = `  玩家属性: {table.concat(ma, ", ")}` end
 		return L
 	end
+	local function envKey(s) return s:match("^%s*([^(:]+)") end -- 行首标签: Workspace / RS.PlaneBuilder脚本 / 玩家属性 …
 	local function uiSummary()
 		local pg = me:FindFirstChildOfClass("PlayerGui")
 		if not pg then return {} end
@@ -1827,7 +1828,16 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 			local chg = (not forLog) or (envS ~= lastEnvS) or (pS ~= lastPS) or (#remotes ~= lastRemN) or (uiS ~= lastUS) or (#gcL > 0)
 			if chg then
 				L[#L + 1] = `-- Wing It 采集 · 飞机 {#planes} · Remote {#remotes} · 重扫于 {(scanAt or "从未")}`
-				if not forLog or envS ~= lastEnvS then for _, s in ipairs(envL) do L[#L + 1] = s end; lastEnvS = envS end
+				if not forLog or envS ~= lastEnvS then
+					local same, now = 0, {}
+					for _, s in ipairs(envL) do
+						local k = envKey(s)
+						now[k] = s
+						if forLog and lastEnv[k] == s then same += 1 else L[#L + 1] = s end
+					end
+					if same > 0 then L[#L + 1] = `  (其余 {same} 行环境摘要同上)` end
+					lastEnv, lastEnvS = now, envS
+				end
 				if not forLog or pS ~= lastPS then for _, s in ipairs(pL) do L[#L + 1] = s end; lastPS = pS end
 				if not forLog or #remotes ~= lastRemN then
 					L[#L + 1] = `-- Remote {#remotes}`
@@ -2104,7 +2114,7 @@ do -- ═════════ 抓: 抓部件 + 抓界面 (物件名一个都
 			end)
 		end
 		table.sort(rows, function(a, b) return a.d < b.d end) -- 近的排前面: 32KB 砍掉的是最远的地图件, 手边一个不丢
-		L[#L + 1] = `-- 扫描半径内部件 {nA} 个, 其中 未锚定非人物 {nL} 个 / 带属性非人物 {nAt} 个 (近 → 远, 全列)`
+		L[#L + 1] = `-- 扫描半径内部件 {nA} 个, 其中 未锚定非人物 {nL} 个 / 带属性非人物 {nAt} 个 (近 → 远, 最多列 32KB)`
 		local used, cut = 0, 0
 		for i, x in ipairs(rows) do
 			local line = string.format("  %6.1f %s", x.d, x.s)
@@ -2146,7 +2156,7 @@ do -- ═════════ 抓: 抓部件 + 抓界面 (物件名一个都
 		-- 界面: 整棵树几万个物件, 全列会把上面三段全冲掉, 所以这一段只收可点的 ——
 		-- 但「可点」不是筛选出来的猜测, 是 GuiButton 这个类; 隐着的、Active=false 的一个不落。
 		local gb = guiBtns()
-		L[#L + 1] = `-- 界面可点按钮 {#gb} 个 (全列, 按全路径排; 「」里是它自己或子物件上的文字)`
+		L[#L + 1] = `-- 界面可点按钮 {#gb} 个 (按全路径排, 最多列 32KB; 「」里是它自己或子物件上的文字)`
 		local u2, cut2 = 0, 0
 		for i, x in ipairs(gb) do
 			local line = "  " .. x.s
