@@ -18,6 +18,10 @@
     3. 用什么方法和工具：`python3 tools/deadscan.py`、`grep -w` 计数、官方 Luau 0.748 的 `luau-compile` 与 `luau-analyze`。
     4. 用什么外部指标证明对：deadscan 退出码 0 且对构造反例报红，`luau-analyze` 没有新增告警，下一份真机日志的 `配置` 行不再有这三个键。
   - **验证**：`python3 tools/deadscan.py` 退出码 0（问题 0）。在 `/tmp` 副本里加死码、只写不读键、死引用、坏盲区路径各一处后退出码 1（问题 4）。官方 Luau 0.748 `luau-compile` 通过。`luau-analyze` 除 Roblox 全局未定义外有 9 条告警，改前改后是同一组。清理块用真机配置行单独跑过，35 个键剩 32 个。行数 2471 → 2477，字节 150592 → 151250（`git show 4be8cef:selfblox.lua | wc -l -c && wc -l -c selfblox.lua`）。行数涨的 6 行是清理块和它的登记，不是功能变多。真机未验证。
+- 更正本节上面的三处说法：
+  - `sbOwn` 与 `ownGui` 是循环体逐字相同，不是函数体逐字相同。`ownGui` 多一句 `local p = g`。
+  - 三个死键在 `4be8cef` 的 `selfblox.lua` 里各 0 次出现。本轮只在清理块的注释里各写了一次名字。
+  - `tools/blindspots.json` 里的占比按 `LC_ALL=C awk` 逐行数字节重算，由 64.8% 改为 65.3%（11414831 / 17480101 字节）。
 
 ## 2026-12-02
 
