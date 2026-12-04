@@ -7,7 +7,8 @@
 --   aeroIn   = 游戏读气动表的 speed / bank 当输入 (不重写它们)
 --   mirrorIn = 游戏读镜像表的 velocity / rotation 当输入
 --   两个都关 = 游戏每帧把两张表都重写 (v4 在真机上遇到的情形: 写进去就被覆盖)
---   油箱表 (liquid / {1,2} 两种形状) 每帧被游戏烧掉一点; 存档每 5 秒一张新表 (油量舍到两位小数)。
+--   油箱表 (liquid / liquidCapacity / oxidiser / oxidiserCapacity / key) 每帧被游戏烧掉一点, 登记项 {g, k, n, t} 跟着走;
+--   存档每 5 秒一张新表: tanks.<名字> = {liquid 舍到两位小数, 氧化剂} (容量不在存档里)。登记项是输入还是读数由 regIn 决定。
 
 local realTypeof = typeof
 local SIDE = setmetatable({}, { __mode = "k" }) -- userdata → 它的字段 (真 Vector3 / CFrame 是 userdata, 不是表; 这里也不可变, 换值就是换对象)
@@ -90,6 +91,7 @@ local function newWorld(o)
 		throttle = o.throttle == nil and 1 or o.throttle,
 		engine = o.engine or 0, -- 发动机加速度 (单位/秒²)
 		burn = o.burn == nil and 2 or o.burn, -- 每秒烧掉的油
+		regIn = o.regIn == true, -- true: 游戏从登记项 g 里扣, 油箱表的 liquid 跟着 g 走; false: 游戏从 liquid 里扣, 登记项是读数
 		airborne = o.airborne ~= false,
 		aeroIn = o.aeroIn ~= false, mirrorIn = o.mirrorIn == true, omegaIn = o.omegaIn == true, pIn = o.pIn == true,
 		spdK = o.spdK or 1, -- 气动表 speed 的单位 ÷ 存档速度单位
@@ -134,11 +136,16 @@ local function newWorld(o)
 			speed = W.speed * W.spdK, climb = 0, load = 1, inputRoll = 0, inputPitch = 0, inputYaw = 0, flap = 0,
 			altitude = W.alt(), x = W.pos[1], z = W.pos[3], time = W.clock,
 		}
-		W.tanks = {
-			["wing:1"] = { liquid = 971.43, capacity = 2399.08, oxidiser = 1, oxidiserCapacity = 1 },
-			["wing:2"] = { 87.81, 216.86 },
-			["section:3"] = { liquid = 4, capacity = 10 },
+		W.tanks = o.tanks or {
+			-- 真机 Trainer copy 2 的样子: wing:1 带氧化剂 (存档里第二个数 = 氧化剂), wing:2 / section:3 只有燃油 (第二个数 = 0)
+			["wing:1"] = { key = "wing:1", liquid = 971.4349, liquidCapacity = 2399.0827, oxidiser = 2399.0827, oxidiserCapacity = 2399.0827, mixture = 1, system = "rocket", auto = false, spread = 1 },
+			["wing:2"] = { key = "wing:2", liquid = 87.80935, liquidCapacity = 216.8564, oxidiser = 0, oxidiserCapacity = 0, mixture = 0, system = "jet", auto = false, spread = 1 },
+			["section:3"] = { key = "section:3", liquid = 4, liquidCapacity = 10, oxidiser = 0, oxidiserCapacity = 0, mixture = 0, system = "jet", auto = false, spread = 1 },
+			["wing:4"] = { key = "wing:4", liquid = 0, liquidCapacity = 14.29, oxidiser = 0, oxidiserCapacity = 0, mixture = 0, system = "jet", auto = false, spread = 1 }, -- 空油箱: 量对不上, 只能靠 key
 		}
+		W.reg = {}
+		for name, tk in pairs(W.tanks) do W.reg[name] = { g = tk.liquid, k = tk.liquid / tk.liquidCapacity, n = name, t = tk } end
+		W.design = { key = "wing:2", liquid = 216.8564, liquidCapacity = 216.8564, oxidiser = 216.8564, oxidiserCapacity = 216.8564, mixture = 1, system = "rocket", auto = false, spread = 1 } -- 部件目录里的默认油箱: 名字一样, 满的
 		W.cam, W.mirrorB = nil, nil
 		if o.cam then -- 追尾相机: 位置和姿态跟飞机一样, 带 aim / targets
 			W.cam = { aim = vec3(1, 0, 0), targets = {}, eye = vec3(0, 0, 0), position = W.mirror.position, rotation = W.mirror.rotation }
@@ -187,8 +194,16 @@ local function newWorld(o)
 		end
 		W.speed += W.engine * W.throttle * dt
 		for i = 1, 3 do W.pos[i] += W.f0[i] * W.speed * dt end
-		for _, t in pairs(W.tanks) do
-			if t.liquid then t.liquid = math.max(0, t.liquid - W.burn * W.throttle * dt) else t[1] = math.max(0, t[1] - W.burn * W.throttle * dt) end
+		for name, tk in pairs(W.tanks) do
+			local r = W.reg[name]
+			if W.regIn then -- 登记项是输入
+				r.g = math.max(0, r.g - W.burn * W.throttle * dt)
+				tk.liquid = r.g
+				r.k = tk.liquid / tk.liquidCapacity
+			else -- 油箱表是输入
+				tk.liquid = math.max(0, tk.liquid - W.burn * W.throttle * dt)
+				r.g, r.k = tk.liquid, tk.liquid / tk.liquidCapacity
+			end
 		end
 		W.write()
 	end
@@ -205,9 +220,8 @@ local function newWorld(o)
 			throttle = W.throttle, levels = { 1, 2 }, tanks = {}, mass = 15000, altitude = W.alt(), airborne = W.airborne,
 			autopilot = { altitude = 2720.22, speed = 375.66, power = "hold" },
 		}
-		for k, t in pairs(W.tanks) do
-			local amt, cap = t.liquid or t[1], t.capacity or t[2]
-			s.tanks[k] = { math.floor(amt * 100 + 0.5) / 100, cap }
+		for k, tk in pairs(W.tanks) do
+			s.tanks[k] = { math.floor(tk.liquid * 100 + 0.5) / 100, math.floor(tk.oxidiser * 100 + 0.5) / 100 } -- {liquid, 氧化剂}: 容量不在存档里
 		end
 		return s
 	end
@@ -220,7 +234,9 @@ local function newWorld(o)
 		W.other = { alpha = 0, beta = 0, p = 0, q = 0, r = 0, bank = 0, heading = 0, speed = 120, time = W.clock, altitude = 99999, x = 10, z = 20 } -- 别人的飞机: 时钟一样, 高度不一样
 		W.frozen = table.freeze({ position = W.mirror.position, velocity = W.mirror.velocity, rotation = W.mirror.rotation }) -- 存档那一刻的冻结拷贝
 		W.copy = { position = W.mirror.position, velocity = W.mirror.velocity, rotation = W.mirror.rotation } -- 没冻结的拷贝: 不会自己动
-		W.gcFalse = { W.mirror, W.aero, W.tanks["wing:1"], W.tanks["wing:2"], W.tanks["section:3"], W.other, W.frozen, W.copy }
+		W.gcFalse = { W.mirror, W.aero, W.other, W.frozen, W.copy, W.design }
+		for _, tk in pairs(W.tanks) do W.gcFalse[#W.gcFalse + 1] = tk end
+		for _, r in pairs(W.reg) do W.gcFalse[#W.gcFalse + 1] = r end
 		if W.cam then W.gcFalse[#W.gcFalse + 1] = W.cam end
 		if W.mirrorB then
 			if o.frameBFirst then table.insert(W.gcFalse, 1, W.mirrorB) else W.gcFalse[#W.gcFalse + 1] = W.mirrorB end
@@ -354,7 +370,7 @@ do
 	C.setToggle("pfuel", true)
 	C.save()
 	local st, L1 = C.stat()
-	check("A1 扫了一次, 钉住 3 个油箱余量", st.scans == 1 and st.pins == 3, `扫描 {st.scans} 钉 {st.pins}`)
+	check("A1 扫了一次, 4 个油箱 + 目录默认油箱一共 15 颗钉 (liquid / oxidiser / g / k)", st.scans == 1 and st.pins == 15, `扫描 {st.scans} 钉 {st.pins}`)
 	check("A2 别人的气动表没认", C.hasIn(L1, "不是本机"))
 	local concl
 	for _, l in ipairs(L1) do if l:find("GC false=", 1, true) then concl = l end end
@@ -372,10 +388,10 @@ do
 	local st3 = C.stat()
 	local drip = W.burn / 60 -- 最后一步游戏又烧掉的一点
 	check("A8 油写入了", st3.wrF > 0, `油 {st3.wrF}`)
-	check("A9 wing:1 加满", near(W.tanks["wing:1"].liquid, 2399.08 - drip, 1e-6), d2(W.tanks["wing:1"].liquid))
-	check("A10 wing:2 加满", near(W.tanks["wing:2"][1], 216.86 - drip, 1e-6), d2(W.tanks["wing:2"][1]))
-	check("A11 section:3 加满", near(W.tanks["section:3"].liquid, 10 - drip, 1e-6), d2(W.tanks["section:3"].liquid))
-	check("A12 存档里油是满的 (只差最后一步烧掉的)", near(W.saveState().tanks["wing:1"][1], 2399.08, 0.05), d2(W.saveState().tanks["wing:1"][1]))
+	check("A9 wing:1 加满 (钉到自己的 liquidCapacity)", near(W.tanks["wing:1"].liquid, 2399.0827 - drip, 1e-6), d2(W.tanks["wing:1"].liquid))
+	check("A10 wing:2 加满 (存档里第二个数是 0 也算)", near(W.tanks["wing:2"].liquid, 216.8564 - drip, 1e-6), d2(W.tanks["wing:2"].liquid))
+	check("A11 section:3 和空油箱 wing:4 加满 (空油箱靠 key 名字)", near(W.tanks["section:3"].liquid, 10 - drip, 1e-6) and near(W.tanks["wing:4"].liquid, 14.29 - drip, 1e-6), d2(W.tanks["section:3"].liquid) .. " / " .. d2(W.tanks["wing:4"].liquid))
+	check("A12 存档里油是满的 (只差最后一步烧掉的)", near(W.saveState().tanks["wing:1"][1], 2399.05, 0.005), d2(W.saveState().tanks["wing:1"][1]))
 	C.run(90)
 	local st4 = C.stat()
 	check("A14 2 秒后拷贝被丢掉, 候选 0", st4.cands == 0 and st4.live == 3, `候选 {st4.cands} 活表 {st4.live}`)
@@ -570,7 +586,7 @@ do
 	C.setToggle("pthrust", true)
 	C.claim()
 	local st0 = C.stat()
-	check("J1 认领 2 张 + 钉 3 个", st0.live == 2 and st0.pins == 3)
+	check("J1 认领 2 张 + 钉 15 个", st0.live == 2 and st0.pins == 15, `活表 {st0.live} 钉 {st0.pins}`)
 	C.invoke("flight", "clear")
 	local st1 = C.stat()
 	check("J2 clear 后全清", st1.live == 0 and st1.pins == 0 and st1.cands == 0, `活表 {st1.live} 钉 {st1.pins} 候选 {st1.cands}`)
@@ -580,7 +596,7 @@ do
 	C.save()
 	C.run(2)
 	local st3 = C.stat()
-	check("J4 下一次存档重新认领 + 重新钉", st3.live == 2 and st3.pins == 3 and st3.scans == 2, `活表 {st3.live} 钉 {st3.pins} 扫描 {st3.scans}`)
+	check("J4 下一次存档重新认领 + 重新钉", st3.live == 2 and st3.pins == 15 and st3.scans == 2, `活表 {st3.live} 钉 {st3.pins} 扫描 {st3.scans}`)
 	C.invoke("flight", "resume")
 	check("J5 resume 也清", C.stat().live == 0)
 end
@@ -703,6 +719,103 @@ do
 	local v = W.speed
 	C.run(60)
 	check("O3 推力照常", near(W.speed - v, 30, 0.01), d2(W.speed - v))
+end
+
+do
+	print("P 按住减速")
+	local C = newCase({ throttle = 0 })
+	local W = C.W
+	C.hold("pdecel", true)
+	C.claim()
+	local v1 = W.speed
+	C.run(60)
+	check("P1 按住 1 秒 -30", near(W.speed - v1, -30, 0.01), d2(W.speed - v1))
+	check("P2 头行显示按住减速=true", C.has("按住减速=true"))
+	C.hold("pdecel", false)
+	local v2 = W.speed
+	C.run(60)
+	check("P3 松开不再减速", near(W.speed, v2, 1e-9))
+	C.hold("paccel", true)
+	C.hold("pdecel", true)
+	local v3 = W.speed
+	C.run(60)
+	check("P4 加速和减速一起按 = 不动", near(W.speed, v3, 1e-9))
+	C.hold("paccel", false)
+	C.run(600)
+	check("P5 减到 0 为止, 不会倒着飞", near(W.speed, 0, 1e-9), d2(W.speed))
+	local C2 = newCase({ throttle = 0, aeroIn = false, mirrorIn = true })
+	C2.hold("pdecel", true)
+	C2.claim()
+	local u1 = C2.W.speed
+	C2.run(60)
+	check("P6 镜像表是输入时也减速", near(C2.W.speed - u1, -30, 0.01), d2(C2.W.speed - u1))
+	local C3 = newCase({ throttle = 0, spdK = 0.28 })
+	C3.hold("pdecel", true)
+	C3.claim()
+	local w1 = C3.W.speed
+	C3.run(60)
+	check("P7 气动表 speed 单位不同也减对", near(C3.W.speed - w1, -30, 0.05), d2(C3.W.speed - w1))
+	local C4 = newCase({ throttle = 0, airborne = false })
+	C4.hold("pdecel", true)
+	C4.claim()
+	local x1 = C4.W.speed
+	C4.run(60)
+	check("P8 地面不减速", near(C4.W.speed, x1, 1e-9))
+end
+
+do
+	print("Q 油箱按结构认")
+	local C = newCase({ throttle = 1 })
+	local W = C.W
+	C.setToggle("pfuel", true)
+	C.save()
+	local st, L = C.stat()
+	check("Q1 扫描了 (存档里第二个数是 0 也算)", st.scans == 1 and st.pins == 15, `扫描 {st.scans} 钉 {st.pins}`)
+	check("Q2 结论行写了油箱表张数", C.hasIn(L, "油箱表 5 张 (认领 5 / 没认 0 / 登记 4)"), "")
+	check("Q3 备注里有每个油箱的钉法", C.hasIn(L, "油箱 wing:2 liquid=87.80935 → 216.8564") and C.hasIn(L, "油箱 wing:4 liquid=0 → 14.29"), "")
+	C.run(600) -- 10 秒
+	local s = W.saveState()
+	check("Q4 四个油箱都满 (空油箱也加满)", near(s.tanks["wing:1"][1], 2399.05, 0.01) and near(s.tanks["wing:2"][1], 216.82, 0.01) and near(s.tanks["section:3"][1], 9.97, 0.01) and near(s.tanks["wing:4"][1], 14.26, 0.01),
+		`wing:1 {s.tanks["wing:1"][1]} wing:2 {s.tanks["wing:2"][1]} section:3 {s.tanks["section:3"][1]} wing:4 {s.tanks["wing:4"][1]}`)
+	check("Q5 氧化剂钉到自己的容量, 没被当成燃油容量", near(W.tanks["wing:1"].oxidiser, 2399.0827, 1e-9) and W.tanks["wing:2"].oxidiser == 0 and s.tanks["wing:2"][2] == 0, "")
+	check("Q6 部件目录里的默认油箱没被写坏", near(W.design.liquid, 216.8564, 1e-9) and near(W.design.liquidCapacity, 216.8564, 1e-9), "")
+	local C2 = newCase({ throttle = 1, regIn = true })
+	C2.setToggle("pfuel", true)
+	C2.save()
+	C2.run(600)
+	local s2 = C2.W.saveState()
+	C2.tick(1 / 60) -- 脚本这一帧把 g / k 钉回容量; 下一步游戏才会再烧
+	check("Q7 登记项是输入时也满 (g / k 钉住了)", near(s2.tanks["wing:1"][1], 2399.05, 0.01) and near(s2.tanks["wing:2"][1], 216.82, 0.01) and near(C2.W.reg["wing:2"].k, 1, 1e-9) and near(C2.W.reg["wing:2"].g, 216.8564, 1e-9),
+		`wing:1 {s2.tanks["wing:1"][1]} wing:2 {s2.tanks["wing:2"][1]} g {C2.W.reg["wing:2"].g} k {C2.W.reg["wing:2"].k}`)
+	local C3 = newCase({ throttle = 1 })
+	C3.setToggle("pfuel", true)
+	C3.save(); C3.run(300); C3.save(); C3.run(300); C3.save()
+	check("Q8 钉住之后不再重扫", C3.stat().scans == 1, tostring(C3.stat().scans))
+	local C4 = newCase({ throttle = 1, tanks = {
+		["section:4"] = { key = "section:4", liquid = 14716.93, liquidCapacity = 20000, oxidiser = 0, oxidiserCapacity = 0, mixture = 0, system = "jet", auto = false, spread = 1 },
+		["wing:9"] = { key = "wing:9", liquid = 5, liquidCapacity = 50, oxidiser = 0, oxidiserCapacity = 0, mixture = 0, system = "jet", auto = false, spread = 1 },
+	} })
+	C4.setToggle("pfuel", true)
+	C4.save()
+	local st4, L4 = C4.stat()
+	check("Q9 没认上的油箱表进了备注 (key / liquid / oxidiser / mixture / system)", st4.pins == 6 and C4.hasIn(L4, "油箱表(没认) key=wing:2 liquid=216.8564/216.8564 oxidiser=216.8564/216.8564 mixture=1 system=rocket"), `钉 {st4.pins}`)
+end
+
+do
+	print("R 按下时还没有活表")
+	local C = newCase({ throttle = 0 })
+	C.hold("paccel", true)
+	check("R1 没认领时按下有提示", #C.toasts == 1 and C.toasts[1]:find("下一次存档", 1, true) ~= nil, C.toasts[1] or "")
+	C.hold("paccel", false)
+	C.run(120)
+	C.save() -- 这一次存档没有任何开关开着 (松开后钩子还留着, 就是为了等这一下)
+	C.hold("paccel", true)
+	C.run(2) -- 第一步游戏还没动, 第二步候选的值动了才认领
+	check("R2 松手后下一次存档已经把活表找好 (只扫了 1 次, 这次按下不用再等)", C.live() == 2 and C.stat().scans == 1, `活表 {C.live()} 扫描 {C.stat().scans}`)
+	check("R3 候选还在等验证时再按不重复提示", #C.toasts == 1, tostring(#C.toasts))
+	local v = C.W.speed
+	C.run(60)
+	check("R4 立刻生效", near(C.W.speed - v, 30, 0.01), d2(C.W.speed - v))
 end
 
 print(string.format("flight self-test: %d ok, %d FAIL", okN, failN))

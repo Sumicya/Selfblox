@@ -24,7 +24,7 @@
 --   语法基线就是 Luau(运行环境就是它): 26.10.5.28 起用了字符串插值(`{}`)、复合赋值(+= 等)与 if 表达式(if c then a else b),
 --            Lua 5.4 / fengari 都解析不了; 语法检查用官方 Luau 在 /tmp 里临时编, 不入库
 
-local VERSION = "26.12.4.2.129" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8); 标签是 v<VERSION>, 打标签要先获主人授权
+local VERSION = "26.12.4.3.130" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8); 标签是 v<VERSION>, 打标签要先获主人授权
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -1808,7 +1808,7 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 	--     log-3 那 8 次扫描全 0 的原因仍然不明 (v3 的源码没有进仓库, 没法比对)。这一版仍然两份都扫, 并把两份列表各自的表数分开写进结论行。
 	-- 真机 2026-12-04 02:18 的日志 (Selfblox_log-4.txt, 脚本 26.12.4.1.128, 510 轮, 7 次扫描, dump 0 次报错) 判了上一版 (26.12.4.1.128) 的对错:
 	--   · 无限油成了: 打开 2 秒后 tanks.wing:2 从 87.81 回到 216.86/216.86, wing:1 从 971.43 回到 2399.05/2399.08, 之后 7 分钟满油门一直满着;
-	--     质量从 13179.2 跳到 17078.9 后一直平着 (不烧油了), 油写入 37326 次。油箱表 (liquid / oxidiser / {1,2}) 是模拟器真读的输入。
+	--     质量从 13179.2 跳到 17078.9 后一直平着 (不烧油了), 油写入 37326 次。油箱表里的 liquid 是模拟器真读的输入 (第 7 次扫描钉上登记项 g / k 之后才完全平住)。
 	--   · 推力没成: 打开前后存档速度的斜率没变 (开之前 +10.3/秒, 开之后 +10.4/秒), 11045 次写入全被游戏每帧覆盖 —— 活表里的速度只比存档快 5～8 (一帧的量)。
 	--     后来速度涨到 700 是玩家开了自动驾驶 (autopilot.speed=375.66, power="set", 高度目标 20700), 跟推力无关; 那一段轮次时间戳只走了 92 秒而游戏时钟走了 678 秒,
 	--     同一份日志里设备时钟在两次会话之间倒退了约 9 小时 (横幅 11:11:58 → 02:18:06), 所以更可能是设备时钟在会话中途被往回拨了约 586 秒, 不是游戏的时间加速。
@@ -1821,10 +1821,20 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 	--   推力 (开关或按住, 都不看油门) 写 速度向量 和 气动表.speed; 翻滚/改平写 姿态 和 气动表.bank (坡度按实测校准符号和单位); 响应放大 omega 和 p q r 的帧间增量。
 	--   翻滚只写这两处: 游戏自己的 inputRoll / roll 符号没法校准, 猜错会把校准好的坡度那一路抵消掉, 所以不碰。
 	--   存档那一刻把跟存档对不上的活表丢掉 (换飞机/重生后不用等 clear)。
+	-- 真机 2026-12-04 03:53 的日志 (Selfblox_log-5.txt, 脚本 26.12.4.2.129, 80 轮, 飞机 Trainer copy) 判了上一版的对错:
+	--   · 无限油没成: 这架飞机的油箱在存档里是 section:4={14716.93, 0}、wing:2={170.44, 0} —— 第二个数是 0, 上一版拿它当容量, 于是整架飞机没有一个油箱算数,
+	--     连扫描都没触发 (扫描 0 / 钉 0 / 写油 0), 油照烧 (14716.93 → 14284.93)。第二个数不是容量: 旧日志里 wing:4={3.59, 0} 也一直在烧。
+	--     它是氧化剂存量 (活表里 liquid / liquidCapacity / oxidiser / oxidiserCapacity 四个字段), 容量只在油箱表自己的 liquidCapacity 里。
+	--   · 加速 / 翻滚 / 改平没反应: 主人是在起飞前按的, 那时还没有第一次存档; 活表只在存档那一刻按值找得到, 之后没有任何飞行开关开着, 所以一次都没扫 (扫描 0)。
+	-- 这一版: 油箱按结构认 —— 表里同时有 liquid 和 liquidCapacity 就是油箱表, 各自钉到自己的容量; liquid 对得上存档里某个油箱的数才算本机 (存档舍到两位小数),
+	--   对不上时退一步看表的 key 是不是存档里的油箱名 (空油箱只能靠名字); 登记项 {g 余量, k 比例, n 名字, t 油箱表} 指向已认领的油箱表时, g 钉到容量、k 钉到 1。
+	--   不再按「存档里的第二个数」找表, 也不再把它当钉的目标。没认上的油箱表把 key / liquid / oxidiser / mixture / system 打进备注, 下一份日志能直接看到。
+	--   加按住「▼ 减速」(和加速同一个力度, 减到 0 为止); 按过飞行按钮后哪怕已经松开, 下一次存档也会把活表找好, 没认领时按下会提示要等存档。
 	local snap, liveT, cands, liveOf, candsAt = nil, {}, nil, {}, 0 -- 最近一次存档带出去的表 (只读参照) / 验过「值自己会动」的活表 { { t = 表, b = 绑定, src = "位置"|"运动"|"气动" } } / 刚找到还没验的候选 / 活表去重 / 候选找到的时刻
-	local fuel = {} -- 钉住的油箱余量: { t 表, k 键, n 名字, g 目标 }
+	local fuel = {} -- 钉住的油箱余量: { t 表, k 键, n 名字, g 目标, tank 存档里的油箱名, kind liquid/oxidiser/g/k }
 	local notes = {} -- 认领结果: 下一次 dump 打出来就清
 	local scanN, lastFind, fails, wrV, wrS, wrR, wrB, wrA, wrF = 0, -1e9, 0, 0, 0, 0, 0, 0, 0
+	local armed = false -- 刚按过飞行按钮 (哪怕已经松开): 下一次存档顺手把活表找好
 	local THRUST_MAX = 3000 -- 推力上限: 3000 格/秒² 再大没有意义, 阻力也封不住
 	local STATE_NUM = { "x", "y", "z", "vx", "vy", "vz", "wx", "wy", "wz", "clock" }
 	local DKEYS = { "tanks", "airborne", "flapStage", "gearDown", "twister", "afloat", "throttle", "levels", "airbrakes", "clock" } -- 存档 state 的门面键: 活表键名不同也能靠它认出来
@@ -1878,8 +1888,8 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 		calib(b, o, gb, gp, `认领#{scanN} 气动表`)
 		return b
 	end
-	local function flightOn() return F.pthrust or F.paccel or F.presp or F.plevel or F.prollL or F.prollR or F.pfuel end
-	local function needLive() return F.pthrust or F.paccel or F.presp or F.plevel or F.prollL or F.prollR end
+	local function flightOn() return F.pthrust or F.paccel or F.pdecel or F.presp or F.plevel or F.prollL or F.prollR or F.pfuel end
+	local function needLive() return F.pthrust or F.paccel or F.pdecel or F.presp or F.plevel or F.prollL or F.prollR end
 	local function isState(o) -- 存档参数里那张表的形状: 油量/油箱/姿态是表, 位置/线速度/角速度/时钟是数字
 		if type(o) ~= "table" or type(rawget(o, "levels")) ~= "table" or type(rawget(o, "tanks")) ~= "table" or type(rawget(o, "r")) ~= "table" then return false end
 		for _, k in ipairs(STATE_NUM) do if type(rawget(o, k)) ~= "number" then return false end end
@@ -1964,10 +1974,10 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 		if rawget(o, "aim") ~= nil or rawget(o, "eye") ~= nil or rawget(o, "targets") ~= nil then b.cam = true end -- 相机/世界表: 写它的姿态会把视角带歪, 不碰
 		return b
 	end
-	local function pin(t, k, n, g)
+	local function pin(t, k, n, g, tank, kind)
 		if table.isfrozen and table.isfrozen(t) then return end
 		for _, e in ipairs(fuel) do if e.t == t and e.k == k then return end end
-		fuel[#fuel + 1] = { t = t, k = k, n = n, g = g }
+		fuel[#fuel + 1] = { t = t, k = k, n = n, g = g, tank = tank, kind = kind }
 	end
 	local function bstr(b) -- 绑定 → 短字 (备注用; 给界面看的 bname 在后面)
 		if not b then return "-" end
@@ -1975,7 +1985,7 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 		if b.rk then return `表9:{tostring(b.rk)}` end
 		return table.concat(b, "/")
 	end
-	local function gcFind(s, outer, why) -- 存档那一刻在 GC 里按值找: 状态表 (位置或时钟对得上, 速度/角速度/姿态再逐项对) 和油箱表 (容量与余量各 ±0.005)
+	local function gcFind(s, outer, why) -- 存档那一刻在 GC 里找: 状态表 (位置或时钟对得上, 速度/角速度/姿态再逐项对) 和油箱表 (按 liquid / liquidCapacity 这两个字段认, 再用存档里的 liquid 对上号)
 		scanN += 1
 		lastFind, lastScan = os.clock(), os.clock()
 		if #notes > 24 then table.clear(notes) end
@@ -1994,19 +2004,18 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 		for k, t in pairs(s.tanks) do
 			skip[t] = true
 			if type(k) == "string" then tankName[k] = true end
-			if type(t) == "table" and type(t[1]) == "number" and type(t[2]) == "number" and t[1] > 0 and t[2] > 0 then
-				tk[#tk + 1] = { k = k, amt = t[1], cap = t[2], frac = t[1] / t[2], n = 0 }
-			end
+			if type(t) == "table" and type(t[1]) == "number" then tk[#tk + 1] = { k = k, amt = t[1] } end -- 存档的油箱 = {liquid, 氧化剂}: 容量不在存档里, 在油箱表自己的 liquidCapacity
 		end
 		cands = {}
-		local hits, capHits, seen = 0, 0, {}
-		local nT, nF, nU, nH, nB, nZ, nDup, nFrz, nSkip, nSt, nTn, nTk, nFace, nPos, nMot, nAer = 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+		local hits, seen = 0, {}
+		local nT, nF, nU, nH, nB, nZ, nDup, nFrz, nSkip, nSt, nTk, nFace, nPos, nMot, nAer, nTkT, nLink, nReg = 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+		local linked, tankL, reg, unl = {}, {}, {}, {} -- 认领到的油箱表 → 存档里的油箱名 / 它们的列表 / 登记项 {g, k, n, t} / 没认上的油箱表
 
 		local sv = math.sqrt(s.vx * s.vx + s.vy * s.vy + s.vz * s.vz)
 		local mvOn = sv > 1 -- 速度不是 0 才按「速度 + 姿态」找表 (0 到处都是, 认谁都不对)
 		local r1, r5, r9 = s.r[1], s.r[5], s.r[9] -- 姿态只比 RightVector.X / UpVector.Y / LookVector.Z 三个分量
 		local bufLen = {}
-		skip[tk], skip[skip], skip[seen], skip[notes], skip[lists], skip[bufLen], skip[cands], skip[fuel], skip[FMKEYS], skip[liveT], skip[liveOf] = true, true, true, true, true, true, true, true, true, true, true
+		skip[tk], skip[skip], skip[seen], skip[notes], skip[lists], skip[bufLen], skip[cands], skip[fuel], skip[FMKEYS], skip[liveT], skip[liveOf], skip[linked], skip[tankL], skip[reg], skip[unl] = true, true, true, true, true, true, true, true, true, true, true, true, true, true, true
 		local tFalse, tTrue = 0, 0 -- 两份列表各自的表数 (下面的 nT 是去重后的合计)
 		for li, gc in ipairs(lists) do
 			for _, o in next, gc do -- 不用 ipairs: 执行器给的列表中间可能有洞
@@ -2023,16 +2032,13 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 							if frz then nFrz += 1 end
 							local ck, cn, ck1, ckN = nil, 0, nil, nil
 							if rawget(o, "clock") == s.clock then ck = "clock" end -- 时钟键优先; 别的键名只在时钟不是 0 且按值找 (0 到处都有, 认谁都不对); 多个键都等于时钟时只认叫 clock / time 的
-							local kx, ky, kz, pv, capE, tn, cnt, fm, mv, mr = nil, nil, nil, 0, nil, nil, 0, 0, nil, nil
+							local kx, ky, kz, pv, tn, cnt, fm, mv, mr = nil, nil, nil, 0, nil, 0, 0, nil, nil
 							for k, v in next, o do
 								cnt += 1
 								local tv = type(v)
 								if tv == "number" then
 									if FMKEYS[k] then fm += 1 end
 									if not kx and near(v, s.x) then kx = k elseif not ky and near(v, s.y) then ky = k elseif not kz and near(v, s.z) then kz = k end
-									if not capE and v > 1 then
-										for i = 1, #tk do local c = tk[i].cap; if v > c - 0.005 and v < c + 0.005 then capE = tk[i]; break end end
-									end
 									if not ck and s.clock ~= 0 and near(v, s.clock) then
 										cn += 1
 										ck1 = ck1 or k
@@ -2086,21 +2092,32 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 									notes[#notes + 1] = `认领#{scanN}: 状态表(对不上 位置={bstr(b.pos)} 速度={bstr(b.vel)} 角速={bstr(b.ang)} 姿态={bstr(b.rot)}): {shape(o)}`
 								end
 							end
-							if capE then
-								capHits += 1
-								local got = false
-								if capE.n < 4 then
-									for k, v in next, o do
-										if type(v) == "number" and (math.abs(v - capE.amt) <= 0.005 or math.abs(v - capE.frac) <= 1e-4) then
-											local g = (math.abs(v - capE.amt) <= 0.005 and capE.cap) or 1
-											capE.n, hits, got = capE.n + 1, hits + 1, true
-											if not frz then pin(o, k, `油箱.{capE.k}.{tostring(k)}`, g) end
-											if nTn < 6 then nTn += 1; notes[#notes + 1] = `认领#{scanN}: 油箱 {capE.k} {tostring(k)}={v} → 目标 {g}{(frz and " (冻结, 不钉)") or ""}; {shape(o)}` end
-											if capE.n >= 4 then break end
-										end
+							local lq, lc = rawget(o, "liquid"), rawget(o, "liquidCapacity")
+							if type(lq) == "number" and type(lc) == "number" then -- 油箱表: 自己的 liquid / liquidCapacity 就是油量和容量 (存档里没有容量)
+								nTkT += 1
+								local hit, d = nil, 1
+								for i = 1, #tk do
+									if tk[i].amt > 0 then
+										local dd = math.abs(lq - tk[i].amt)
+										if dd <= 0.0051 then hit = tk[i]; break end -- 存档里的 liquid 舍到两位小数
+										if dd / tk[i].amt < d then d = dd / tk[i].amt end
 									end
 								end
-								if not got and capE.n == 0 and nTn < 6 then nTn += 1; notes[#notes + 1] = `认领#{scanN}: 油箱 {capE.k} 容量命中但余量对不上{(frz and " (冻结)") or ""}: {shape(o)}` end
+								local tkey = rawget(o, "key")
+								if not hit and type(tkey) == "string" and tankName[tkey] then hit = { k = tkey, amt = 0 } end -- 量对不上 (空油箱) 时看名字
+								if hit and not frz then
+									if not linked[o] then linked[o] = hit.k; tankL[#tankL + 1] = o; nLink += 1 end
+								elseif #unl < 60 then
+									unl[#unl + 1] = { o = o, d = d, frz = frz } -- 没认上的: 离存档里的数最近的排前面, 扫描完再打进备注
+								end
+							end
+							local rg, rk, rt = rawget(o, "g"), rawget(o, "k"), rawget(o, "t")
+							if type(rg) == "number" and type(rt) == "table" and type(rawget(o, "n")) == "string" then -- 登记项: {g 余量, k 比例, n 名字, t 油箱表}
+								nReg += 1
+								reg[#reg + 1] = { o = o, g = rg, k = rk, t = rt, frz = frz }
+								if not frz and not linked[rt] and type(rawget(rt, "liquid")) == "number" and type(rawget(rt, "liquidCapacity")) == "number" then
+									for i = 1, #tk do if tk[i].amt > 0 and math.abs(rg - tk[i].amt) <= 0.0051 then linked[rt] = tk[i].k; tankL[#tankL + 1] = rt; nLink += 1; break end end
+								end
 							end
 							if tn and nTk < 3 then nTk += 1; notes[#notes + 1] = `认领#{scanN}: 油箱名键 → {shape(tn)}` end
 							if not g1 and not g2 and not aero and nFace < 3 and cnt >= 6 then -- 键名跟存档不一样、值也对不上的活表: 靠门面键把它揪出来
@@ -2132,12 +2149,51 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 				else nZ += 1 end
 			end
 		end
+		local tnote = {} -- 油箱的备注排在最前面: 状态候选的备注多, dump 只打前 18 条
+		if #unl > 0 then
+			table.sort(unl, function(a, b)
+				if a.d ~= b.d then return a.d < b.d end
+				local ka, kb = tostring(rawget(a.o, "key")), tostring(rawget(b.o, "key"))
+				if ka ~= kb then return ka < kb end
+				return rawget(a.o, "liquid") < rawget(b.o, "liquid")
+			end)
+			for i = 1, math.min(#unl, 8) do
+				local o, u = unl[i].o, unl[i]
+				tnote[#tnote + 1] = `认领#{scanN}: 油箱表(没认{(u.frz and " 冻结" or "")}) key={tostring(rawget(o, "key"))} liquid={rawget(o, "liquid")}/{rawget(o, "liquidCapacity")} oxidiser={tostring(rawget(o, "oxidiser"))}/{tostring(rawget(o, "oxidiserCapacity"))} mixture={tostring(rawget(o, "mixture"))} system={tostring(rawget(o, "system"))}{(u.d < 1 and string.format(" 差 %.1f%%", u.d * 100) or "")}`
+			end
+			if #unl > 8 then tnote[#tnote + 1] = `认领#{scanN}: 油箱表(没认) …另有 {#unl - 8} 张` end
+		end
+		for i = 1, #tankL do -- 认领到的油箱表: 各自钉到自己的容量
+			local o = tankL[i]
+			local lc, oq, oc = rawget(o, "liquidCapacity"), rawget(o, "oxidiser"), rawget(o, "oxidiserCapacity")
+			if type(lc) == "number" and lc > 0 then
+				pin(o, "liquid", `油箱.{linked[o]}.liquid`, lc, linked[o], "liquid")
+				if type(oq) == "number" and type(oc) == "number" and oc > 0 then pin(o, "oxidiser", `油箱.{linked[o]}.oxidiser`, oc, linked[o], "oxidiser") end
+				hits += 1
+				if #tnote < 16 then tnote[#tnote + 1] = `认领#{scanN}: 油箱 {linked[o]} liquid={rawget(o, "liquid")} → {lc}; oxidiser={tostring(oq)}/{tostring(oc)}` end
+			end
+		end
+		for i = 1, #reg do -- 登记项指向已认领的油箱表: g 钉到容量, k 是比例 (0~1) 就钉到 1
+			local e = reg[i]
+			local nm = linked[e.t]
+			if nm and not e.frz then
+				local lc, lq = rawget(e.t, "liquidCapacity"), rawget(e.t, "liquid")
+				if type(lc) == "number" and lc > 0 and type(lq) == "number" and math.abs(e.g - lq) <= 0.01 + 1e-3 * lc then
+					pin(e.o, "g", `油箱.{nm}.g`, lc, nm, "g")
+					if type(e.k) == "number" and e.k >= 0 and e.k <= 1 and math.abs(e.k - lq / lc) <= 1e-3 then pin(e.o, "k", `油箱.{nm}.k`, 1, nm, "k") end
+					hits += 1
+				elseif #tnote < 20 then
+					tnote[#tnote + 1] = `认领#{scanN}: 登记项(没钉) n={e.n} g={e.g} k={tostring(e.k)} 表 liquid={tostring(rawget(e.t, "liquid"))}/{tostring(rawget(e.t, "liquidCapacity"))}`
+				end
+			end
+		end
+		for i = #tnote, 1, -1 do table.insert(notes, 1, tnote[i]) end
 		local bl = {}
 		for l, n in pairs(bufLen) do bl[#bl + 1] = { l = l, n = n } end
 		table.sort(bl, function(a, b) return a.n > b.n end)
 		local bs = {}
 		for i = 1, math.min(#bl, 4) do bs[#bs + 1] = `{bl[i].l}字节×{bl[i].n}` end
-		sumNote = `认领#{scanN} [{tostring(why)}]: GC false={nFalse}(表 {tFalse}) true={nTrue}(表 {tTrue}) (表 {nT} / 函数 {nF} / userdata {nU} / 线程 {nH} / buffer {nB} [{table.concat(bs, " ")}] / 其他 {nZ}; 冻结表 {nFrz} / 重复 {nDup} / 自家或存档 {nSkip}), 状态候选 {#cands} (位置 {nPos} / 运动 {nMot} / 气动 {nAer}), 油箱命中 {hits} 处 (容量表 {capHits}), 钉 {#fuel} 个`
+		sumNote = `认领#{scanN} [{tostring(why)}]: GC false={nFalse}(表 {tFalse}) true={nTrue}(表 {tTrue}) (表 {nT} / 函数 {nF} / userdata {nU} / 线程 {nH} / buffer {nB} [{table.concat(bs, " ")}] / 其他 {nZ}; 冻结表 {nFrz} / 重复 {nDup} / 自家或存档 {nSkip}), 状态候选 {#cands} (位置 {nPos} / 运动 {nMot} / 气动 {nAer}), 油箱表 {nTkT} 张 (认领 {nLink} / 没认 {#unl} / 登记 {nReg}), 油箱命中 {hits} 处, 钉 {#fuel} 个`
 		resetWhy = nil
 		candsAt = os.clock()
 	end
@@ -2173,13 +2229,26 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 				end
 				if n > 0 then notes[#notes + 1] = `认领#{scanN}: 丢掉 {n} 张跟存档对不上的活表`; fails, lastFind, resetWhy = 0, -1e9, "换表" end
 			end
-			local low = 0
-			for _, t in pairs(s.tanks) do
-				if type(t) == "table" and type(t[1]) == "number" and type(t[2]) == "number" and t[2] > 0 and t[1] < t[2] - 0.006 then low += 1 end
+			local unc = 0 -- 存档里有油、却没有哪颗 liquid 钉子对得上的油箱数 (容量不在存档里, 只能看钉子)
+			if F.pfuel then
+				for k, t in pairs(s.tanks) do
+					if type(t) == "table" and type(t[1]) == "number" and t[1] > 0 then
+						local ok = false
+						for _, e in ipairs(fuel) do
+							if e.tank == k and e.kind == "liquid" then
+								local v = e.t[e.k]
+								if type(v) == "number" and math.abs(v - t[1]) <= 0.01 + 0.02 * math.max(v, t[1]) then ok = true; break end
+							end
+						end
+						if not ok then unc += 1 end
+					end
+				end
 			end
-			if (not needLive() or #liveT > 0) and (not F.pfuel or low == 0) then fails = 0 end
-			if os.clock() - lastFind > 5 + math.min(fails, 6) * 30 and os.clock() - lastScan > 2 and ((needLive() and #liveT == 0) or (F.pfuel and low > 0)) then
+			local want = needLive() or armed -- 刚按过飞行按钮 (哪怕已经松开): 这一次存档顺手把活表找好
+			if (not want or #liveT > 0) and (not F.pfuel or unc == 0) then fails = 0 end
+			if os.clock() - lastFind > 5 + math.min(fails, 6) * 30 and os.clock() - lastScan > 2 and ((want and #liveT == 0) or (F.pfuel and unc > 0)) then
 				fails += 1
+				armed = false
 				local ok, err = pcall(gcFind, s, c, resetWhy or "到点")
 				if not ok then sumNote = `认领#{scanN}: 出错 {tostring(err)}` end
 			end
@@ -2192,7 +2261,11 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 		if v then
 			if not ncAdd("pflight", { InvokeServer = true }, onInvoke) then toast("执行器没有 hookmetamethod"); return false end
 			fails, lastFind, resetWhy = 0, -1e9, "开关" -- 下一次存档立刻找一次
-		elseif not flightOn() then
+			if needLive() then -- 活表只在存档那一刻按值找得到: 没认领时按住没反应, 得让主人知道要等
+				if #liveT == 0 and not cands then toast("活表还没认领: 下一次存档 (最多 5 秒) 时扫描, 按住别松") end -- 候选还在等「值自己动起来」的不算
+				armed = true
+			end
+		elseif not flightOn() and not armed then
 			ncDel("pflight")
 		end
 		return true
@@ -2267,7 +2340,8 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 			if F.pfuel then fuelTick() end
 			return
 		end
-		local acc = F.pthrust or F.paccel -- 推力开关 或 按住加速
+		local sgn = (F.pthrust or F.paccel) and 1 or 0 -- 推力开关 / 按住加速
+		if F.pdecel then sgn -= 1 end -- 按住减速: 反向, 减到 0 为止 (两个一起按 = 不动)
 		local dir = (F.prollR and 1 or 0) - (F.prollL and 1 or 0) -- +1 右滚 (顺时针), -1 左滚 (逆时针)
 		local str = math.clamp(nn(S.pthrust), 0, THRUST_MAX)
 		local rate = math.clamp(nn(S.proll), 5, 720) * math.pi / 180 * dt -- 翻滚: 这一帧转多少弧度
@@ -2290,9 +2364,12 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 			if e.src == "气动" then
 				if b.bank and gb then calib(b, s, gb, gp, "气动表校准") end
 				if air then -- 在地面上不推不滚 (跟三维表那一路一样)
-					if acc and b.spd then
+					if sgn ~= 0 and b.spd then
 						local v = rawget(s, b.spd)
-						if type(v) == "number" then s[b.spd] = v + str * dt * b.spdK; wrS += 1 end
+						if type(v) == "number" then
+							local nv = v + sgn * str * dt * b.spdK
+							s[b.spd] = nv > 0 and nv or 0; wrS += 1
+						end
 					end
 					if b.bank then
 						if dir ~= 0 then
@@ -2319,11 +2396,12 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 				else e.pw = nil end
 			elseif not b.cam then -- 三维表: 相机表不碰; 绑上速度/姿态才写
 				if rawget(s, "airborne") ~= false then
-					if acc and b.vel then
+					if sgn ~= 0 and b.vel then
 						local x, y, z = get3(s, b.vel)
 						local sp = math.sqrt(x * x + y * y + z * z)
 						if sp > 1 then
-							local a = 1 + str * dt / sp -- 沿现在的速度方向加 str·dt (不看油门: v4 跟着油门走, 油门 0 时等于没开)
+							local a = 1 + sgn * str * dt / sp -- 沿现在的速度方向加 (减速时减) str·dt, 减到 0 为止 (不看油门: v4 跟着油门走, 油门 0 时等于没开)
+							if a < 0 then a = 0 end
 							set3(s, b.vel, x * a, y * a, z * a)
 							wrV += 1
 						end
@@ -2421,7 +2499,7 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 		if flightOn() then -- 开着才打, 关着不给日志添字节
 			local c = snap
 			local roll = (F.prollR and "右" or "") .. (F.prollL and "左" or "")
-			L[#L + 1] = `-- 飞行增强: 推力={tostring(F.pthrust)}/{S.pthrust}(生效 {string.format("%g", math.clamp(nn(S.pthrust), 0, THRUST_MAX))}) 按住加速={tostring(F.paccel)} 响应={tostring(F.presp)}/{S.presp} 改平={tostring(F.plevel)} 翻滚={roll ~= "" and roll or "无"}/{S.proll} 无限油={tostring(F.pfuel)} 活表={#liveT}张 (候选 {(cands and #cands or 0)} / 钉 {#fuel} / 扫描 {scanN} / 未果 {fails} / 写 速{wrV} 气{wrS} 姿{wrR} 坡{wrB} 角{wrA} 油{wrF})`
+			L[#L + 1] = `-- 飞行增强: 推力={tostring(F.pthrust)}/{S.pthrust}(生效 {string.format("%g", math.clamp(nn(S.pthrust), 0, THRUST_MAX))}) 按住加速={tostring(F.paccel)} 按住减速={tostring(F.pdecel)} 响应={tostring(F.presp)}/{S.presp} 改平={tostring(F.plevel)} 翻滚={roll ~= "" and roll or "无"}/{S.proll} 无限油={tostring(F.pfuel)} 活表={#liveT}张 (候选 {(cands and #cands or 0)} / 钉 {#fuel} / 扫描 {scanN} / 未果 {fails} / 写 速{wrV} 气{wrS} 姿{wrR} 坡{wrB} 角{wrA} 油{wrF})`
 			if c then
 				local gb, gp = geoAtt(c.r, c.x, c.y, c.z)
 				L[#L + 1] = `  存档: clock={string.format("%.1f", c.clock)} airborne={tostring(c.airborne)} throttle={tostring(c.throttle)} 速={string.format("%.1f", math.sqrt(c.vx * c.vx + c.vy * c.vy + c.vz * c.vz))} 坡度={string.format("%.1f", math.deg(gb))}° 俯仰={string.format("%.1f", math.deg(gp))}° 角速=({string.format("%.3f", c.wx)},{string.format("%.3f", c.wy)},{string.format("%.3f", c.wz)}) levels={fmt(c.levels)}`
@@ -2461,7 +2539,7 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 
 	feature{ kind = "page", id = "plane", tab = "机", info = function()
 		return `飞机={#planes} Remote={#remotes} 发={tot(sent)}/{#sent}组 收={tot(got)}/{#got}组 侦听={tostring(F.spy)} 收={tostring(F.watch)} 全录={tostring(F.pall)}`
-			.. (flightOn() and ` 推/加/滚/响/平/油={tostring(F.pthrust)}/{tostring(F.paccel)}/{(F.prollR and "右" or F.prollL and "左" or "无")}/{tostring(F.presp)}/{tostring(F.plevel)}/{tostring(F.pfuel)} 活表{#liveT} 钉{#fuel}` or "")
+			.. (flightOn() and ` 推/加/减/滚/响/平/油={tostring(F.pthrust)}/{tostring(F.paccel)}/{tostring(F.pdecel)}/{(F.prollR and "右" or F.prollL and "左" or "无")}/{tostring(F.presp)}/{tostring(F.plevel)}/{tostring(F.pfuel)} 活表{#liveT} 钉{#fuel}` or "")
 	end }
 	feature{ kind = "btn", label = "重扫", fn = scan }
 	feature{ kind = "btn", label = "写报告", fn = function() scan(); if dumpNow then dumpNow() end end }
@@ -2473,6 +2551,7 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 	feature{ kind = "btn", label = "清空记录", fn = function() table.clear(sent); table.clear(got); table.clear(sentIdx); table.clear(gotIdx); logRev = rev end }
 	feature{ key = "pthrust", label = "推力", num = { "pthrust", 30 }, set = setFlight }
 	feature{ kind = "hold", key = "paccel", label = "▲ 加速", h = 36, set = setFlight }
+	feature{ kind = "hold", key = "pdecel", label = "▼ 减速", h = 36, set = setFlight }
 	feature{ kind = "hold", key = "prollL", label = "↺ 左滚", h = 36, set = setFlight }
 	feature{ kind = "hold", key = "prollR", label = "↻ 右滚", h = 36, set = setFlight }
 	feature{ kind = "num", key = "proll", def = 90, label = "滚速°/秒" }
