@@ -1,0 +1,709 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- 飞行增强自测: 把 selfblox.lua 里的飞行段抠出来, 放进一个假游戏里跑 (不碰 Roblox, 不发包, 不读文件)。
+-- 跑法 (仓库根目录): python3 tools/run_flight_test.py [--luau /path/to/luau]
+--   runner 把 WRAP 表里那一行占位符 (两个 @ 夹着 FLIGHT 的注释) 换成 selfblox.lua 的飞行段 (「飞行增强」注释 … planeLines 的 feature 行), 再用 luau 跑合并出来的临时文件。
+--   直接 luau tools/flight_test.lua 会在占位符检查那里退出。
+-- 假游戏: 飞机在星球表面上空沿切线飞; 两张表 —— 镜像表 (position / velocity / rotation / omega) 和气动表 (speed / bank / p q r / time …)。
+--   aeroIn   = 游戏读气动表的 speed / bank 当输入 (不重写它们)
+--   mirrorIn = 游戏读镜像表的 velocity / rotation 当输入
+--   两个都关 = 游戏每帧把两张表都重写 (v4 在真机上遇到的情形: 写进去就被覆盖)
+--   油箱表 (liquid / {1,2} 两种形状) 每帧被游戏烧掉一点; 存档每 5 秒一张新表 (油量舍到两位小数)。
+
+local realTypeof = typeof
+local SIDE = setmetatable({}, { __mode = "k" }) -- userdata → 它的字段 (真 Vector3 / CFrame 是 userdata, 不是表; 这里也不可变, 换值就是换对象)
+local function myTypeof(v)
+	local mt = getmetatable(v)
+	if mt and mt.__type then return mt.__type end
+	return realTypeof(v)
+end
+
+-- ───────── 桩: Vector3 / CFrame (userdata) ─────────
+local function mkUD(mt) -- Luau 的 setmetatable 只收表: 每个 userdata 拿 newproxy(true) 自带的那份元表, 把共用字段抄进去
+	local u = newproxy(true)
+	local m = getmetatable(u)
+	for k, v in pairs(mt) do m[k] = v end
+	return u
+end
+local VMT = { __type = "Vector3" }
+local function vec3(x, y, z)
+	local u = mkUD(VMT)
+	SIDE[u] = { X = x, Y = y, Z = z }
+	return u
+end
+VMT.__index = function(v, k) -- 属性要算出来: __index 得是函数, 放表里会把函数本身返回去
+	local d = SIDE[v]
+	if k == "X" or k == "Y" or k == "Z" then return d[k] end
+	if k == "Magnitude" then return math.sqrt(d.X * d.X + d.Y * d.Y + d.Z * d.Z) end
+	if k == "Unit" then local m = math.sqrt(d.X * d.X + d.Y * d.Y + d.Z * d.Z); return vec3(d.X / m, d.Y / m, d.Z / m) end
+	return nil
+end
+VMT.__tostring = function(v) local d = SIDE[v]; return string.format("(%.3f,%.3f,%.3f)", d.X, d.Y, d.Z) end
+local Vector3 = { new = vec3 }
+
+local CFMT = { __type = "CFrame" }
+local function cf(px, py, pz, xx, xy, xz, yx, yy, yz, zx, zy, zz) -- x / y / z 三列 = 右 / 上 / 后
+	local u = mkUD(CFMT)
+	SIDE[u] = { X = px, Y = py, Z = pz, x = { xx, xy, xz }, y = { yx, yy, yz }, z = { zx, zy, zz } }
+	return u
+end
+local function rot(d, a, b, c) -- d 的三列作用在 (a, b, c) 上
+	return d.x[1] * a + d.y[1] * b + d.z[1] * c, d.x[2] * a + d.y[2] * b + d.z[2] * c, d.x[3] * a + d.y[3] * b + d.z[3] * c
+end
+CFMT.__index = function(c, k) -- Position / RightVector / UpVector / LookVector 都是算出来的; x / y / z 给测试里取三列用
+	local d = SIDE[c]
+	if k == "X" or k == "Y" or k == "Z" or k == "x" or k == "y" or k == "z" then return d[k] end
+	if k == "Position" then return vec3(d.X, d.Y, d.Z) end
+	if k == "RightVector" then return vec3(d.x[1], d.x[2], d.x[3]) end
+	if k == "UpVector" then return vec3(d.y[1], d.y[2], d.y[3]) end
+	if k == "LookVector" then return vec3(-d.z[1], -d.z[2], -d.z[3]) end
+	return nil
+end
+CFMT.__mul = function(a, b)
+	local da, db = SIDE[a], SIDE[b]
+	if getmetatable(b) == VMT then
+		local x, y, z = rot(da, db.X, db.Y, db.Z)
+		return vec3(da.X + x, da.Y + y, da.Z + z)
+	end
+	local xx, xy, xz = rot(da, db.x[1], db.x[2], db.x[3])
+	local yx, yy, yz = rot(da, db.y[1], db.y[2], db.y[3])
+	local zx, zy, zz = rot(da, db.z[1], db.z[2], db.z[3])
+	local px, py, pz = rot(da, db.X, db.Y, db.Z)
+	return cf(da.X + px, da.Y + py, da.Z + pz, xx, xy, xz, yx, yy, yz, zx, zy, zz)
+end
+local CFrame = {
+	new = cf,
+	Angles = function(_, _, rz) -- 只用到绕 Z; R = Rz, 列: 右 (c, s, 0), 上 (-s, c, 0), 后 (0, 0, 1)
+		local c, s = math.cos(rz), math.sin(rz)
+		return cf(0, 0, 0, c, s, 0, -s, c, 0, 0, 0, 1)
+	end,
+}
+
+local function dot(a, b) return a[1] * b[1] + a[2] * b[2] + a[3] * b[3] end
+local function cross(a, b) return { a[2] * b[3] - a[3] * b[2], a[3] * b[1] - a[1] * b[3], a[1] * b[2] - a[2] * b[1] } end
+local function norm(a) local m = math.sqrt(dot(a, a)); return { a[1] / m, a[2] / m, a[3] / m } end
+
+-- ───────── 假游戏 ─────────
+local function newWorld(o)
+	o = o or {}
+	local W = {
+		simT = 0, clock = o.clock or 776.23,
+		throttle = o.throttle == nil and 1 or o.throttle,
+		engine = o.engine or 0, -- 发动机加速度 (单位/秒²)
+		burn = o.burn == nil and 2 or o.burn, -- 每秒烧掉的油
+		airborne = o.airborne ~= false,
+		aeroIn = o.aeroIn ~= false, mirrorIn = o.mirrorIn == true, omegaIn = o.omegaIn == true, pIn = o.pIn == true,
+		spdK = o.spdK or 1, -- 气动表 speed 的单位 ÷ 存档速度单位
+		bankK = o.bankK or -1, -- 气动表 bank = bankK × 坡度 (弧度, 右翼高为正); -1 = 航空惯例 (右翼低为正)
+		pos = { o.x or 1234.5, o.y or 5000.25, o.z or -2345.75 },
+		gb = o.gb or 0, -- 坡度: 右翼高为正
+		speed = o.speed or 300,
+		omk = o.omegaNeg and "angVel" or "omega", -- 角速度键的名字 (omegaNeg: 换名字, 存档的 w 是它的相反数)
+		lag = false, -- 测试用: 镜像表比存档晚一帧
+	}
+	function W.u() return norm(W.pos) end
+	local u = W.u()
+	local d = u[1]
+	W.f0 = norm({ 1 - u[1] * d, -u[2] * d, -u[3] * d }) -- 航向: 切向单位向量
+	function W.r0() return cross(W.f0, W.u()) end
+	function W.alt() return math.sqrt(dot(W.pos, W.pos)) - 4000 end
+	function W.att() -- 右 / 上 / 后 三列
+		local u2, r0 = W.u(), W.r0()
+		local c, s = math.cos(W.gb), math.sin(W.gb)
+		return { r0[1] * c + u2[1] * s, r0[2] * c + u2[2] * s, r0[3] * c + u2[3] * s }, { u2[1] * c - r0[1] * s, u2[2] * c - r0[2] * s, u2[3] * c - r0[3] * s }, { -W.f0[1], -W.f0[2], -W.f0[3] }
+	end
+	local function planeCF(p, st) -- 位置 p + 姿态 (缺省用当前姿态; st = { gb, f0 } 用指定的)
+		local r, up, bk
+		if st then
+			local u2, f0 = W.u(), st.f0
+			local r0 = cross(f0, u2)
+			local c, s = math.cos(st.gb), math.sin(st.gb)
+			r, up, bk = { r0[1] * c + u2[1] * s, r0[2] * c + u2[2] * s, r0[3] * c + u2[3] * s }, { u2[1] * c - r0[1] * s, u2[2] * c - r0[2] * s, u2[3] * c - r0[3] * s }, { -f0[1], -f0[2], -f0[3] }
+		else r, up, bk = W.att() end
+		return cf(p[1], p[2], p[3], r[1], r[2], r[3], up[1], up[2], up[3], bk[1], bk[2], bk[3])
+	end
+	function W.makeTables()
+		local f = W.f0
+		W.mirror = {
+			name = "mirror", airborne = W.airborne,
+			position = vec3(W.pos[1], W.pos[2], W.pos[3]),
+			velocity = vec3(f[1] * W.speed, f[2] * W.speed, f[3] * W.speed),
+			rotation = planeCF(W.pos), [W.omk] = vec3(0, 0, 0),
+		}
+		W.aero = {
+			alpha = 0.05, beta = 0.01, p = 0, q = 0, r = 0, bank = W.gb * W.bankK, pitch = 0.1, heading = 1.2,
+			speed = W.speed * W.spdK, climb = 0, load = 1, inputRoll = 0, inputPitch = 0, inputYaw = 0, flap = 0,
+			altitude = W.alt(), x = W.pos[1], z = W.pos[3], time = W.clock,
+		}
+		W.tanks = {
+			["wing:1"] = { liquid = 971.43, capacity = 2399.08, oxidiser = 1, oxidiserCapacity = 1 },
+			["wing:2"] = { 87.81, 216.86 },
+			["section:3"] = { liquid = 4, capacity = 10 },
+		}
+		W.cam, W.mirrorB = nil, nil
+		if o.cam then -- 追尾相机: 位置和姿态跟飞机一样, 带 aim / targets
+			W.cam = { aim = vec3(1, 0, 0), targets = {}, eye = vec3(0, 0, 0), position = W.mirror.position, rotation = W.mirror.rotation }
+		end
+		if o.frameB then -- 换了坐标系的镜像: 位置差一个平移, 速度和姿态一样
+			W.mirrorB = { position = vec3(W.pos[1] + 1000, W.pos[2] + 2000, W.pos[3] + 3000), velocity = W.mirror.velocity, rotation = planeCF({ W.pos[1] + 1000, W.pos[2] + 2000, W.pos[3] + 3000 }) }
+		end
+	end
+	function W.write()
+		local f = W.f0
+		if W.lag and W.prev then -- 镜像表写的是上一步的值
+			local pv = W.prev
+			W.mirror.position = vec3(pv.pos[1], pv.pos[2], pv.pos[3])
+			W.mirror.velocity = vec3(pv.f0[1] * pv.speed, pv.f0[2] * pv.speed, pv.f0[3] * pv.speed)
+			W.mirror.rotation = planeCF(pv.pos, pv)
+		else
+			W.mirror.position = vec3(W.pos[1], W.pos[2], W.pos[3])
+			if not W.mirrorIn then
+				W.mirror.velocity = vec3(f[1] * W.speed, f[2] * W.speed, f[3] * W.speed)
+				W.mirror.rotation = planeCF(W.pos)
+			end
+		end
+		local om = W.mirror[W.omk]
+		if W.omegaIn then W.mirror[W.omk] = vec3(om.X + 0.01, om.Y, om.Z)
+		else W.mirror[W.omk] = vec3(0.01 * math.sin(W.simT * 3), 0.02, 0.03 * math.cos(W.simT * 2)) end
+		if W.cam then W.cam.position, W.cam.rotation = W.mirror.position, (o.camTurn and W.mirror.rotation * CFrame.Angles(0, 0, math.pi / 2) or W.mirror.rotation) end
+		if W.mirrorB then W.mirrorB.velocity, W.mirrorB.rotation = W.mirror.velocity, planeCF({ W.pos[1] + 1000, W.pos[2] + 2000, W.pos[3] + 3000 }) end
+		local a = W.aero
+		a.time, a.altitude, a.x, a.z = W.clock, W.alt(), W.pos[1], W.pos[3]
+		if W.pIn then a.p += 0.01 else a.p = 0.01 * math.sin(W.simT * 3) end
+		if not W.aeroIn then a.speed, a.bank = W.speed * W.spdK, W.gb * W.bankK end
+	end
+	function W.step(dt)
+		W.prev = { pos = { W.pos[1], W.pos[2], W.pos[3] }, speed = W.speed, gb = W.gb, f0 = { W.f0[1], W.f0[2], W.f0[3] } }
+		W.simT, W.clock = W.simT + dt, W.clock + dt
+		if W.aeroIn then
+			if type(W.aero.speed) == "number" then W.speed = W.aero.speed / W.spdK end
+			if type(W.aero.bank) == "number" then W.gb = W.aero.bank / W.bankK end
+		end
+		if W.mirrorIn then
+			local v, c = W.mirror.velocity, W.mirror.rotation
+			W.speed = math.sqrt(v.X * v.X + v.Y * v.Y + v.Z * v.Z)
+			local u2 = W.u()
+			W.gb = math.atan2(dot(c.x, u2), dot(c.y, u2))
+			W.f0 = { -c.z[1], -c.z[2], -c.z[3] }
+		end
+		W.speed += W.engine * W.throttle * dt
+		for i = 1, 3 do W.pos[i] += W.f0[i] * W.speed * dt end
+		for _, t in pairs(W.tanks) do
+			if t.liquid then t.liquid = math.max(0, t.liquid - W.burn * W.throttle * dt) else t[1] = math.max(0, t[1] - W.burn * W.throttle * dt) end
+		end
+		W.write()
+	end
+	function W.saveState() -- 存档带出去的 state: 每次一张新表
+		local r, up, bk
+		if W.mirrorIn then r, up, bk = W.mirror.rotation.x, W.mirror.rotation.y, W.mirror.rotation.z else r, up, bk = W.att() end
+		local f = W.f0 -- 存档的速度是游戏当前的速度 (镜像表是输入时才取镜像表里的; 镜像表晚一帧时不能用它)
+		local vx, vy, vz
+		if W.mirrorIn then local v = W.mirror.velocity; vx, vy, vz = v.X, v.Y, v.Z else vx, vy, vz = f[1] * W.speed, f[2] * W.speed, f[3] * W.speed end
+		local s = {
+			clock = W.clock, x = W.pos[1], y = W.pos[2], z = W.pos[3], vx = vx, vy = vy, vz = vz,
+			wx = o.omegaNeg and -W.mirror[W.omk].X or 0, wy = o.omegaNeg and -W.mirror[W.omk].Y or 0, wz = o.omegaNeg and -W.mirror[W.omk].Z or 0,
+			r = { r[1], up[1], bk[1], r[2], up[2], bk[2], r[3], up[3], bk[3] },
+			throttle = W.throttle, levels = { 1, 2 }, tanks = {}, mass = 15000, altitude = W.alt(), airborne = W.airborne,
+			autopilot = { altitude = 2720.22, speed = 375.66, power = "hold" },
+		}
+		for k, t in pairs(W.tanks) do
+			local amt, cap = t.liquid or t[1], t.capacity or t[2]
+			s.tanks[k] = { math.floor(amt * 100 + 0.5) / 100, cap }
+		end
+		return s
+	end
+	function W.makeGC()
+		local noise = {}
+		for i = 1, 300 do noise[i] = { i = i, v = i * 1.5, s = "n" .. i, t = { i } } end
+		noise[#noise + 1] = function() end
+		noise[#noise + 1] = newproxy()
+		noise[#noise + 1] = coroutine.create(function() end)
+		W.other = { alpha = 0, beta = 0, p = 0, q = 0, r = 0, bank = 0, heading = 0, speed = 120, time = W.clock, altitude = 99999, x = 10, z = 20 } -- 别人的飞机: 时钟一样, 高度不一样
+		W.frozen = table.freeze({ position = W.mirror.position, velocity = W.mirror.velocity, rotation = W.mirror.rotation }) -- 存档那一刻的冻结拷贝
+		W.copy = { position = W.mirror.position, velocity = W.mirror.velocity, rotation = W.mirror.rotation } -- 没冻结的拷贝: 不会自己动
+		W.gcFalse = { W.mirror, W.aero, W.tanks["wing:1"], W.tanks["wing:2"], W.tanks["section:3"], W.other, W.frozen, W.copy }
+		if W.cam then W.gcFalse[#W.gcFalse + 1] = W.cam end
+		if W.mirrorB then
+			if o.frameBFirst then table.insert(W.gcFalse, 1, W.mirrorB) else W.gcFalse[#W.gcFalse + 1] = W.mirrorB end
+		end
+		for i = 1, #noise do W.gcFalse[#W.gcFalse + 1] = noise[i] end
+		W.gcTrue = table.move(W.gcFalse, 1, #W.gcFalse, 1, {}) -- 两份一样: 测去重
+	end
+	return W
+end
+
+-- ───────── 把飞行段装进一个函数 (每个用例一份新的局部状态) ─────────
+local FLIGHT = [==[
+--@@FLIGHT@@
+]==]
+if not FLIGHT:find("local snap, liveT, cands", 1, true) then
+	error("这个文件要经 tools/run_flight_test.py 合并后再跑 (缺飞行段)")
+end
+local WRAP = table.concat({
+	"return function(P)",
+	"local F, S, W, feature, ownTbl, ncAdd, ncDel, toast, fmt, nn, on, me, workspace, RS, warn = P.F, P.S, P.W, P.feature, P.ownTbl, P.ncAdd, P.ncDel, P.toast, P.fmt, P.nn, P.on, P.me, P.workspace, P.RS, P.warn",
+	"local os, getgc, typeof, Vector3, CFrame = P.os, P.getgc, P.typeof, P.Vector3, P.CFrame",
+	"local scan, envSummary, uiSummary, gcProbe, envKey, tot, fmtEntry = function() end, function() return {} end, function() return {} end, function() return {} end, function() return '' end, function() return 0 end, function() end",
+	"local CAP, planes, remotes, sent, got, hadLoading, needRescan = 2000, {}, {}, {}, {}, false, false",
+	"local lastEnv, lastEnvS, lastPS, lastUS, lastRemN, lastRescanAt, logScan, logRev, scanVer, scanAt, wsN = {}, '', '', '', 0, 0, 1, 0, 1, '测试', 0",
+	"local setSpy, setWatch, isRemote, wantRemote, attachRemote = function() end, function() end, function() end, function() end, function() end",
+	FLIGHT,
+	"end",
+}, "\n")
+
+local REMOTE = { Name = "CargoRemote" }
+local function fmt(v)
+	if type(v) == "table" then
+		local o = {}
+		for i, x in ipairs(v) do o[#o + 1] = tostring(x) end
+		return "{" .. table.concat(o, ",") .. "}"
+	end
+	return tostring(v)
+end
+local function nn(v) return tonumber(v) or 0 end
+
+local function newCase(o)
+	local W = newWorld(o)
+	W.makeTables(); W.write(); W.makeGC()
+	local F, S, WUI, FEATS, warns, toasts = {}, {}, {}, {}, {}, {}
+	local handler
+	local function feature(e)
+		local k = e.kind or "toggle"
+		if k == "toggle" then F[e.key] = e.def == true
+		elseif k == "num" then S[e.key] = e.def
+		elseif k == "hold" then F[e.key] = false end
+		local n = e.num
+		e.num = nil
+		FEATS[#FEATS + 1] = e
+		if n then feature({ kind = "num", key = n[1], def = n[2], label = e.label }) end
+	end
+	loadstring(WRAP)()({
+		F = F, S = S, W = WUI, feature = feature, ownTbl = setmetatable({}, { __mode = "k" }),
+		ncAdd = function(_, _, fn) handler = fn; return true end, ncDel = function() handler = nil end,
+		toast = function(m) toasts[#toasts + 1] = m end, fmt = fmt, nn = nn, on = function() end,
+		me = { FindFirstChildOfClass = function() return nil end }, workspace = { GetChildren = function() return {} end }, RS = { DescendantAdded = {} },
+		warn = function(m) warns[#warns + 1] = m end,
+		os = { clock = function() return W.simT end }, getgc = function(inc) return inc and W.gcTrue or W.gcFalse end,
+		typeof = myTypeof, Vector3 = Vector3, CFrame = CFrame,
+	})
+	local C = { W = W, F = F, S = S, FEATS = FEATS, warns = warns, toasts = toasts }
+	function C.setToggle(key, v)
+		for _, e in ipairs(FEATS) do
+			if e.key == key and (e.kind or "toggle") == "toggle" then F[key] = v; if e.set then e.set(v) end; return end
+		end
+		error("没有开关 " .. key)
+	end
+	function C.hold(key, v)
+		for _, e in ipairs(FEATS) do
+			if e.key == key and e.kind == "hold" then F[key] = v; if e.set then e.set(v) end; return end
+		end
+		error("没有按住钮 " .. key)
+	end
+	function C.tick(dt)
+		for _, e in ipairs(FEATS) do if e.kind == "tick" and e.tick then e.tick(dt) end end
+	end
+	function C.invoke(a, b, c) handler(REMOTE, "InvokeServer", a, b, c) end
+	function C.save() C.invoke("flight", "save", { state = W.saveState(), plane = "Trainer copy 2", slot = 12 }) end
+	function C.run(n, dt)
+		dt = dt or 1 / 60
+		for _ = 1, n do C.tick(dt); W.step(dt) end
+	end
+	function C.claim() C.save(); C.run(2) end
+	function C.lines()
+		for _, e in ipairs(FEATS) do if e.key == "plane" then return e.dump(true) end end
+		error("没有 dump")
+	end
+	function C.hasIn(L, pat)
+		for _, l in ipairs(L) do if l:find(pat, 1, true) then return true end end
+		return false
+	end
+	function C.has(pat) return C.hasIn(C.lines(), pat) end -- 备注只打一次就清: 要连续查几条就拿 C.stat() 返回的那份行
+	function C.live()
+		local n = 0
+		for _, l in ipairs(C.lines()) do if l:find("活表[", 1, true) then n += 1 end end
+		return n
+	end
+	function C.stat() -- 头行里的计数 + 全部行
+		local L = C.lines()
+		local h
+		for _, l in ipairs(L) do if l:find("-- 飞行增强:", 1, true) then h = l end end
+		if not h then return { live = -1 }, L end
+		local t = {
+			live = tonumber(h:match("活表=(%d+)张")), cands = tonumber(h:match("候选 (%d+)")), pins = tonumber(h:match("钉 (%d+)")),
+			scans = tonumber(h:match("扫描 (%d+)")), fails = tonumber(h:match("未果 (%d+)")),
+		}
+		local a, b, c, d, e, f = h:match("写 速(%d+) 气(%d+) 姿(%d+) 坡(%d+) 角(%d+) 油(%d+)")
+		t.wrV, t.wrS, t.wrR, t.wrB, t.wrA, t.wrF = tonumber(a), tonumber(b), tonumber(c), tonumber(d), tonumber(e), tonumber(f)
+		return t, L
+	end
+	return C
+end
+
+-- ───────── 断言 ─────────
+local okN, failN = 0, 0
+local function check(name, cond, detail)
+	if cond then okN += 1; print("  ok   " .. name .. (detail and ("  [" .. detail .. "]") or ""))
+	else failN += 1; print("  FAIL " .. name .. (detail and ("  [" .. detail .. "]") or "")) end
+end
+local function near(a, b, tol) return math.abs(a - b) <= (tol or 1e-6) end
+local function d2(x) return string.format("%.2f", x) end
+
+do
+	print("A 认领 + 无限油")
+	local C = newCase({ cam = true })
+	local W = C.W
+	C.setToggle("pfuel", true)
+	C.save()
+	local st, L1 = C.stat()
+	check("A1 扫了一次, 钉住 3 个油箱余量", st.scans == 1 and st.pins == 3, `扫描 {st.scans} 钉 {st.pins}`)
+	check("A2 别人的气动表没认", C.hasIn(L1, "不是本机"))
+	local concl
+	for _, l in ipairs(L1) do if l:find("GC false=", 1, true) then concl = l end end
+	local gcN, gcT = #W.gcFalse, 0
+	for _, o in ipairs(W.gcFalse) do if type(o) == "table" then gcT += 1 end end
+	check("A2b 结论行写了两份列表各自的表数", concl ~= nil and concl:find(`false={gcN}(表 {gcT})`, 1, true) ~= nil and concl:find(`true={gcN}(表 {gcT})`, 1, true) ~= nil, concl and string.sub(concl, 1, 70))
+	C.run(2)
+	local st2, L2 = C.stat()
+	check("A3 活表 3 张 (镜像/气动/相机); 拷贝还在候选里等 2 秒", st2.live == 3 and st2.cands == 1, `活表 {st2.live} 候选 {st2.cands}`)
+	check("A4 认出了位置表和气动表", C.hasIn(L2, "[位置]") and C.hasIn(L2, "[气动]"))
+	check("A5 相机表标成不写", C.hasIn(L2, "相机表(不写)"))
+	check("A6 镜像表绑定: 位置/速度/角速/姿态", C.hasIn(L2, "位置=Vector3:position") and C.hasIn(L2, "速度=Vector3:velocity") and C.hasIn(L2, "角速=Vector3:omega") and C.hasIn(L2, "姿态=Vector3:rotation"))
+	check("A7 气动表绑定: 时钟/速度/坡度/角速", C.hasIn(L2, "时钟=time=") and C.hasIn(L2, "速度=speed=") and C.hasIn(L2, "坡度=bank=") and C.hasIn(L2, "角速=p/q/r"))
+	C.run(58)
+	local st3 = C.stat()
+	local drip = W.burn / 60 -- 最后一步游戏又烧掉的一点
+	check("A8 油写入了", st3.wrF > 0, `油 {st3.wrF}`)
+	check("A9 wing:1 加满", near(W.tanks["wing:1"].liquid, 2399.08 - drip, 1e-6), d2(W.tanks["wing:1"].liquid))
+	check("A10 wing:2 加满", near(W.tanks["wing:2"][1], 216.86 - drip, 1e-6), d2(W.tanks["wing:2"][1]))
+	check("A11 section:3 加满", near(W.tanks["section:3"].liquid, 10 - drip, 1e-6), d2(W.tanks["section:3"].liquid))
+	check("A12 存档里油是满的 (只差最后一步烧掉的)", near(W.saveState().tanks["wing:1"][1], 2399.08, 0.05), d2(W.saveState().tanks["wing:1"][1]))
+	C.run(90)
+	local st4 = C.stat()
+	check("A14 2 秒后拷贝被丢掉, 候选 0", st4.cands == 0 and st4.live == 3, `候选 {st4.cands} 活表 {st4.live}`)
+	check("A13 无警告/提示", #C.warns == 0 and #C.toasts == 0, table.concat(C.warns, " / ") .. table.concat(C.toasts, " / "))
+end
+
+do
+	print("B 推力开关 (气动表是输入, 油门 0)")
+	local C = newCase({ throttle = 0 })
+	local W = C.W
+	local v0 = W.speed
+	C.run(60)
+	check("B0 对照: 不开任何功能速度不变", near(W.speed, v0, 1e-9))
+	C.setToggle("pthrust", true)
+	check("B1 推力默认 30", C.S.pthrust == 30)
+	C.claim()
+	check("B2 活表 2 张", C.live() == 2, tostring(C.live()))
+	local v1, s0 = W.speed, C.stat()
+	C.run(60)
+	local s1 = C.stat()
+	check("B3 油门 0 也照样 1 秒 +30", near(W.speed - v1, 30, 0.01), d2(W.speed - v1))
+	check("B4 写了气动表速度和镜像速度", s1.wrS - s0.wrS == 60 and s1.wrV - s0.wrV == 60, `气 {s1.wrS - s0.wrS} 速 {s1.wrV - s0.wrV}`)
+	C.setToggle("pthrust", false)
+	local v2 = W.speed
+	C.run(60)
+	check("B5 关掉后不再加速", near(W.speed, v2, 1e-9))
+	check("B6 无警告", #C.warns == 0)
+end
+
+do
+	print("C 按住加速")
+	local C = newCase({ throttle = 0 })
+	local W = C.W
+	C.hold("paccel", true)
+	C.claim()
+	local v1 = W.speed
+	C.run(60)
+	check("C1 按住 1 秒 +30", near(W.speed - v1, 30, 0.01), d2(W.speed - v1))
+	check("C2 头行显示按住加速=true", C.has("按住加速=true"))
+	C.hold("paccel", false)
+	local v2 = W.speed
+	C.run(60)
+	check("C3 松开不再加速", near(W.speed, v2, 1e-9))
+	check("C4 松开后飞行段整段不打印", C.F.paccel == false and not C.has("-- 飞行增强:"))
+	C.setToggle("pthrust", true)
+	C.hold("paccel", true)
+	local v3 = W.speed
+	C.run(60)
+	check("C5 开关和按住一起也只加一份", near(W.speed - v3, 30, 0.01), d2(W.speed - v3))
+end
+
+do
+	print("D 翻滚 (气动表是输入, bank = -坡度 弧度)")
+	local C = newCase({})
+	local W = C.W
+	C.hold("prollR", true)
+	C.claim()
+	check("D1 滚速默认 90", C.S.proll == 90)
+	local g0, s0 = W.gb, C.stat()
+	C.run(60)
+	local s1 = C.stat()
+	check("D2 右滚 1 秒 = 右翼低 90°", near(math.deg(W.gb - g0), -90, 0.5), d2(math.deg(W.gb - g0)))
+	check("D3 写了气动表坡度", s1.wrB - s0.wrB == 60, `坡 {s1.wrB - s0.wrB}`)
+	C.hold("prollR", false)
+	C.hold("prollL", true)
+	local g1 = W.gb
+	C.run(60)
+	check("D4 左滚 1 秒 = 回到 0°", near(math.deg(W.gb - g1), 90, 0.5), d2(math.deg(W.gb - g1)))
+	C.hold("prollL", false)
+	local g2 = W.gb
+	C.run(30)
+	check("D5 松手不动", near(W.gb, g2, 1e-9))
+	C.hold("prollL", true)
+	C.hold("prollR", true)
+	local g3 = W.gb
+	C.run(30)
+	check("D6 左右一起按 = 不滚", near(W.gb, g3, 1e-9))
+	check("D7 头行显示 翻滚=右左", C.has("翻滚=右左"))
+	C.hold("prollL", false)
+	C.S.proll = 45
+	local g4 = W.gb
+	C.run(60)
+	check("D8 滚速改成 45°/秒", near(math.deg(W.gb - g4), -45, 0.5), d2(math.deg(W.gb - g4)))
+	check("D9 头行显示 翻滚=右/45", C.has("翻滚=右/45"))
+end
+
+do
+	print("E 翻滚 + 推力 (镜像表是输入)")
+	local C = newCase({ aeroIn = false, mirrorIn = true, throttle = 0 })
+	local W = C.W
+	C.hold("prollR", true)
+	C.claim()
+	local g0, v0 = W.gb, W.speed
+	C.run(60)
+	check("E1 右滚 1 秒 = 右翼低 90°", near(math.deg(W.gb - g0), -90, 0.5), d2(math.deg(W.gb - g0)))
+	local r, up = W.mirror.rotation.x, W.mirror.rotation.y
+	local u = W.u()
+	check("E2 镜像的右翼真的朝下", dot(r, u) < -0.99 and math.abs(dot(up, u)) < 0.1, `右·铅垂 {d2(dot(r, u))} 上·铅垂 {d2(dot(up, u))}`)
+	C.hold("prollR", false)
+	C.hold("paccel", true)
+	local v1 = W.speed
+	C.run(60)
+	check("E3 按住加速 1 秒 +30", near(W.speed - v1, 30, 0.01), d2(W.speed - v1))
+	check("E4 速度沿机头方向", near(dot(norm({ W.mirror.velocity.X, W.mirror.velocity.Y, W.mirror.velocity.Z }), W.f0), 1, 1e-9))
+end
+
+do
+	print("F 按住改平")
+	local C = newCase({ gb = math.rad(50) })
+	local W = C.W
+	C.hold("plevel", true)
+	C.claim()
+	C.run(120)
+	check("F1 2 秒后坡度 < 1° (气动表是输入)", math.abs(math.deg(W.gb)) < 1, d2(math.deg(W.gb)))
+	C.hold("plevel", false)
+	local g = W.gb
+	C.run(60)
+	check("F2 松手后不再变", near(W.gb, g, 1e-9))
+	local C2 = newCase({ gb = math.rad(-40), aeroIn = false, mirrorIn = true })
+	C2.hold("plevel", true)
+	C2.claim()
+	C2.run(120)
+	check("F3 左翼高 40° 也改平 (镜像表是输入)", math.abs(math.deg(C2.W.gb)) < 1, d2(math.deg(C2.W.gb)))
+	local C3 = newCase({ gb = math.rad(50) })
+	C3.run(120)
+	check("F4 对照: 不按改平坡度不变", near(math.deg(C3.W.gb), 50, 1e-6))
+end
+
+do
+	print("G 游戏每帧把两张表都重写 (v4 在真机上的情形)")
+	local C = newCase({ aeroIn = false, mirrorIn = false, throttle = 0 })
+	local W = C.W
+	C.setToggle("pthrust", true)
+	C.hold("prollR", true)
+	C.claim()
+	local v, g, s0 = W.speed, W.gb, C.stat()
+	C.run(60)
+	local s1 = C.stat()
+	check("G1 写是写了 (气/速/姿/坡 各 60 次)", s1.wrS - s0.wrS == 60 and s1.wrV - s0.wrV == 60 and s1.wrR - s0.wrR == 60 and s1.wrB - s0.wrB == 60)
+	check("G2 但飞机没变 (被游戏覆盖)", near(W.speed, v, 1e-9) and near(W.gb, g, 1e-9))
+	check("G3 无警告", #C.warns == 0)
+end
+
+do
+	print("H 相机表 / 换了坐标系的镜像")
+	local C = newCase({ cam = true, frameB = true })
+	local W = C.W
+	C.hold("prollR", true)
+	C.claim()
+	local hL = C.lines()
+	check("H1 活表 4 张, 其中一张是「运动」", C.live() == 4 and C.hasIn(hL, "[运动]"), tostring(C.live()))
+	local s0 = C.stat()
+	C.run(60)
+	local s1 = C.stat()
+	check("H2 姿态只写了镜像表和运动表各 60 次 (相机表没写)", s1.wrR - s0.wrR == 120, `姿 {s1.wrR - s0.wrR}`)
+	check("H3 相机姿态 = 飞机姿态", W.cam.rotation == W.mirror.rotation)
+	C.setToggle("pthrust", true)
+	local s2 = C.stat()
+	C.run(60)
+	local s3 = C.stat()
+	check("H5 推力开了以后速度只写镜像表和运动表各 60 次 (相机表没写)", s3.wrV - s2.wrV == 120, `速 {s3.wrV - s2.wrV}`)
+end
+
+do
+	print("I 换飞机 (旧表不再更新)")
+	local C = newCase({ cam = true })
+	local W = C.W
+	C.setToggle("pthrust", true)
+	C.claim()
+	check("I1 原来 3 张", C.live() == 3, tostring(C.live()))
+	local oldMirror, oldCam = W.mirror, W.cam
+	W.pos = { 3000.5, 4800.25, -1500.75 }
+	W.gb, W.speed, W.clock, W.simT = 0.2, 250, W.clock + 5, W.simT + 5 -- 真机上两次存档隔 5 秒
+	W.makeTables(); W.write(); W.makeGC()
+	C.run(2) -- 这两步脚本还在写旧表
+	C.save()
+	local iL = C.lines()
+	check("I2 旧表被丢掉", C.hasIn(iL, "丢掉 3 张"))
+	local oldV, oldR = oldMirror.velocity, oldCam.rotation
+	C.run(2)
+	check("I3 新表认领回来 3 张", C.live() == 3, tostring(C.live()))
+	check("I4 旧表不再被写", oldMirror.velocity == oldV and oldCam.rotation == oldR)
+	local v1 = W.speed
+	C.run(60)
+	check("I5 推力作用在新飞机上", near(W.speed - v1, 30, 0.01), d2(W.speed - v1))
+end
+
+do
+	print("J clear / resume")
+	local C = newCase({})
+	C.setToggle("pfuel", true)
+	C.setToggle("pthrust", true)
+	C.claim()
+	local st0 = C.stat()
+	check("J1 认领 2 张 + 钉 3 个", st0.live == 2 and st0.pins == 3)
+	C.invoke("flight", "clear")
+	local st1 = C.stat()
+	check("J2 clear 后全清", st1.live == 0 and st1.pins == 0 and st1.cands == 0, `活表 {st1.live} 钉 {st1.pins} 候选 {st1.cands}`)
+	C.run(150)
+	local st2 = C.stat()
+	check("J3 clear 后不再写", st2.wrF - st1.wrF == 0 and st2.wrS - st1.wrS == 0 and st2.wrV - st1.wrV == 0, `油 {st2.wrF - st1.wrF} 气 {st2.wrS - st1.wrS} 速 {st2.wrV - st1.wrV}`)
+	C.save()
+	C.run(2)
+	local st3 = C.stat()
+	check("J4 下一次存档重新认领 + 重新钉", st3.live == 2 and st3.pins == 3 and st3.scans == 2, `活表 {st3.live} 钉 {st3.pins} 扫描 {st3.scans}`)
+	C.invoke("flight", "resume")
+	check("J5 resume 也清", C.stat().live == 0)
+end
+
+do
+	print("K 响应 (放大角速度的帧间增量)")
+	local C = newCase({ omegaIn = true, pIn = true })
+	local W = C.W
+	C.setToggle("presp", true)
+	check("K1 响应默认 1.5", C.S.presp == 1.5)
+	C.claim()
+	local o0, p0 = W.mirror.omega.X, W.aero.p
+	C.run(60)
+	check("K2 omega 的增量是游戏的 1.5 倍", near((W.mirror.omega.X - o0) / 0.6, 1.5, 0.02), d2((W.mirror.omega.X - o0) / 0.6))
+	check("K3 p 的增量是游戏的 1.5 倍", near((W.aero.p - p0) / 0.6, 1.5, 0.02), d2((W.aero.p - p0) / 0.6))
+	local C2 = newCase({ omegaIn = true, pIn = true })
+	local o1, p1 = C2.W.mirror.omega.X, C2.W.aero.p
+	C2.run(60)
+	check("K4 对照: 不开响应是 1 倍", near((C2.W.mirror.omega.X - o1) / 0.6, 1, 0.02) and near((C2.W.aero.p - p1) / 0.6, 1, 0.02))
+	local C3 = newCase({ omegaIn = true, omegaNeg = true }) -- 角速度键不叫 omega, 值是存档 w 的相反数
+	C3.setToggle("presp", true)
+	C3.claim()
+	local o2 = C3.W.mirror.angVel.X
+	C3.run(60)
+	check("K5 角速度键换了名字 (值 = -w) 也认出来并放大", near((C3.W.mirror.angVel.X - o2) / 0.6, 1.5, 0.02) and C3.has("角速=Vector3:angVel"), d2((C3.W.mirror.angVel.X - o2) / 0.6))
+end
+
+do
+	print("L 气动表的单位和符号校准")
+	local C = newCase({ bankK = -180 / math.pi, spdK = 0.28, gb = 0.5 }) -- bank 用「度」, speed 用别的单位
+	local W = C.W
+	C.hold("prollR", true)
+	C.claim()
+	check("L1 认领时校准了 bank", C.has("bank/坡度"))
+	local g0 = W.gb
+	C.run(60)
+	check("L2 右滚 1 秒 = 右翼低 90°", near(math.deg(W.gb - g0), -90, 0.5), d2(math.deg(W.gb - g0)))
+	C.hold("prollR", false)
+	C.hold("paccel", true)
+	local v0 = W.speed
+	C.run(60)
+	check("L3 按住加速 1 秒 +30 (speed 单位不同)", near(W.speed - v0, 30, 0.05), d2(W.speed - v0))
+	local C4 = newCase({ bankK = -180 / math.pi, gb = 0.5, cam = true, camTurn = true, frameB = true, frameBFirst = true }) -- 排在最前面的是运动表和姿态歪了 90° 的相机表
+	C4.hold("prollR", true)
+	C4.claim()
+	local g4 = C4.W.gb
+	C4.run(60)
+	check("L6 坡度取自位置表 (运动表在前、相机表姿态歪 90° 也不带偏)", near(math.deg(C4.W.gb - g4), -90, 0.5) and C4.hasIn(C4.lines(), "bank/坡度 从 -1.000 改成 -57.296"), d2(math.deg(C4.W.gb - g4)))
+	local C2 = newCase({ bankK = 1, gb = 0.5 }) -- 符号完全反过来
+	C2.hold("prollR", true)
+	C2.claim()
+	check("L4 记下了改符号", C2.has("bank/坡度 从 -1.000 改成 1.000"))
+	local g1 = C2.W.gb
+	C2.run(60)
+	check("L5 反号的表也滚对方向", near(math.deg(C2.W.gb - g1), -90, 0.5), d2(math.deg(C2.W.gb - g1)))
+end
+
+do
+	print("M 地面 / 数值范围")
+	local C = newCase({ airborne = false, throttle = 0 })
+	local W = C.W
+	C.setToggle("pthrust", true)
+	C.hold("prollR", true)
+	C.claim()
+	local v, g = W.speed, W.gb
+	C.run(60)
+	check("M1 airborne=false 时不推不滚", near(W.speed, v, 1e-9) and near(W.gb, g, 1e-9))
+	local C2 = newCase({ throttle = 0 })
+	C2.S.pthrust = 1e9
+	C2.setToggle("pthrust", true)
+	C2.claim()
+	local v1 = C2.W.speed
+	C2.run(60)
+	check("M2 推力封顶 3000", near(C2.W.speed - v1, 3000, 0.5), d2(C2.W.speed - v1))
+	C2.setToggle("pthrust", false)
+	C2.S.pthrust = -5
+	C2.setToggle("pthrust", true)
+	local v2 = C2.W.speed
+	C2.run(60)
+	check("M3 负数 = 不加速", near(C2.W.speed, v2, 1e-9))
+	C2.S.proll = 0
+	C2.hold("prollR", true)
+	local g2 = C2.W.gb
+	C2.run(60)
+	check("M4 滚速下限 5°/秒", near(math.deg(C2.W.gb - g2), -5, 0.2), d2(math.deg(C2.W.gb - g2)))
+end
+
+do
+	print("N 不该认的表")
+	local C = newCase({})
+	local W = C.W
+	C.setToggle("pthrust", true)
+	C.claim()
+	check("N1 活表只有镜像 + 气动 (冻结拷贝/普通拷贝/别人的气动表都没认)", C.live() == 2, tostring(C.live()))
+	C.run(200)
+	C.save()
+	local st = C.stat()
+	check("N2 认领后不再重扫, 候选清空", st.scans == 1 and st.cands == 0 and st.live == 2, `扫描 {st.scans} 候选 {st.cands} 活表 {st.live}`)
+	check("N3 拷贝没被写", W.copy.velocity == W.frozen.velocity and W.copy.rotation == W.frozen.rotation)
+	check("N4 别人的气动表没被写", W.other.speed == 120 and W.other.bank == 0)
+	check("N5 无警告", #C.warns == 0)
+end
+
+do
+	print("O 存档和活表差一帧")
+	local C = newCase({ throttle = 0 })
+	local W = C.W
+	C.setToggle("pthrust", true)
+	C.claim()
+	check("O1 认领 2 张", C.live() == 2, tostring(C.live()))
+	W.lag = true -- 从现在起镜像表比存档晚一帧 (位置差 5 个单位左右)
+	local dropped = false
+	for _ = 1, 4 do
+		C.run(300)
+		C.save()
+		if C.has("丢掉") then dropped = true end
+	end
+	local st = C.stat()
+	check("O2 晚一帧的镜像表没有被丢掉", st.live == 2 and not dropped, `活表 {st.live} 丢过={tostring(dropped)}`)
+	local v = W.speed
+	C.run(60)
+	check("O3 推力照常", near(W.speed - v, 30, 0.01), d2(W.speed - v))
+end
+
+print(string.format("flight self-test: %d ok, %d FAIL", okN, failN))
+if failN > 0 then print("FLIGHT_FAIL") else print("FLIGHT_OK") end
