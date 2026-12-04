@@ -4,6 +4,38 @@
 
 - 本仓不出包，产物命名与版本号规则没有适用对象；不新增构建工作流。
 
+## 2026-12-04（v7 / v8，未上真机）
+
+- **v8 飞机页最后一段「武器」：无限导弹 / 无限子弹 / 无限炸弹三个分开关 + 「无限武器」总开关 + 武器探针**（`selfblox.lua` 行数 3217 → 4031，字节 195681 → 240714，`VERSION` `26.12.4.3.130` → `26.12.4.4.131`；新增 `tools/weap_test.lua` 766 行、`tools/run_weap_test.py` 86 行；`README.md` 补武器说明）。主人原话：「无限导弹子弹炸弹能不能做 分开各自开关 能合就无限武器」，随后：「你不提交我怎么看到 放在飞机页里」。
+  - **放在飞机页里，不单独开页**：武器段搬进飞机段的最后（`local function installWeapons() -- ═════════ 武:` … `end -- ═════════ 武 完`，紧跟着 `installWeapons()`），页签仍是九个（动 枪 车 漂 显 志 机 抓 弹），`only = {"plane"}` 时武器跟着飞机页一起装。包成 `local function` 是因为飞机段的局部量加上武器段的会超过 Luau 每个函数 200 个寄存器的上限（直接嵌套会 `CompileError: Out of local registers`）。飞机页状态行（每轮日志的 `plane` 行）在开了武器开关或扫过之后追加 ` 武器: 导弹=… 子弹=… 炸弹=… 设计=… 表… 钉… 写… 扫描… 探针…`。
+  - **依据的真机材料**（两份都是脚本 `26.12.4.3.130`，当时还没有这一段）：
+    - `Selfblox_log1.txt`（2026-12-04 04:40:02，289 轮）：主人那架飞机全程 `radials: []`（没挂武器）。
+    - `Selfblox_log-6.txt`（2026-12-04 07:24:51，63 轮，24724 行）：主人挂了 `mg151`×8 + `aim9b`×2 + `an_m64`×2（自己发出去的 `Design` JSON 里三条 radial 都不带 `lostMask`），机炮开火是 `PlaneNet.Weapons:FireServer("trigger", true, nil)`（07:24:03→07:24:14）；导弹和炸弹没打过。
+    - 两份日志里**都没有任何弹药数字段**，这一版是照 `lostMask` 写的，没有上真机。
+  - **日志里查到的结构**：
+    - 挂载武器记在设计表的 `radials[]` 上：`kind` / `size` / `uid` / `on` / `wing` / `station` / `symmetry` / `chord` / `angle` / `top` / `side` / `tip` / `host` / `pod` / `lostMask`。
+    - 型号全名单（log-6 界面清单里的卡片名 `radial:<kind>:<型号>`）：导弹 `raiju` `r77` `qm7` `aim9b` `aim9x` `aim9l` `aim7m` `aim54` `aim120` `r27r` `r60m` `r73` `irist` `sraam` `asraam` `magic2` `kh29t` `agm65d` `agm88` `agm114k` `agm114l` `asm135`；机炮 `m61` `gau8` `mg151` `mg303` `hispano` `m4` `mk108` `ns37`；吊舱 `gpu5` `yoyota` `upk23` `phm30`；炸弹 `an_m30` `an_m56` `an_m57` `an_m64` `an_m65` `mk82` `mk84` `blu27` `blu109` `gbu10` `gbu12` `gbu24` `gbu31` `gbu38` `fab5000` `grandslam` `napalm`。另有火箭巢 `b13l` `b8m1` `lau10` `lau61` `lau68`（`kind=rocketpod`，主人没要，探针只报不钉）、干扰弹 `dispenser` `launcher`、雷达吊舱 / 瞄准吊舱 / 副油箱 / 脱离器 / 助推器 / 矢量喷口。
+    - `lostMask` 是已打掉的挂点的位掩码（导弹对称 2 → 3 = 两枚都没了；log-6 里 `r73` 对称 2 出现过 1 / 2 / 3）。它不只武器有：起落架（2 / 4 / 5）、减速板、干扰弹（3 / 15）、雷达、发动机舱也带，所以只动 `missile` / `gun` / `gunpod` / `bomb` 四种和带 `missile` 的机身段。
+    - 机身段也能带导弹：`{"kind":"adapter"|"tank"|"cargo","missile":"aim9l"|"irist","missiles":2|9,"uid":n,"doors":"bottom"}`。
+    - 收发：自己发 `PlaneNet.Design:FireServer "<json>", {hostile=false,pvpGuns=false,mode="chill",pvp=false,damage=false}, nil`；服务器广播 `PlaneNet.Design <- <userId>, "<name>", "<json>", nil, nil`；`PlaneNet.Weapons` 收到的有 `"trigger", <id>, true, nil, nil`、`"launch", <id>, n, xyz, vxyz, dxyz, <目标id>, "aim120", "u10:1"`（最后两个参数是型号和 `u<uid>:<第几个>`）、`"rearmed", <id>, true`；`PlaneNet.Rearm`（RemoteFunction）日志里一次都没调用过，参数未知。
+    - 玩家属性 `FlightParts = "engine:merlin1d,radial:gun:mg151,radial:missile:aim9b,radial:bomb:an_m64"` 列了本机装了什么（探针头一段会打）。
+    - 界面：飞行界面里有 `Bar/armWeapons`、`Bar/ShotsDrawer`、`Bar/sight`、`Board/strike`、`BombPipper/Time`、`Buttons/PickOne`、`Bars/weapons`；`ReplicatedStorage.PlaneBuilder` 下武器相关模块除原先 15 个之外还有 StrikeCard、StrikeHud、HoldButtons、StageStack、SpectatorWeapons、FlareKinds、WeaponHelp（都加进探针名单）。
+  - **这一版做了什么**：
+    - 飞机页最后：小标题一行 + `wmissile` / `wammo` / `wbomb` 三个分开关（都不存盘、默认关）+ 总开关 `wall`（静默翻三个；三个都开时自己亮）+ 自动探针 `wprobe`（默认开，10 秒一次）。文字状态行 `weap_status`；dump `weap` / `wparts` / `wprobe`；`weapTick` 每帧。
+    - 认自己的设计表：自己发出去的 `Design` JSON 解码成参照（没抓到就用服务器广播里带自己 id 的那份）；`scanA` 每 8 秒最多一遍（两次至少隔 2.5 秒）扫 `getgc` 里的表，`radials` 逐条身份全等且 `payload` 不冲突的就是自家表。自家表里武器 radial 的 `lostMask` 和带 `missile` 的机身段的 `lostMask` / 计数钉住；其它表里身份对得上的武器 radial 副本也钉（不管现在有没有 `lostMask`）。每帧把 `lostMask` 清成 nil、计数拉回见过的最大值。服务器广播 `rearmed` 带自己 id 时重扫（开火 `trigger` 不重扫）。
+    - 探针：从自家设计表、自家 radial、已加载武器模块的返回表和函数 upvalue 往外走 5 层；点「全量探针」时全 GC 一遍并反编译武器模块（每个模块只反编译一次，源码最多 40000 字节）。自家武器表上的弹药数钉在见过的最大值、机炮热量钉在见过的最小值；`max` / `capacity` 当容量用；`left` / `shots` / `loaded` / `count` 意思太多，不钉；表自己的 `kind` 在 KINDS 里就能定哪一路（型号认不出时）。
+    - 手动按钮：「试补弹」`Rearm:InvokeServer()`（不带参数）；「重发设计」要 4 秒内连点两次，把自家设计去掉 `lostMask` 再发一次，后面两个参数照抄。
+    - 写不动的钉子（只读表）自动摘掉并记一行；计数字段消失时钉子自己撤掉；没有 `hookmetamethod` 时开关弹回关。
+  - **验证**：`luau-compile --null selfblox.lua` 退出码 0；`python3 tools/deadscan.py` 问题 0；`python3 tools/run_weap_test.py` 76 项全过（`WEAP_OK`）；`run_moc_test.py` 33 项、`run_flight_test.py` 105 项仍全过；变异测试 35 个变异体里 34 个被自检抓住（唯一存活的 `flare-kind` 是等价变异：干扰弹部件名不在导弹 / 炸弹 / 机炮的名单里，去掉那道判断结果一样）。runner 还会静态核对武器段在文件里的位置：上一个页是 `plane`、下一个页是 `grab`、飞机段里有 `weapStatus` 的前向声明、段尾有 `installWeapons()`。`luau-analyze` 仍报 `Code is too complex to typecheck` 和一批 `blocked-` 类型错误，不影响编译与运行。
+  - **自检抓到的两个真问题**：① 只读设计表里的嵌套 radial：`table.isfrozen` 只对顶层表返回 true，自检的 `getgc` 也返回嵌套表（与真机一致），第一版的通用扫描把只读设计表里的武器 radial 钉住并清掉了 —— 现在只读表整张跳过。② 武器段直接嵌进飞机段会 `CompileError: Out of local registers … exceeded limit 200` —— 包成 `local function` 解决。
+  - **未上真机**：全部。
+
+- **v7 速度页「松手即停」**（`selfblox.lua` 行数 3174 → 3217；新增 `tools/moc_test.lua` 422 行、`tools/run_moc_test.py` 69 行；`README.md` 补 `joyside`）。
+  - 起因：两份真机日志里 `Humanoid.MoveDirection` 永不归零、`ControlModule:GetMoveVector()` 恒为 0，v6 只能等游戏自己的位移门。
+  - 做法：数屏幕上的手指（`UserInputService:GetTouchesInProgress()`），`joyside` 选左半屏（默认）/ 右半屏 / 关；摇杆那一侧没有手指就算松手，松手后最多钉 1.5 秒（`PIN_MAX`）：每帧在物理步之前把 `Humanoid:Move` 清零，并停止推位置 / 速度；最近一次输入是键盘或手柄时改回旧路。
+  - 验证：compile 0、deadscan 0、moc 33 项、flight 105 项；变异测试 14 个变异体里 13 个被抓住（存活的是等价变异）。
+  - 未上真机。
+
 ## 2026-12-04
 
 - 依据 2026-12-04 03:53 的真机日志 `Selfblox_log-5.txt`（脚本 `26.12.4.2.129`，第 183402 行起 80 轮，飞机 `Trainer copy`，扫描 0 次）改飞行增强（`selfblox.lua` 行数 3095 → 3174，字节 188981 → 195681，`VERSION` 升至 `26.12.4.3.130`）：

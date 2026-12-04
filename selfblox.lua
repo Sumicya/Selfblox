@@ -24,7 +24,7 @@
 --   语法基线就是 Luau(运行环境就是它): 26.10.5.28 起用了字符串插值(`{}`)、复合赋值(+= 等)与 if 表达式(if c then a else b),
 --            Lua 5.4 / fengari 都解析不了; 语法检查用官方 Luau 在 /tmp 里临时编, 不入库
 
-local VERSION = "26.12.4.3.130" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8); 标签是 v<VERSION>, 打标签要先获主人授权
+local VERSION = "26.12.4.4.131" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8); 标签是 v<VERSION>, 打标签要先获主人授权
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -323,6 +323,8 @@ do -- ═════════ 动: 角色 (速度 / 飞行 / 高跳 / 旋转
 	local moving, nvT, stopT, lastMd = false, 0, 0, Vector3.zero
 	local pushN, tickN = 0, 0 -- 诊断: cframe 真推了几帧 / doSpeed 跑了几帧
 	local lastPos, gateOpen, gateSpd, netSpd = nil, false, 0, 0 -- cframe 门: 上一帧推完位置 / 门开没开 / 游戏自己这一步 / 加完的净速度
+	local touches, lastTouchT, lastKeyT, relT, pinNow, pinMd = {}, 0, 0, 0, false, 0 -- 屏幕上的手指: InputObject → 按下的位置 / 最近一次触摸 / 最近一次键鼠或手柄输入 (谁更近就按谁的规矩) / 手指离开摇杆区的时刻 / 这一帧在不在钉住 / 被钉住时游戏还想走多快 (信息行用)
+	local PIN_MAX = 1.5 -- 手指离开后最多钉住这么久: 游戏输入要是卡死, 不能把人一直冻住
 	local ctrlAlive, mdLive, lastHum = false, false, nil -- 确认输入源是否会归零, 用来判能否直接信摇杆而不等物理惯性
 	local att, flyLV, flyAO, spinAV, cc, nvSaved
 	local base = setmetatable({}, { __mode = "k" }) -- humanoid -> 原始 WalkSpeed/JumpPower/JumpHeight
@@ -364,8 +366,9 @@ do -- ═════════ 动: 角色 (速度 / 飞行 / 高跳 / 旋转
 	--     人不动而摇杆满偏 ⟹ 它永不归零, 拿它当"有输入"就是永久推。
 	--   26.10.15.6.89(162 条): ControlModule:GetMoveVector() 全是 0, 而同期人一直在动(相邻样本水平中位
 	--     14.1 格/秒), 推=0/跑=489 ⟹ 它恒为零, 拿它当唯一源等于把功能整个关掉。
-	-- 所以这里只管方向, 谁有输入用谁(模块活着的普通游戏两个源一起归零, 不会误判); 判"松手"交给 doSpeed
-	-- 里那道量游戏自己挪了多少的门 —— 那是唯一一个不依赖输入源、游戏怎么改控制都还成立的信号。
+	-- 所以这里只管方向, 谁有输入用谁(模块活着的普通游戏两个源一起归零, 不会误判)。
+	-- 判"松手"有两路: 屏幕上的手指 (stickHeld —— 摇杆那半边没有手指就是松手, 不再等游戏归零), 和游戏自己的位移门
+	-- (doSpeed 里的 d —— 不依赖输入源、游戏怎么改控制都还成立的信号, 只留给读不到手指的场合)。
 	local function stick()
 		if not ctrl and os.clock() - ctrlT > 1 then -- 控制模块可能还没起来, 每秒重试; require 不能每帧调
 			ctrlT = os.clock()
@@ -412,7 +415,7 @@ do -- ═════════ 动: 角色 (速度 / 飞行 / 高跳 / 旋转
 			end
 		end
 		local h = hum()
-		if h ~= lastHum then lastHum, mdLive, stopT, lastMd, lastPos = h, false, 0, Vector3.zero, nil end
+		if h ~= lastHum then lastHum, mdLive, stopT, lastMd, lastPos, relT, pinNow = h, false, 0, Vector3.zero, nil, 0, false end
 		if ctrl then
 			local okM, mv = pcall(function() return ctrl:GetMoveVector() end)
 			if not okM then
@@ -536,8 +539,42 @@ do -- ═════════ 动: 角色 (速度 / 飞行 / 高跳 / 旋转
 		return `没认出滑块 (视口 {vp.X}x{vp.Y}; 物件 {uiInvN} 个; 全清单: {uiInv})`
 	end
 
+	local function viewSize()
+		local ok, v = pcall(function() return workspace.CurrentCamera.ViewportSize end)
+		if ok and v and v.X > 0 and v.Y > 0 then return v end
+		return vp
+	end
+	-- 松手即停: 摇杆方向来自游戏 (GetMoveVector / MoveDirection), 它们什么时候归零由游戏说了算 —— 摇杆回中有动画、输入卡一帧,
+	-- 脚本就多推一段。这里另开一路直接数屏幕上的手指: 摇杆那半边 (屏幕下方 70%) 没有手指 = 松手, 不管游戏说什么。
+	-- 只在"最近一次输入是触摸"时启用: 键鼠 / 手柄 (没有手指在屏上) 不拦, 否则按着键盘走会被判成松手; 「松手即停」关掉时也不拦。
+	local function stickHeld()
+		if F.joyside == "off" or lastTouchT <= lastKeyT then return true end
+		local ok, list = pcall(UIS.GetTouchesInProgress, UIS) -- 兜底: 漏掉 TouchEnded 时这里会是空的
+		if ok and type(list) == "table" then
+			if #list == 0 then table.clear(touches) else lastTouchT = os.clock() end -- 屏上有手指 = 正在用触摸 (哪怕手指不动、没有事件)
+		end
+		local v, wantLeft = viewSize(), F.joyside ~= "right"
+		for _, p in pairs(touches) do
+			if (p.X < v.X * 0.5) == wantLeft and p.Y > v.Y * 0.3 then return true end
+		end
+		return false
+	end
+	on(UIS.TouchStarted, function(i) lastTouchT = os.clock(); touches[i] = i.Position end)
+	on(UIS.TouchMoved, function(i) lastTouchT = os.clock(); if not touches[i] then touches[i] = i.Position end end)
+	on(UIS.TouchEnded, function(i) lastTouchT = os.clock(); touches[i] = nil end)
+	pcall(on, UIS.KeyboardInputBegan, function() lastKeyT = os.clock() end) -- 键鼠 / 手柄: 最近一次输入不是触摸就不拦
+	pcall(on, UIS.GamepadInputBegan, function() lastKeyT = os.clock() end)
+	pcall(on, UIS.GamepadInputChanged, function() lastKeyT = os.clock() end)
 	local function doSpeed(r, h, dt)
 		local md = stick()
+		local held = stickHeld()
+		local stale = md.Magnitude > 0 and not held -- 手指已经离开, 游戏还以为在走
+		if stale then
+			if relT == 0 then relT = os.clock() end
+		else relT = 0 end
+		local pin = stale and os.clock() - relT < PIN_MAX -- 钉住: 不推, 还要掐掉游戏自己想走的那一步
+		pinNow, pinMd = pin, (stale and md.Magnitude or 0) -- 信息行要能看到"游戏还以为在走": 钉住之后 MoveDirection 已经被清零, 现读只能读到 0
+		if pin then pcall(h.Move, h, Vector3.zero) end -- 物理步之前把 Humanoid 的走路输入清零 (游戏下一帧会再写回来, 所以每帧都清)
 		lastMd = md
 		tickN += 1
 		gateOpen, gateSpd, netSpd = false, 0, 0
@@ -549,7 +586,7 @@ do -- ═════════ 动: 角色 (速度 / 飞行 / 高跳 / 旋转
 			local d = lastPos and Vector3.new(p.X - lastPos.X, 0, p.Z - lastPos.Z) or nil
 			if d then gateSpd = d.Magnitude / math.max(dt, 1e-6) end
 			if ctrlAlive or mdLive then -- 输入源确认会回零: 推即走、转即跟、松即停, 不等物理加速也不放大松手滑行
-				gateOpen = md.Magnitude > 0
+				gateOpen = md.Magnitude > 0 and held
 				if gateOpen then
 					moving, stopT = true, 0
 					local step = md * (S.spd * dt)
@@ -557,19 +594,19 @@ do -- ═════════ 动: 角色 (速度 / 飞行 / 高跳 / 旋转
 					pushN += 1; netSpd = S.spd
 				elseif moving then moving = false; stopT = os.clock() + 0.25 end
 			elseif d then -- 极少数输入源恒死/恒 1 的游戏回退按实移门判
-				gateOpen = d.Magnitude > dt and d.Magnitude < 60 * dt
+				gateOpen = held and d.Magnitude > dt and d.Magnitude < 60 * dt
 				if gateOpen then r.CFrame = r.CFrame + d.Unit * (S.spd * dt) - d; pushN += 1; netSpd = S.spd end
 			end
 			lastPos = r.CFrame.Position
 		else -- root: 物理前与物理后双写水平速度, 松手后连续清零 0.25s 掐死 Humanoid 滑行惯性
 			local v = r.AssemblyLinearVelocity
-			if md.Magnitude > 0 then
+			if md.Magnitude > 0 and held then
 				moving, stopT = true, 0
 				r.AssemblyLinearVelocity = Vector3.new(md.X * S.spd, v.Y, md.Z * S.spd)
 				netSpd = S.spd
 			else
 				if moving then moving = false; stopT = os.clock() + 0.25 end
-				if os.clock() < stopT then r.AssemblyLinearVelocity = Vector3.new(0, v.Y, 0) end
+				if pin or os.clock() < stopT then r.AssemblyLinearVelocity = Vector3.new(0, v.Y, 0) end
 			end
 		end
 	end
@@ -610,7 +647,7 @@ do -- ═════════ 动: 角色 (速度 / 飞行 / 高跳 / 旋转
 
 	local function stopMove() -- 关速度 / 切模式时收尾: 清残余速度、停滑窗口与 cframe 基准
 		local _, _, r = charBody(); if r then local v = r.AssemblyLinearVelocity; r.AssemblyLinearVelocity = Vector3.new(0, v.Y, 0) end
-		moving, stopT, lastMd, lastPos = false, 0, Vector3.zero, nil
+		moving, stopT, lastMd, lastPos, relT, pinNow = false, 0, Vector3.zero, nil, 0, false
 	end
 	local function speedTick(dt)
 		local _, h, r = charBody()
@@ -622,9 +659,9 @@ do -- ═════════ 动: 角色 (速度 / 飞行 / 高跳 / 旋转
 		if not h or h.SeatPart or h.Health <= 0 then return end
 		local v = r.AssemblyLinearVelocity
 		if F.spdmode == "root" then
-			if lastMd.Magnitude > 0 then r.AssemblyLinearVelocity = Vector3.new(lastMd.X * S.spd, v.Y, lastMd.Z * S.spd)
-			elseif os.clock() < stopT then r.AssemblyLinearVelocity = Vector3.new(0, v.Y, 0) end
-		elseif F.spdmode == "cframe" and (lastMd.Magnitude > 0 or os.clock() < stopT) then
+			if lastMd.Magnitude > 0 and stickHeld() then r.AssemblyLinearVelocity = Vector3.new(lastMd.X * S.spd, v.Y, lastMd.Z * S.spd)
+			elseif pinNow or os.clock() < stopT then r.AssemblyLinearVelocity = Vector3.new(0, v.Y, 0) end
+		elseif F.spdmode == "cframe" and (pinNow or lastMd.Magnitude > 0 or os.clock() < stopT) then
 			r.AssemblyLinearVelocity = Vector3.new(0, v.Y, 0)
 		end
 	end
@@ -637,6 +674,8 @@ do -- ═════════ 动: 角色 (速度 / 飞行 / 高跳 / 旋转
 		-- stick() 必须在这儿也调一次。上一版 info 只读 doSpeed 留下的 stickFrom/stickRaw, 而 doSpeed 只在速度开着时跑,
 		-- 于是 26.10.15.4.62 那份日志前 90 条全是「模块=无(还没探过)」—— 探针根本没跑, 白等 18 秒才看到真成因。
 		stick(); uiProbe()
+		local held, nT = stickHeld(), 0 -- 指=摇杆那半边现在有没有手指 (括号里是屏幕上的手指总数), 拦=这一帧在不在钉住
+		for _ in pairs(touches) do nT += 1 end
 		local h, r = hum(), root()
 		local md = (h and h.MoveDirection) or Vector3.zero
 		local okS, st = pcall(function() return h and h:GetState() end)
@@ -648,10 +687,11 @@ do -- ═════════ 动: 角色 (速度 / 飞行 / 高跳 / 旋转
 		local modTxt = stickFrom and string.format("(%.2f,%.2f,%.2f)|%.2f 路=%s", stickRaw.X, stickRaw.Y, stickRaw.Z, stickRaw.Magnitude, ctrlPath) or `无({ctrlWhy})`
 		local gateTxt = (F.spdmode == "cframe") and (gateOpen and "开" or "关") or "—"
 		-- 游=游戏自己这一步, 净=换成 spd 之后实际该有的速度。两个并排打, 真机上一眼看得出换没换成。
-		return string.format("摇杆=(%.2f,%.2f,%.2f)|%.2f 模块=%s 门=%s 游=%.1f 净=%.1f格/秒 推=%d/跑=%d 态=%s 位=(%.0f,%.0f,%.0f) 游戏=%s", md.X, md.Y, md.Z, md.Magnitude, modTxt, gateTxt, gateSpd, netSpd, pushN, tickN, (okS and st and tostring(st.Name)) or "?", q.X, q.Y, q.Z, uiTxt())
+		return string.format("摇杆=(%.2f,%.2f,%.2f)|%.2f 指=%s(%d) 拦=%d(%.2f) 模块=%s 门=%s 游=%.1f 净=%.1f格/秒 推=%d/跑=%d 态=%s 位=(%.0f,%.0f,%.0f) 游戏=%s", md.X, md.Y, md.Z, md.Magnitude, held and "有" or "无", nT, pinNow and 1 or 0, pinMd, modTxt, gateTxt, gateSpd, netSpd, pushN, tickN, (okS and st and tostring(st.Name)) or "?", q.X, q.Y, q.Z, uiTxt())
 	end }
-	feature{ key = "speed", label = "速度", num = { "spd", 16 }, init = function() on(RunService.PostSimulation, speedPost) end, tick = speedTick, set = function(v) if v then moving, stopT, lastMd, lastPos = false, 0, Vector3.zero, nil end end, off = function() stopMove(); restoreSpeed() end }
+	feature{ key = "speed", label = "速度", num = { "spd", 16 }, init = function() on(RunService.PostSimulation, speedPost) end, tick = speedTick, set = function(v) if v then moving, stopT, lastMd, lastPos, relT, pinNow = false, 0, Vector3.zero, nil, 0, false end end, off = function() stopMove(); restoreSpeed() end }
 	feature{ kind = "cycle", key = "spdmode", save = "spdmode", def = "root", cycle = { "root", "walk", "cframe" }, text = function(v) return "模式 " .. v end, set = function() stopMove(); restoreSpeed() end, w = 1 }
+	feature{ kind = "cycle", key = "joyside", save = "joyside", def = "left", cycle = { "left", "right", "off" }, text = function(v) return "松手即停 " .. ({ left = "左摇杆", right = "右摇杆", off = "关" })[v] end, w = 1 }
 	feature{ key = "fly", label = "飞行", num = { "flyspd", 50 }, tick = flyTick, off = stopFly }
 	feature{ key = "jump", label = "高跳", num = { "jump", 50 }, tick = jumpTick, off = restoreJump }
 	feature{ key = "spin", label = "旋转", num = { "spin", 50 }, tick = spinTick, off = stopSpin }
@@ -2537,9 +2577,11 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 		return L
 	end
 
+	local weapStatus -- 武器段 (飞机页最后一段) 装好之后赋一个函数: 返回要追加到飞机页状态行后面的文字
 	feature{ kind = "page", id = "plane", tab = "机", info = function()
 		return `飞机={#planes} Remote={#remotes} 发={tot(sent)}/{#sent}组 收={tot(got)}/{#got}组 侦听={tostring(F.spy)} 收={tostring(F.watch)} 全录={tostring(F.pall)}`
 			.. (flightOn() and ` 推/加/减/滚/响/平/油={tostring(F.pthrust)}/{tostring(F.paccel)}/{tostring(F.pdecel)}/{(F.prollR and "右" or F.prollL and "左" or "无")}/{tostring(F.presp)}/{tostring(F.plevel)}/{tostring(F.pfuel)} 活表{#liveT} 钉{#fuel}` or "")
+			.. (weapStatus and weapStatus() or "")
 	end }
 	feature{ kind = "btn", label = "重扫", fn = scan }
 	feature{ kind = "btn", label = "写报告", fn = function() scan(); if dumpNow then dumpNow() end end }
@@ -2574,6 +2616,821 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 		pcall(scan)
 	end }
 	feature{ kind = "dump", key = "plane", dump = planeLines }
+
+	local function installWeapons() -- ═════════ 武: 无限导弹 / 无限子弹 / 无限炸弹 / 无限武器 + 武器探针 ═════════
+		-- 武器: 无限导弹 / 无限子弹 / 无限炸弹 / 无限武器 + 武器探针 (放在飞机页的最后, 不单独开页)
+		-- 包在一个 local function 里: 飞机段的局部量 + 这一段的会超过 Luau 每个函数 200 个寄存器的上限 (编译器直接报错), 自己的函数作用域就没有这个问题
+		-- 依据两份真机日志 (都是脚本 26.12.4.3.130, 当时还没有这一段):
+		--   · Selfblox_log1.txt (2026-12-04 04:40, 289 轮): 主人那架飞机全程 radials: [] = 没挂武器, 日志里没有任何弹药数字段。
+		--   · Selfblox_log-6.txt (2026-12-04 07:24, 63 轮): 主人挂了 mg151×8 + aim9b×2 + an_m64×2, 自己发出去的 Design JSON 里三条 radial 都不带 lostMask;
+		--     机炮开火是 PlaneNet.Weapons:FireServer("trigger", true, nil)。别人的飞机在服务器广播里带 lostMask (r73 对称 2 → 1 / 2 / 3),
+		--     发射广播最后两个参数是型号和 "u<uid>:<第几个>" (哪个挂点打掉了)。玩家属性 FlightParts = "engine:merlin1d,radial:gun:mg151,radial:missile:aim9b,radial:bomb:an_m64"
+		--     列了本机装了什么; 补弹后服务器广播 Weapons "rearmed", <id>, true。
+		--   · 挂载武器记在设计表的 radials[] 上: kind = missile / gun / gunpod / bomb, 每条带 symmetry (装了几个) 和 lostMask (哪几个已经没了的位掩码);
+		--     机身段里也能带导弹: {"missile":"aim9l","missiles":2,"uid":2}。
+		--     lostMask 不只武器有: 起落架 / 减速板 / 干扰弹 / 雷达 / 发动机舱也带, 所以只动 missile / gun / gunpod / bomb 和带 missile 的机身段。
+		--   · 发射 / 扳机 / 干扰弹都走 PlaneNet.Weapons; 补弹接口是 PlaneNet.Rearm (RemoteFunction; 日志里一次都没调用过, 参数不知道)。
+		--   · 机炮余弹 / 过热 / 炸弹计数在哪, 两份日志都答不了 (要靠下面的探针在挂了武器的飞机上抓一次)。这一段没有上真机。
+		-- 这一段做三件事:
+		--   ① 认出自己的设计表 (自己发出去的 Design JSON; 没抓到就用服务器广播回来带自己 id 的那份), 把导弹 / 机炮 / 炸弹的 lostMask 一直清回「没丢」,
+		--      探针顺带钉住找到的弹药数和机炮热量 (钉在见过的最大 / 最小值);
+		--   ② 探针: GC 里所有跟武器沾边的表、自己飞机上的武器部件、界面读数、武器模块的源码与返回表、Weapons / Rearm 的收发, 全打进日志;
+		--   ③ 两个手动按钮: 试补弹 (Rearm:InvokeServer()) 和 重发设计 (清掉 lostMask 再发一次 Design), 用来判服务器认不认。
+		-- 开关不存盘, 每次启动默认关。
+		local SUB = { "wmissile", "wammo", "wbomb" } -- 三个分开关; 总开关 wall = 三个都开
+		local KINDS = { missile = "wmissile", gun = "wammo", gunpod = "wammo", bomb = "wbomb" } -- 设计表里的 kind → 哪个开关管它
+		local SEC_KEYS = { missiles = "wmissile", bombs = "wbomb", rounds = "wammo", ammo = "wammo" } -- 机身段上的弹药数
+		local WID_KIND = { raiju = "wmissile", r77 = "wmissile", qm7 = "wmissile", aim9b = "wmissile", aim9x = "wmissile", aim9l = "wmissile", r27r = "wmissile", irist = "wmissile", r73 = "wmissile", r60m = "wmissile", aim120 = "wmissile", aim54 = "wmissile", aim7m = "wmissile", agm88 = "wmissile", agm114k = "wmissile", agm114l = "wmissile", agm65d = "wmissile", asm135 = "wmissile", asraam = "wmissile", kh29t = "wmissile", magic2 = "wmissile", sraam = "wmissile", torpedo = "wmissile", an_m64 = "wbomb", mk84 = "wbomb", an_m30 = "wbomb", an_m56 = "wbomb", an_m57 = "wbomb", an_m65 = "wbomb", mk82 = "wbomb", blu109 = "wbomb", blu27 = "wbomb", fab5000 = "wbomb", gbu10 = "wbomb", gbu12 = "wbomb", gbu24 = "wbomb", gbu31 = "wbomb", gbu38 = "wbomb", grandslam = "wbomb", napalm = "wbomb", m61 = "wammo", gau8 = "wammo", gau13 = "wammo", mg151 = "wammo", mg303 = "wammo", hispano = "wammo", m4 = "wammo", mk108 = "wammo", ns37 = "wammo", gpu5 = "wammo", yoyota = "wammo", upk23 = "wammo", phm30 = "wammo" } -- 武器型号 → 哪一路 (真机日志 Cards/radial:<kind>:<型号> 的名单; 认不出的型号靠表自己的 kind)
+		local WIDS = { dispenser = true, launcher = true, aegis = true } -- 干扰弹发射器也算武器型号 (只用来认表, 不钉)
+		local REPORT_KINDS = { flares = true, rocketpod = true } -- 只报不钉的 kind (火箭巢主人没要, 探针里看得见就行)
+		for k in pairs(WID_KIND) do WIDS[k] = true end
+		local COUNT_KEYS = { ammo = true, rounds = true, magazine = true, clip = true, cartridge = true, belt = true, shots = true, salvo = true, charges = true, stock = true, remaining = true, left = true, loaded = true, count = true } -- 弹药数
+		local PIN_COUNT = { ammo = true, rounds = true, magazine = true, clip = true, cartridge = true, belt = true, salvo = true, charges = true, stock = true, remaining = true } -- 只钉这几个: left / shots / loaded / count 意思太多, 不碰
+		local HEAT_KEYS = { heat = true, temperature = true, overheat = true } -- 机炮过热
+		local WEAK_KEYS = { n = true, max = true, capacity = true, used = true, fired = true, spent = true, ready = true, armed = true, available = true, cooldown = true, cool = true, burst = true, trigger = true, lock = true, target = true, durability = true, health = true, hp = true, empty = true, depleted = true } -- 太泛, 只跟着强标签一起报
+		local WPART = { "missile", "bomb", "gun", "flare", "chaff", "rocket", "torp", "pylon", "rail", "launcher", "dispenser", "ammo", "ordnance", "store", "aim9", "aim7", "r77", "qm7", "raiju", "irist", "sraam", "m61", "gau", "mg151", "mg303", "hispano", "gpu5", "yoyota", "upk23", "an_m64", "mk84", "sidewinder", "amraam" }
+		local PART_FLARE = { "flare", "chaff", "decoupler", "droptank" }
+		local PART_ROCKET = { "rocket" } -- 火箭巢 (kind=rocketpod): 主人没要, 不当导弹钉
+		local PART_MISSILE = { "missile", "aim9", "aim7", "r77", "qm7", "raiju", "irist", "sraam", "sidewinder", "amraam", "torp", "rocket" }
+		local PART_BOMB = { "bomb", "an_m64", "mk84" }
+		local PART_GUN = { "gun", "ammo", "m61", "gau", "mg151", "mg303", "hispano", "gpu5", "yoyota", "upk23" }
+		local HPATH = { "weapon", "strike", "hold", "stage", "ammo", "missile", "bomb", "gun", "flare", "chaff", "lock", "radar", "target", "shell", "shot", "trigger", "pylon", "rail", "ordnance" }
+		local MODS = { "Armament", "Missiles", "MissileReach", "Bombs", "Gunnery", "Weapons", "GunHeat", "PlaneBuilderWeapons", "Flares", "FlareKinds", "Strike", "StrikeCard", "StrikeHud", "HoldButtons", "StageStack", "Rockets", "Railgun", "WeaponPick", "WeaponHelp", "SpectatorWeapons", "PlaneBuilderPods", "PlaneBuilderWeaponHelp" }
+		local pinsA, pinsB, mapA, mapB, designs = {}, {}, {}, {}, {} -- 便宜扫描钉的 / 探针钉的 / 各自的 表 → { 键 → 钉 } / 认出的自己的设计表
+		local ownJSON, ownArgs, ownRef, srvJSON, srvLost = nil, nil, nil, nil, {} -- 自己发出去的 Design JSON / 那次调用的全部参数 / 解码后的参照 / 服务器广播回来带自己 id 的那份 / 那份里带 lostMask 的 radial
+		local dirty, lastScan, scanN, wr, probeN, lastProbe = true, -1e9, 0, 0, 0, -1e9
+		local sumFull, sumShallow = "  GC 全量探针还没跑过 (点「全量探针」)", "  探针还没跑过 (开着任一开关 10 秒, 或点「全量探针」)"
+		local secHead, secGC, secMod, secParts = {}, {}, {}, {} -- 探针各段: 前三段稳定 (进 wprobe), 部件和界面读数变得勤 (进 wparts)
+		local traffic, evN, evEx, stat = {}, {}, {}, { des = 0, unk = 0, rad = 0, ownDes = 0 }
+		local hooked, evHooked, hookT, acc, lastSig, lastN, modSrc, armT = false, false, 0, 0, "", 0, {}, -1e9
+		local dbg = type(debug) == "table" and debug or {}
+		ownTbl[pinsA], ownTbl[pinsB], ownTbl[mapA], ownTbl[mapB], ownTbl[designs], ownTbl[traffic], ownTbl[evN], ownTbl[evEx], ownTbl[stat], ownTbl[srvLost], ownTbl[secHead], ownTbl[secGC], ownTbl[secMod], ownTbl[secParts] = true, true, true, true, true, true, true, true, true, true, true, true, true, true
+
+		local function note(dir, s) -- 收发记录: 连着一样的只累加次数, 免得「扳机」那种每帧一条的把别的挤掉
+			local sig = dir .. "|" .. s
+			if sig == lastSig then
+				lastN += 1
+				traffic[#traffic] = `{clock(true)} {dir} {s} (连续第 {lastN} 次)`
+				return
+			end
+			lastSig, lastN = sig, 1
+			traffic[#traffic + 1] = `{clock(true)} {dir} {s}`
+			if #traffic > 24 then table.remove(traffic, 1) end
+		end
+		local function fa(a, from) -- 一包参数打成一行的字
+			local o, i0 = {}, from or 1
+			for i = i0, math.min(a.n, i0 + 13) do
+				local ok, s = pcall(fmt, a[i], 0, 400)
+				o[#o + 1] = ok and s or tostring(a[i])
+			end
+			return table.concat(o, ", ")
+		end
+		local function shape(t) -- 一张表的键和值 (数字/字符串/布尔打值, 表打长度), 最多 48 个键
+			local out, n = {}, 0
+			for k, v in next, t do
+				n += 1
+				if n > 48 then out[#out + 1] = "…"; break end
+				local tv = typeof(v)
+				if tv == "number" or tv == "string" or tv == "boolean" then out[#out + 1] = `{tostring(k)}={fmt(v, 0, 60)}`
+				elseif tv == "table" then out[#out + 1] = `{tostring(k)}:表{#v}`
+				else out[#out + 1] = `{tostring(k)}:{tv}` end
+			end
+			table.sort(out)
+			return "{" .. table.concat(out, " ") .. "}"
+		end
+		local function rkey(r) -- 一条 radial 的身份
+			return table.concat({ tostring(rawget(r, "kind")), tostring(rawget(r, "size")), tostring(rawget(r, "uid")), string.format("%.6f", nn(rawget(r, "station"))), tostring(rawget(r, "on")), tostring(rawget(r, "wing")) }, "|")
+		end
+		local function radSig(rd) -- 一张设计表的 radials 签名: 每条的身份排序后拼起来 (不靠 #rd: 活表里未必是数组)
+			local o = {}
+			for _, r in next, rd do
+				if type(r) == "table" then o[#o + 1] = rkey(r) end
+			end
+			table.sort(o)
+			return table.concat(o, ";")
+		end
+		local function refKeys() -- 参照设计里每条 radial 的身份
+			local m = {}
+			local rd = type(ownRef) == "table" and rawget(ownRef, "radials") or nil
+			if type(rd) == "table" then
+				for _, r in next, rd do
+					if type(r) == "table" then m[rkey(r)] = true end
+				end
+			end
+			return m
+		end
+		local function refIds() -- 参照设计里装了的武器型号 (含机身段上的 missile)
+			local m = {}
+			if type(ownRef) ~= "table" then return m end
+			local rd = rawget(ownRef, "radials")
+			if type(rd) == "table" then
+				for _, r in next, rd do
+					if type(r) == "table" then
+						local sz, kd = rawget(r, "size"), rawget(r, "kind")
+						if type(sz) == "string" and KINDS[kd] then m[sz] = true end
+					end
+				end
+			end
+			local fu = rawget(ownRef, "fuselage")
+			local fs = type(fu) == "table" and rawget(fu, "sections") or nil
+			if type(fs) == "table" then
+				for _, s in next, fs do
+					if type(s) == "table" and type(rawget(s, "missile")) == "string" then m[rawget(s, "missile")] = true end
+				end
+			end
+			return m
+		end
+		local function sameDesign(o) -- 这张表是不是参照设计那张 (radials 逐条身份全等, payload 不冲突)
+			local rd, rr = rawget(o, "radials"), rawget(ownRef, "radials")
+			if type(rd) ~= "table" or type(rr) ~= "table" or radSig(rd) ~= radSig(rr) then return false end
+			local a, b = rawget(o, "payload"), rawget(ownRef, "payload")
+			return a == nil or b == nil or a == b
+		end
+		local function gcTables() -- GC 里的表 (真机上 getgc(false) 那份 120 万项里一张表都没有, 所以先扫 true)
+			local out, seen = {}, {}
+			for i = 1, 2 do
+				local ok, gc = pcall(getgc, i == 1)
+				if ok and type(gc) == "table" then
+					for _, o in next, gc do
+						if type(o) == "table" and not seen[o] then seen[o] = true; out[#out + 1] = o end
+					end
+					if #out > 0 then break end
+				end
+			end
+			return out
+		end
+		local function drop(list, map, i)
+			local e = list[i]
+			list[i] = list[#list]; list[#list] = nil
+			local m = map[e.t]
+			if m then
+				m[e.k] = nil
+				if next(m) == nil then map[e.t] = nil end
+			end
+		end
+		local function pin(list, map, t, k, kind, n, g, heat) -- 钉一张表的一个数字键: 以后每帧把它拉回目标 (计数取见过的最大, 热量取见过的最小)
+			local m = map[t]
+			if not m then m = {}; map[t] = m end
+			local e = m[k]
+			if e then
+				if g ~= nil and (e.g == nil or (heat and g < e.g) or (not heat and g > e.g)) then e.g = g end
+				return
+			end
+			if #list >= 400 then return end
+			e = { t = t, k = k, kind = kind, n = n, g = g, heat = heat == true }
+			list[#list + 1] = e
+			m[k] = e
+		end
+		local function scanSections(o, fresh) -- 机身段: 带 missile 的段清 lostMask; 段上的弹药数钉在见过的最大值
+			local fu = rawget(o, "fuselage")
+			local fs = type(fu) == "table" and rawget(fu, "sections") or nil
+			if type(fs) ~= "table" then return end
+			local rf = type(ownRef) == "table" and rawget(ownRef, "fuselage") or nil
+			local rs = type(rf) == "table" and rawget(rf, "sections") or nil
+			for i, s in next, fs do
+				if type(s) == "table" then
+					local hit, r = false, type(rs) == "table" and rawget(rs, i) or nil
+					local uid = rawget(s, "uid")
+					if type(r) ~= "table" or (uid ~= nil and rawget(r, "uid") ~= uid) then -- 下标对不上就按 uid 找
+						r = nil
+						if uid ~= nil and type(rs) == "table" then
+							for _, x in next, rs do
+								if type(x) == "table" and rawget(x, "uid") == uid then r = x; break end
+							end
+						end
+					end
+					for kk, kd2 in pairs(SEC_KEYS) do
+						local v = rawget(s, kk)
+						if type(v) == "number" then
+							local g = v > 0 and v or nil
+							local rv = type(r) == "table" and rawget(r, kk) or nil
+							if type(rv) == "number" and rv > 0 then g = math.max(g or 0, rv) end
+							pin(pinsA, mapA, s, kk, kd2, `设计.sections[{tostring(i)}].{kk}`, g)
+							hit = true
+						end
+					end
+					local ms = rawget(s, "missile")
+					if type(ms) == "string" then
+						pin(pinsA, mapA, s, "lostMask", "wmissile", `设计.sections[{tostring(i)}] {ms}`)
+						hit = true
+					end
+					if hit then fresh[s] = true end
+				end
+			end
+		end
+		local function scanA() -- 便宜的一遍: 每个表只看 lostMask / kind / radials, 认自己的设计表和武器表
+			scanN += 1
+			lastScan = os.clock()
+			dirty = false
+			local keys, fresh, nRad, nDes, nUnk, nOwn = refKeys(), {}, 0, 0, 0, 0
+			table.clear(designs)
+			for _, o in ipairs(gcTables()) do
+				if not ownTbl[o] and not (table.isfrozen and table.isfrozen(o)) then
+					local rd = rawget(o, "radials")
+					if type(rd) == "table" and type(rawget(o, "fuselage")) == "table" then
+						nDes += 1
+						if not ownRef or not sameDesign(o) then nUnk += 1
+						else
+							designs[o] = true
+							nOwn += 1
+							for i, r in next, rd do
+								if type(r) == "table" then
+									local kd = rawget(r, "kind")
+									if type(kd) == "string" and KINDS[kd] then
+										pin(pinsA, mapA, r, "lostMask", KINDS[kd], `设计.radials[{tostring(i)}] {kd} {tostring(rawget(r, "size"))}`)
+										fresh[r] = true
+									end
+								end
+							end
+							scanSections(o, fresh)
+						end
+					end
+					local kd = rawget(o, "kind") -- 自家 radial 的其它副本 (服务器广播解码出来的那些): 不管现在有没有 lostMask 都先钉上
+					if type(kd) == "string" and KINDS[kd] and keys[rkey(o)] then
+						nRad += 1
+						pin(pinsA, mapA, o, "lostMask", KINDS[kd], `表 {kd} {tostring(rawget(o, "size"))}`)
+						fresh[o] = true
+					end
+				end
+			end
+			for i = #pinsA, 1, -1 do
+				if not fresh[pinsA[i].t] then drop(pinsA, mapA, i) end
+			end
+			stat.des, stat.unk, stat.rad, stat.ownDes = nDes, nUnk, nRad, nOwn
+		end
+		local function applyList(list, map)
+			for i = #list, 1, -1 do
+				local e = list[i]
+				local t, k, v = e.t, e.k, rawget(e.t, e.k)
+				if k ~= "lostMask" and type(v) ~= "number" then
+					drop(list, map, i) -- 计数字段没了: 这张表换掉了
+				elseif F[e.kind] then
+					if k == "lostMask" then
+						if type(v) == "number" and v > 0 then
+							if pcall(function() t[k] = nil end) then wr += 1 else drop(list, map, i); note("写", `写不动 {e.n} (只读表?)`) end
+						end
+					elseif e.heat then
+						if e.g and v > e.g and pcall(function() t[k] = e.g end) then wr += 1 end
+					elseif e.g and v < e.g and pcall(function() t[k] = e.g end) then wr += 1 end
+				end
+			end
+		end
+		local function apply() -- 每帧: 把钉住的键拉回目标
+			applyList(pinsA, mapA)
+			applyList(pinsB, mapB)
+		end
+
+		local function partKind(nm) -- 部件名 → 哪一路武器 (干扰弹 / 火箭巢 / 副油箱 / 挂架之类不算)
+			if hint(nm, PART_FLARE) or hint(nm, PART_ROCKET) then return nil end
+			if hint(nm, PART_MISSILE) then return "wmissile" end
+			if hint(nm, PART_BOMB) then return "wbomb" end
+			if hint(nm, PART_GUN) then return "wammo" end
+			return nil
+		end
+		local function ownPlane() return workspace:FindFirstChild("PlaneBuilderPlane") end
+		local function weaponParts() -- 自己飞机上的武器部件
+			local m, out = ownPlane(), {}
+			if not m then return out end
+			for _, d in ipairs(m:GetDescendants()) do
+				if d:IsA("BasePart") and hint(d.Name, WPART) then out[#out + 1] = d end
+			end
+			return out
+		end
+		local function partLines() -- 自机武器部件: 按名字计数 + 前 48 个的路径、属性、子数值对象
+			local parts = weaponParts()
+			local byName, names, s = {}, {}, {}
+			for _, d in ipairs(parts) do
+				if not byName[d.Name] then byName[d.Name] = 0; names[#names + 1] = d.Name end
+				byName[d.Name] += 1
+			end
+			table.sort(names)
+			for _, n in ipairs(names) do s[#s + 1] = `{n}×{byName[n]}` end
+			local L = { `  自机武器部件 {#parts} 个{#s > 0 and ": " .. table.concat(s, ", ") or ""}` }
+			local pm = ownPlane()
+			if pm then
+				local at = {}
+				for k, v in pairs(pm:GetAttributes()) do at[#at + 1] = `{k}={fmt(v, 0, 200)}` end
+				table.sort(at)
+				L[#L + 1] = `  自机模型属性: {#at > 0 and table.concat(at, ", ") or "无"}`
+			end
+			for i = 1, math.min(#parts, 48) do
+				local d = parts[i]
+				local at = {}
+				for k, v in pairs(d:GetAttributes()) do at[#at + 1] = `{k}={fmt(v, 0, 120)}` end
+				table.sort(at)
+				local vb = {}
+				for _, c in ipairs(d:GetChildren()) do
+					if c:IsA("ValueBase") then vb[#vb + 1] = `{c.Name}={fmt(c.Value, 0, 120)}` end
+				end
+				table.sort(vb)
+				L[#L + 1] = `    {d:GetFullName()} {d.ClassName} 透明={string.format("%.2f", nn(d.Transparency))} 碰撞={tostring(d.CanCollide)} 锚={tostring(d.Anchored)}{#at > 0 and " 属:" .. table.concat(at, ",") or ""}{#vb > 0 and " 值:" .. table.concat(vb, ",") or ""}`
+			end
+			return L
+		end
+		local function hudLines() -- 界面里跟武器有关的读数 (飞行界面排前面)
+			local pg = me:FindFirstChildOfClass("PlayerGui")
+			if not pg then return { "  界面武器读数: 没有 PlayerGui" } end
+			local out = {}
+			for _, d in ipairs(pg:GetDescendants()) do
+				if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Visible then
+					local tx = d.Text
+					if type(tx) == "string" and #tx > 0 and #tx <= 120 and hint(d:GetFullName(), HPATH) then
+						out[#out + 1] = `{d:GetFullName():gsub("^.*PlayerGui%.", "")} = "{tx:gsub("\n", " ")}"`
+					end
+				end
+			end
+			table.sort(out, function(a, b)
+				local fa2, fb2 = a:find("PlaneFlightHud", 1, true) ~= nil, b:find("PlaneFlightHud", 1, true) ~= nil
+				if fa2 ~= fb2 then return fa2 end
+				return a < b
+			end)
+			local L = { `  界面武器读数 {#out} 条{#out > 80 and " (只列前 80)" or ""}` }
+			for i = 1, math.min(#out, 80) do L[#L + 1] = "    " .. out[i] end
+			return L
+		end
+		local function srcLines(m) -- 一个模块的源码 (只反编译一次)
+			local L = {}
+			if type(decompile) == "function" then
+				local ok, src = pcall(decompile, m)
+				if ok and type(src) == "string" and #src > 0 then
+					local take = math.min(#src, 40000)
+					L[#L + 1] = `    -- 源码 {#src} 字节{take < #src and ` (只留前 {take})` or ""}`
+					for line in (src:sub(1, take):gsub("\r", "") .. "\n"):gmatch("([^\n]*)\n") do L[#L + 1] = "    | " .. line end
+				else
+					L[#L + 1] = `    decompile 失败: {tostring(src)}`
+				end
+			elseif type(getscriptbytecode) == "function" then
+				local ok, bc = pcall(getscriptbytecode, m)
+				L[#L + 1] = `    字节码 {ok and tostring(typeof(bc) == "string" and #bc or bc) or `取不到 ({tostring(bc)})`} (没有 decompile, 读不了)`
+			else
+				L[#L + 1] = "    没有 decompile / getscriptbytecode, 看不到源码"
+			end
+			return L
+		end
+		local function moduleScan(withSrc) -- 武器模块: 源码 + 返回表的键 + 函数的 upvalue 名; 返回 (行, 返回表列表)
+			local L, tabs = {}, {}
+			local pb = RS:FindFirstChild("PlaneBuilder")
+			if not pb then return { "  RS.PlaneBuilder 不在" }, tabs end
+			local loaded = {}
+			if type(getloadedmodules) == "function" then
+				local ok, ms = pcall(getloadedmodules)
+				if ok and type(ms) == "table" then
+					for _, m in ipairs(ms) do
+						if typeof(m) == "Instance" then loaded[m] = true end
+					end
+				end
+			end
+			for _, nm in ipairs(MODS) do
+				local m = pb:FindFirstChild(nm, true)
+				if m and m:IsA("LuaSourceContainer") then
+					L[#L + 1] = `  模块 {m:GetFullName()} ({m.ClassName}, {loaded[m] and "已加载" or "未加载"})`
+					if withSrc then
+						if not modSrc[nm] then modSrc[nm] = srcLines(m) end
+						for _, x in ipairs(modSrc[nm]) do L[#L + 1] = x end
+					end
+					if loaded[m] then
+						local ok, t = pcall(require, m)
+						if ok and type(t) == "table" then
+							tabs[#tabs + 1] = t
+							local ks = {}
+							for k, v in next, t do ks[#ks + 1] = `{tostring(k)}:{typeof(v)}` end
+							table.sort(ks)
+							L[#L + 1] = `    返回表 \{{table.concat(ks, " ")}\}`
+							local nf = 0
+							for k, v in next, t do
+								if type(v) == "function" and nf < 20 then
+									nf += 1
+									local s = `    fn {tostring(k)}`
+									if type(dbg.getinfo) == "function" then
+										local oki, inf = pcall(dbg.getinfo, v, "S")
+										if oki and type(inf) == "table" then s ..= ` {tostring(inf.short_src)}:{tostring(inf.linedefined)}` end
+									end
+									if type(dbg.getupvalue) == "function" then
+										local ups, i = {}, 1
+										while #ups < 10 do
+											local oku, un, uv = pcall(dbg.getupvalue, v, i)
+											if not oku or un == nil then break end
+											ups[#ups + 1] = `{tostring(un)}:{typeof(uv)}`
+											i += 1
+										end
+										if #ups > 0 then s ..= ` up[{table.concat(ups, " ")}]` end
+									end
+									L[#L + 1] = s
+								end
+							end
+						elseif not ok then
+							L[#L + 1] = `    require 报错: {tostring(t)}`
+						end
+					end
+				end
+			end
+			return L, tabs
+		end
+		local function evSummary()
+			local ks, o = {}, {}
+			for k in pairs(evN) do ks[#ks + 1] = k end
+			table.sort(ks)
+			for _, k in ipairs(ks) do o[#o + 1] = `{k}×{evN[k]}` end
+			return #o > 0 and table.concat(o, " ") or "无"
+		end
+
+		local function probe(full) -- 探针: full = 全 GC 一遍 + 模块源码 (手动按钮); 否则只从自己的设计表和武器模块往外走几层 (自动, 不卡)
+			probeN += 1
+			lastProbe = os.clock()
+			if dirty or os.clock() - lastScan > 8 then pcall(scanA) end
+			local keys, ownIds = refKeys(), refIds()
+			local pm = ownPlane()
+			local parts = weaponParts()
+			local wp = {}
+			if pm then wp[pm] = true end
+			for _, d in ipairs(parts) do wp[d] = true end
+			local ownRad = {}
+			for d in pairs(designs) do
+				local rd = rawget(d, "radials")
+				if type(rd) == "table" then
+					for _, r in next, rd do
+						if type(r) == "table" then ownRad[r] = true end
+					end
+				end
+			end
+			local fresh = {}
+			local function visit(o) -- 看一张表: 打标签; 自家武器表上的弹药数钉在见过的最大值, 热量钉在见过的最小值
+				local tags, strong, own, kdOf, nk, capOf = {}, false, false, nil, 0, nil
+				local lm, kd = rawget(o, "lostMask"), rawget(o, "kind")
+				if type(lm) == "number" then tags[#tags + 1] = "lostMask"; strong = true end
+				if type(kd) == "string" and (KINDS[kd] or REPORT_KINDS[kd]) then tags[#tags + 1] = "kind=" .. kd; strong = true end
+				if not kdOf and type(kd) == "string" and KINDS[kd] then kdOf = KINDS[kd] end -- 型号认不出时, 表自己的 kind 说了算
+				if type(rawget(o, "radials")) == "table" and type(rawget(o, "fuselage")) == "table" then tags[#tags + 1] = "设计表"; strong = true end
+				if type(kd) == "string" and keys[rkey(o)] then tags[#tags + 1] = "自家radial"; strong = true; own = true end
+				local hasCnt = false
+				for k, v in next, o do
+					nk += 1
+					if nk > 96 then break end
+					local tk, tv = type(k), type(v)
+					if tk == "string" then
+						if COUNT_KEYS[k] or HEAT_KEYS[k] then tags[#tags + 1] = "数:" .. k; strong = true; hasCnt = true
+						elseif (k == "max" or k == "capacity") and type(v) == "number" then
+							tags[#tags + 1] = "弱:" .. k
+							if capOf == nil or v > capOf then capOf = v end
+						elseif WEAK_KEYS[k] then tags[#tags + 1] = "弱:" .. k
+						end
+					end
+					if tv == "string" then
+						if WIDS[v] then tags[#tags + 1] = "型号:" .. v; strong = true end
+						if ownIds[v] then own = true end
+						if not kdOf and WID_KIND[v] then kdOf = WID_KIND[v] end
+					elseif typeof(v) == "Instance" then
+						if wp[v] then
+							tags[#tags + 1] = "引用自家部件"; strong = true; own = true
+							if not kdOf then kdOf = partKind(v.Name) end
+						end
+					elseif tv == "table" then
+						if ownRad[v] then
+							tags[#tags + 1] = "引用自家radial"; strong = true; own = true
+							local rk = rawget(v, "kind")
+							if not kdOf and type(rk) == "string" and KINDS[rk] then kdOf = KINDS[rk] end
+						end
+					end
+				end
+				if own and hasCnt and kdOf and nk <= 24 then
+					local nm = shape(o)
+					for k, v in next, o do
+						if type(k) == "string" and type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge then
+							if HEAT_KEYS[k] then
+								if kdOf == "wammo" then pin(pinsB, mapB, o, k, kdOf, `探针 {nm}`, v, true); fresh[o] = true end
+							elseif PIN_COUNT[k] then
+								pin(pinsB, mapB, o, k, kdOf, `探针 {nm}`, capOf and math.max(capOf, v) or v)
+								fresh[o] = true
+							end
+						end
+					end
+				end
+				if #tags > 1 then table.sort(tags) end
+				return tags, strong, own
+			end
+			local modL, modT = moduleScan(full)
+			local seen, queue, nT, nHit = {}, {}, 0, 0
+			local sigN, sigEx, ownEx = {}, {}, {}
+			local function record(o, tags, strong, own)
+				if not strong then return end
+				nHit += 1
+				local s = table.concat(tags, ",")
+				sigN[s] = (sigN[s] or 0) + 1
+				local ex = sigEx[s]
+				if not ex then ex = {}; sigEx[s] = ex end
+				if #ex < 2 then ex[#ex + 1] = shape(o)
+				elseif own and #ownEx < 60 then ownEx[#ownEx + 1] = `{s} {shape(o)}` end
+			end
+			local function push(t, d)
+				if type(t) ~= "table" and type(t) ~= "function" then return end
+				if seen[t] or (type(t) == "table" and (ownTbl[t] or (table.isfrozen and table.isfrozen(t)))) or #queue >= 20000 then return end
+				seen[t] = true
+				queue[#queue + 1] = { o = t, d = d }
+			end
+			local function pushFn(f, d) -- 函数的 upvalue: 表和函数都跟进去 (模块自己的局部状态就藏在这儿)
+				if type(dbg.getupvalue) ~= "function" then return end
+				for i = 1, 16 do
+					local ok, un, uv = pcall(dbg.getupvalue, f, i)
+					if not ok or un == nil then break end
+					if type(uv) == "table" or type(uv) == "function" then push(uv, d) end
+				end
+			end
+			for d in pairs(designs) do push(d, 0) end
+			for r in pairs(ownRad) do push(r, 0) end
+			for _, t in ipairs(modT) do push(t, 0) end
+			local qi = 1
+			while qi <= #queue do
+				local e = queue[qi]
+				qi += 1
+				if type(e.o) == "table" then
+					nT += 1
+					local tags, strong, own = visit(e.o)
+					record(e.o, tags, strong, own)
+					if e.d < 5 then
+						local nk = 0
+						for _, v in next, e.o do
+							nk += 1
+							if nk > 128 then break end
+							if type(v) == "table" or type(v) == "function" then push(v, e.d + 1) end
+						end
+					end
+				elseif e.d < 5 then
+					pushFn(e.o, e.d + 1)
+				end
+			end
+			if full then
+				for _, o in ipairs(gcTables()) do
+					if not seen[o] and not ownTbl[o] and not (table.isfrozen and table.isfrozen(o)) then
+						nT += 1
+						local tags, strong, own = visit(o)
+						record(o, tags, strong, own)
+					end
+				end
+				for i = #pinsB, 1, -1 do
+					if not fresh[pinsB[i].t] then drop(pinsB, mapB, i) end
+				end
+			end
+			-- 头一段: 参照设计
+			local okA, fp = pcall(function() return me:GetAttribute("FlightParts") end) -- 玩家属性: "engine:merlin1d,radial:gun:mg151,radial:missile:aim9b,radial:bomb:an_m64"
+			local H = { `-- 武器探针 #{probeN} {clock(true)}{full and " (全 GC + 模块源码)" or " (只走自家和模块)"}`,
+				`  玩家属性 FlightParts={okA and type(fp) == "string" and '"' .. fp .. '"' or "无"}`,
+				`  执行器: decompile={tostring(type(decompile) == "function")} getscriptbytecode={tostring(type(getscriptbytecode) == "function")} getloadedmodules={tostring(type(getloadedmodules) == "function")} debug.getinfo={tostring(type(dbg.getinfo) == "function")} debug.getupvalue={tostring(type(dbg.getupvalue) == "function")} debug.getstack={tostring(type(dbg.getstack) == "function")} debug.getconstants={tostring(type(dbg.getconstants) == "function")} hookfunction={tostring(type(hookfunction) == "function")}`,
+				`  参照设计: {ownJSON and `自己发的 {#ownJSON} 字节` or (srvJSON and `服务器广播的 {#srvJSON} 字节` or "没有")}; GC 设计表 {stat.des} 张 (不是自家 {stat.unk} / 自家 {stat.ownDes}); 钉 {#pinsA}+{#pinsB}` }
+			local rd = type(ownRef) == "table" and rawget(ownRef, "radials") or nil
+			if type(rd) == "table" then
+				local i = 0
+				for _, r in next, rd do
+					i += 1
+					if type(r) == "table" and i <= 40 then H[#H + 1] = `    radial[{i}] {shape(r)}` end
+				end
+			end
+			local fu = type(ownRef) == "table" and rawget(ownRef, "fuselage") or nil
+			local fs = type(fu) == "table" and rawget(fu, "sections") or nil
+			if type(fs) == "table" then
+				local i = 0
+				for _, s in next, fs do
+					i += 1
+					if type(s) == "table" then
+						local w = {}
+						for kk in pairs(SEC_KEYS) do
+							if rawget(s, kk) ~= nil then w[#w + 1] = `{kk}={tostring(rawget(s, kk))}` end
+						end
+						if rawget(s, "missile") ~= nil then w[#w + 1] = `missile={tostring(rawget(s, "missile"))}` end
+						if rawget(s, "lostMask") ~= nil then w[#w + 1] = `lostMask={tostring(rawget(s, "lostMask"))}` end
+						if #w > 0 then H[#H + 1] = `    机身段[{i}] {table.concat(w, " ")}` end
+					end
+				end
+			end
+			H[#H + 1] = `  服务器广播里带 lostMask 的 radial: {#srvLost > 0 and table.concat(srvLost, "; ") or "无"}`
+			secHead = H
+			ownTbl[H] = true
+			local sigList = {}
+			for s in pairs(sigN) do sigList[#sigList + 1] = s end
+			table.sort(sigList)
+			local sum = `  GC: 表 {nT} 张, 命中 {nHit} 张, 标签组合 {#sigList} 种`
+			if full then
+				local G = {}
+				for _, s in ipairs(sigList) do
+					if #G >= 120 then G[#G + 1] = `    …还有 {#sigList - 120} 种标签组合没列`; break end
+					G[#G + 1] = `    [{s}] ×{sigN[s]}`
+					for _, sh in ipairs(sigEx[s]) do G[#G + 1] = `      {sh}` end
+				end
+				for _, x in ipairs(ownEx) do G[#G + 1] = `    自家 {x}` end
+				secGC = G
+				ownTbl[G] = true
+				sumFull = sum .. " (全 GC)"
+			else
+				sumShallow = sum .. " (只走自家和模块)"
+			end
+			secMod = modL
+			ownTbl[modL] = true
+			secParts = partLines()
+			for _, x in ipairs(hudLines()) do secParts[#secParts + 1] = x end
+			ownTbl[secParts] = true
+		end
+
+		local function onCall(self, m, ...) -- 自己发出去的 Design / Weapons / Rearm
+			local nm = self.Name
+			if nm ~= "Design" and nm ~= "Weapons" and nm ~= "Rearm" then return end
+			if not self:GetFullName():find("PlaneNet", 1, true) then return end
+			local a = table.pack(...)
+			if nm == "Design" then
+				if type(a[1]) == "string" and a[1]:sub(1, 1) == "{" then
+					ownJSON, ownArgs = a[1], a
+					local ok, d = pcall(Http.JSONDecode, Http, a[1])
+					if ok and type(d) == "table" then ownRef = d; ownTbl[d] = true; dirty = true end
+				end
+				note("发", `Design:{m} 第1参 {type(a[1]) == "string" and #a[1] or 0} 字节; 其余 {fa(a, 2)}`)
+			else
+				note("发", `{nm}:{m} {fa(a)}`)
+			end
+		end
+		local function onDesign(...) -- 服务器广播的设计: (机主id, 名字, JSON, …), 带自己 id 的那份就是服务器眼里我的飞机
+			local id, _, js = ...
+			if id ~= me.UserId or type(js) ~= "string" then return end
+			srvJSON = js
+			local ok, d = pcall(Http.JSONDecode, Http, js)
+			if not ok or type(d) ~= "table" then return end
+			table.clear(srvLost)
+			local rd = rawget(d, "radials")
+			if type(rd) == "table" then
+				for _, r in next, rd do
+					if type(r) == "table" and rawget(r, "lostMask") ~= nil then srvLost[#srvLost + 1] = `{tostring(rawget(r, "kind"))} {tostring(rawget(r, "size"))} uid={tostring(rawget(r, "uid"))} lostMask={tostring(rawget(r, "lostMask"))}` end
+				end
+			end
+			if not ownRef then ownRef = d; ownTbl[d] = true end
+			dirty = true
+		end
+		local function onWeapons(...) -- 服务器广播的武器事件: 带自己 id 的记下来; 每种事件名留两个样本
+			local a = table.pack(...)
+			local nm = tostring(a[1])
+			evN[nm] = (evN[nm] or 0) + 1
+			local ex = evEx[nm]
+			if not ex then ex = {}; evEx[nm] = ex end
+			if #ex < 2 then ex[#ex + 1] = fa(a) end
+			for i = 1, a.n do
+				if a[i] == me.UserId then
+					note("收", `Weapons {fa(a)}`)
+					if nm == "rearmed" then dirty = true end -- 本机补过弹: 表可能换了, 下次重扫
+					break
+				end
+			end
+		end
+		local function hook() -- 名字调用钩子 + Design / Weapons 两个事件的监听; 事件那边没接上就下次再试
+			if not hooked then
+				if not ncAdd("weap", { FireServer = true, InvokeServer = true }, onCall) then return false end
+				hooked = true
+			end
+			if not evHooked then
+				local pn = RS:FindFirstChild("PlaneNet")
+				local d, w = pn and pn:FindFirstChild("Design"), pn and pn:FindFirstChild("Weapons")
+				if d and d:IsA("RemoteEvent") then on(d.OnClientEvent, onDesign) end
+				if w and w:IsA("RemoteEvent") then on(w.OnClientEvent, onWeapons) end
+				if d and w then evHooked = true end
+			end
+			return true
+		end
+		local function status()
+			return `设计={ownRef and "已认" or "未认"} 表{stat.ownDes} 钉{#pinsA}+{#pinsB} 写{wr} 扫描{scanN} 探针{probeN}`
+		end
+		local function anyOn() return F.wmissile or F.wammo or F.wbomb end
+		local function sync() -- 三个都开 = 总开关亮
+			local all = F.wmissile and F.wammo and F.wbomb
+			if F.wall ~= all then
+				F.wall = all
+				if W.wall then W.wall(all, true) end
+			end
+		end
+		local function onSub() -- 单个开关: 钩子得先装上, 再让总开关跟着亮/灭
+			if not hook() then toast("执行器没有 hookmetamethod"); return false end
+			dirty = true
+			sync()
+			return true
+		end
+		local function onAll(v) -- 总开关: 三个一起翻
+			if not hook() then toast("执行器没有 hookmetamethod"); return false end
+			for _, k in ipairs(SUB) do
+				F[k] = v
+				if W[k] then W[k](v, true) end
+			end
+			dirty = true
+			return true
+		end
+		local function tryRearm() -- 手动: 按游戏自己的补弹接口调一次, 看服务器怎么答
+			local pn = RS:FindFirstChild("PlaneNet")
+			local r = pn and pn:FindFirstChild("Rearm")
+			if not r then toast("没有 PlaneNet.Rearm"); return end
+			task.spawn(function()
+				local ok, res = pcall(function() return r:InvokeServer() end)
+				local s = `试补弹 Rearm:InvokeServer() → {ok and "返回 " .. fmt(res, 0, 300) or "报错 " .. tostring(res)}`
+				note("试", s)
+				toast(s)
+				dirty = true
+			end)
+		end
+		local function resendDesign(b) -- 手动 (两次点按): 把 lostMask 清掉再发一次自己的设计, 看服务器认不认
+			if not ownJSON or not ownArgs then toast("还没抓到自己发出去的 Design (起飞那一刻才有)"); return end
+			if os.clock() - armT > 4 then
+				armT = os.clock()
+				if b then b.Text = "再点一次确认" end
+				toast("重发设计: 4 秒内再点一次才发 (服务器可能把飞机重新生成 / 拉回机库)")
+				return
+			end
+			armT = -1e9
+			if b then b.Text = "重发设计" end
+			local ok, d = pcall(Http.JSONDecode, Http, ownJSON)
+			if not ok or type(d) ~= "table" then toast("Design JSON 解不开"); return end
+			local n = 0
+			local rd = rawget(d, "radials")
+			if type(rd) == "table" then
+				for _, r in next, rd do
+					if type(r) == "table" and rawget(r, "lostMask") ~= nil then r.lostMask = nil; n += 1 end
+				end
+			end
+			local pn = RS:FindFirstChild("PlaneNet")
+			local rem = pn and pn:FindFirstChild("Design")
+			if not rem then toast("没有 PlaneNet.Design"); return end
+			local args = table.pack(Http:JSONEncode(d))
+			for i = 2, ownArgs.n do args[i] = ownArgs[i] end
+			args.n = math.max(ownArgs.n, 1)
+			local okf, err = pcall(function() rem:FireServer(table.unpack(args, 1, args.n)) end)
+			local s = `重发设计 (清掉 {n} 条 lostMask, {#args[1]} 字节) → {okf and "已发" or "报错 " .. tostring(err)}; 看下一条收的 Design 里 lostMask 有没有跟着清`
+			note("试", s)
+			toast(s)
+		end
+		local function weapTick(dt)
+			if not evHooked and os.clock() - hookT > 2 then hookT = os.clock(); pcall(hook) end
+			if not anyOn() then return end
+			local now, scanned = os.clock(), false
+			if (dirty or now - lastScan > 8) and now - lastScan > 2.5 then
+				scanned = true
+				local ok, err = pcall(scanA)
+				if not ok then warn(`[Selfblox] 武器扫描: {tostring(err)}`) end
+			end
+			apply()
+			if F.wprobe and not scanned and now - lastProbe > 10 then
+				local ok, err = pcall(probe, false)
+				if not ok then warn(`[Selfblox] 武器探针: {tostring(err)}`) end
+			end
+			acc += dt
+			if acc >= 0.5 then
+				acc = 0
+				say("weap_status", status())
+			end
+		end
+		local function weapLines()
+			local L = { `-- 武器: 导弹={tostring(F.wmissile)} 子弹={tostring(F.wammo)} 炸弹={tostring(F.wbomb)} 武器={tostring(F.wall)} {status()}`,
+				`  GC 设计表 {stat.des} 张 (不是自家 {stat.unk} / 自家 {stat.ownDes}); 自家 radial 表 {stat.rad} 张; Weapons 事件: {evSummary()}` }
+			if srvJSON then L[#L + 1] = `  服务器广播带自己 id 的 Design: {#srvJSON} 字节; 带 lostMask 的 radial: {#srvLost > 0 and table.concat(srvLost, "; ") or "无"}` end
+			for i = 1, math.min(#pinsA + #pinsB, 40) do
+				local e = pinsA[i] or pinsB[i - #pinsA]
+				L[#L + 1] = `  钉[{i}] {e.n} {e.k}={tostring(rawget(e.t, e.k))}{e.g and ` (目标 {e.g})` or ""}`
+			end
+			local eks = {}
+			for nm in pairs(evEx) do eks[#eks + 1] = nm end
+			table.sort(eks)
+			for _, nm in ipairs(eks) do
+				for j, x in ipairs(evEx[nm]) do L[#L + 1] = `  样本 {nm}#{j}: {x}` end
+			end
+			for i = 1, #traffic do L[#L + 1] = `  {traffic[i]}` end
+			return L
+		end
+		local function probeDump()
+			if #secHead == 0 then return {} end
+			local L = { sumFull, sumShallow }
+			for _, x in ipairs(secHead) do L[#L + 1] = x end
+			for _, x in ipairs(secGC) do L[#L + 1] = x end
+			for _, x in ipairs(secMod) do L[#L + 1] = x end
+			return L, table.concat(secHead, "\n", 2) .. "\n" .. table.concat(secGC, "\n") .. "\n" .. table.concat(secMod, "\n")
+		end
+		local function partsDump()
+			return secParts, table.concat(secParts, "\n")
+		end
+
+		feature{ kind = "text", key = "weap_title", label = "── 武器: 挂了武器的飞机起飞后开 ──" }
+		feature{ key = "wmissile", label = "无限导弹", set = onSub }
+		feature{ key = "wammo", label = "无限子弹", set = onSub }
+		feature{ key = "wbomb", label = "无限炸弹", set = onSub }
+		feature{ key = "wall", label = "无限武器", set = onAll }
+		feature{ kind = "btn", label = "全量探针", fn = function()
+			toast("全量探针开始 (要反编译武器模块, 可能卡几秒)…")
+			local ok, err = pcall(probe, true)
+			toast(ok and `探针 #{probeN}: 结果在 wprobe / wparts (日志或诊断包里)` or `探针出错: {tostring(err)}`)
+		end }
+		feature{ kind = "btn", label = "试补弹", fn = tryRearm }
+		feature{ kind = "btn", label = "重发设计", w = 1, fn = resendDesign }
+		feature{ key = "wprobe", def = true, label = "自动探针", w = 1 }
+		feature{ kind = "text", key = "weap_status", label = "挂武器的飞机起飞后开开关; 没反应就点 全量探针 再发日志", init = hook, off = function() ncDel("weap") end }
+		weapStatus = function() -- 飞机页状态行 (每轮日志) 追加: 没开武器开关也没扫过就什么都不加
+			if not (F.wmissile or F.wammo or F.wbomb or scanN > 0) then return "" end
+			return ` 武器: 导弹={tostring(F.wmissile)} 子弹={tostring(F.wammo)} 炸弹={tostring(F.wbomb)} {status()}`
+		end
+		feature{ kind = "dump", key = "weap", dump = weapLines }
+		feature{ kind = "dump", key = "wparts", dump = partsDump }
+		feature{ kind = "dump", key = "wprobe", dump = probeDump }
+		feature{ kind = "tick", tick = weapTick }
+	end -- ═════════ 武 完 ═════════
+	installWeapons()
 end
 
 do -- ═════════ 抓: 抓部件 + 抓界面 (物件名一个都不认) ═════════
