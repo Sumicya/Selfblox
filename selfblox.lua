@@ -1795,78 +1795,188 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 		end
 		return out
 	end
-	-- ── 飞行增强 + 无限油: 改游戏自己的飞行状态表, 不发包 ─────────────────────────
-	-- 真机 26.12.2.3.127 日志给的事实 (185 次存档, 全是 Q Labs Moth 2):
-	--   · 机体是锚定件 (质量:0 速:0.0, 939 次 dump 全是), 位置由客户端模拟器摆, 改装配体速度没用;
-	--   · 模拟状态表由 CargoRemote:InvokeServer("flight","save",{state=…}) 带出去: x/y/z vx/vy/vz wx/wy/wz r(9) levels tanks clock airborne throttle mass …;
-	--   · levels 是各油种的余量比例 (见过 0.944 / 0.9999999999999984 / 0), tanks 是各油箱表 (字段名在日志里被 fmt 截成 {…});
-	--   · r 的三列是机体 右/上/后 轴 (第 1 列与当地铅垂线点积中位 0.000, p10 -0.013, p90 0.146);
-	--   · 角速度 wx/wy/wz 是世界系、取反存 (51 对相邻存档 82% 的 cos<-0.3, 中位 -0.97) —— 所以改平不去碰它, 直接转 r。
-	-- 没验证的: 存档带出去的这张表是不是模拟器正在用的那张 (活表) —— 每次存档比一次身份, 次数写进日志。
-	local st, sameN, newN, aheadN = nil, 0, 0, 0 -- 当前状态表 / 存档与手里同表次数 / 换表次数 / 存档比手里旧次数
+	-- ── 飞行增强 + 无限油: 改模拟器正在用的状态表和油箱表, 不发包 ─────────────────
+	-- 真机 2026-12-04 10:17 的日志 (Selfblox_log-2.txt, 脚本 26.12.3.1.128, 178 轮) 判了上一版的对错:
+	--   · 存档带出去的 state 每次都是新表 (同表 0 / 换表 27), 往里写没有用: 推力开着 (30, 后来 9000) 存档速度 342.2 → 340.0 → 338.6 照旧;
+	--     无限油开着质量照样 9984 → 9622 烧到空 (levels 归 0), 之后一路滑翔减速 515 → 129。
+	--   · levels 不是油量, 是各发动机组的供油/功率: 跟着油门走 (1.1 / 0.7955), 油烧光后归 0。
+	--   · 油量在各油箱表里: 存档里 tanks.<油箱> = {余量, 容量}; 余量每 4 秒少一截 (54.5 → 52 → 49.74 …), 容量不变 (216.86 / 1457.9 / 3720.61)。
+	--   · 余量在存档里被舍到两位小数, 按值找活表要 ±0.005, 不能用全等。
+	-- 这一版: 存档那一刻在 GC 里按值找 —— 状态表用 clock 全等 (位置/速度/角速度/姿态再逐项对得上才算候选), 油箱表用「容量 ±0.005 且 余量 ±0.005」。
+	-- 候选要等它的值自己动起来 (clock 或位置变了) 才认领; 认到后把键名和类型写进日志。
+	-- 还没验证: 活表里速度/角速度/姿态是数字键还是 Vector3/CFrame, 油箱表里余量字段叫什么 —— 下一份日志的「认领」行会写出来。
+	local snap, live, cands -- 最近一次存档带出去的表 (只读参照) / 模拟器正在用的状态表 / 刚找到、还没验活表的候选
+	local velB, angB, rotB, posB, thrK, ckK -- 活表里 线速度/角速度/姿态/位置/油门/时钟 怎么读写: {k1,k2,k3} 三个数字键, {vk=键} 一个 Vector3/CFrame 键, {rk=键} 九个数字的表
 	local lastS, pwx, pwy, pwz -- 响应: 上一帧写进去的角速度
-	local fuel = {} -- 钉住的油量: { t 表, k 键, n 名字, f 比例满值, m 见过的最大值 }
-	local FUEL_NOT = { "burn", "rate", "cost", "use", "flow", "eff", "consum", "price", "need", "req", "mult", "factor", "ratio", "gain", "loss", "leak", "pump", "temp", "heat", "press", "power", "thrust", "speed", "vel", "time" } -- 速率/温度/压力不是油量, 钉住只会帮倒忙
+	local fuel = {} -- 钉住的油箱余量: { t 表, k 键, n 名字, g 目标 }
+	local notes = {} -- 认领结果: 下一次 dump 打出来就清
+	local scanN, lastFind, fails, wrV, wrA, wrF = 0, -1e9, 0, 0, 0, 0
+	local THRUST_MAX = 3000 -- 推力上限: 3000 格/秒² 再大没有意义, 阻力也封不住
 	local STATE_NUM = { "x", "y", "z", "vx", "vy", "vz", "wx", "wy", "wz", "clock" }
 	local function flightOn() return F.pthrust or F.presp or F.plevel or F.pfuel end
-	local function isState(o) -- 形状: 油量/油箱/姿态是表, 位置/线速度/角速度/时钟是数字; 冻住的表改不了 (先查少见的键, GC 里绝大多数表一步就出局)
+	local function needLive() return F.pthrust or F.presp or F.plevel end
+	local function isState(o) -- 存档参数里那张表的形状: 油量/油箱/姿态是表, 位置/线速度/角速度/时钟是数字
 		if type(o) ~= "table" or type(rawget(o, "levels")) ~= "table" or type(rawget(o, "tanks")) ~= "table" or type(rawget(o, "r")) ~= "table" then return false end
-		if ownTbl[o] or (table.isfrozen and table.isfrozen(o)) then return false end
 		for _, k in ipairs(STATE_NUM) do if type(rawget(o, k)) ~= "number" then return false end end
 		return true
 	end
-	local function pin(t, k, n, f)
-		for _, e in ipairs(fuel) do if e.t == t and e.k == k then return end end
-		local v = t[k]
-		if type(v) == "number" and not (table.isfrozen and table.isfrozen(t)) then fuel[#fuel + 1] = { t = t, k = k, n = n, f = f, m = v } end
+	local function shape(o) -- 键名:类型, 排序后拼一行 (最多 40 个键)
+		local out = {}
+		for k, v in next, o do
+			out[#out + 1] = `{tostring(k)}:{typeof(v)}`
+			if #out >= 40 then out[#out + 1] = "…"; break end
+		end
+		table.sort(out)
+		return table.concat(out, " ")
 	end
-	local function fuelScan()
-		local s = st
-		if not s then return end
-		for i in pairs(s.levels) do pin(s.levels, i, `levels[{i}]`, true) end
+	local function get3(s, b) -- 按绑定读三个分量
+		if b.vk then local v = s[b.vk]; return v.X, v.Y, v.Z end
+		return s[b[1]], s[b[2]], s[b[3]]
+	end
+	local function set3(s, b, x, y, z)
+		if b.vk then s[b.vk] = Vector3.new(x, y, z) else s[b[1]], s[b[2]], s[b[3]] = x, y, z end
+	end
+	local function tri(o, n1, n2, n3, x, y, z, cfOk) -- 三个数字键 (值全等), 或唯一一个分量对得上的 Vector3 键 (位置也接受 CFrame), 再不行就找三个各自只出现一次的值全等的数字键; 有歧义就不绑
+		if rawget(o, n1) == x and rawget(o, n2) == y and rawget(o, n3) == z then return { n1, n2, n3 } end
+		local vk, vn = nil, 0
+		for k, v in next, o do
+			local t = typeof(v)
+			if t == "Vector3" or (cfOk and t == "CFrame") then
+				if math.abs(v.X - x) <= 1e-6 * (1 + math.abs(x)) and math.abs(v.Y - y) <= 1e-6 * (1 + math.abs(y)) and math.abs(v.Z - z) <= 1e-6 * (1 + math.abs(z)) then vk, vn = k, vn + 1 end
+			end
+		end
+		if vn == 1 then return { vk = vk } end
+		if vn == 0 and x ~= 0 and y ~= 0 and z ~= 0 then
+			local kx, ky, kz, nx, ny, nz
+			for k, v in next, o do
+				if v == x then kx, nx = k, (nx or 0) + 1 elseif v == y then ky, ny = k, (ny or 0) + 1 elseif v == z then kz, nz = k, (nz or 0) + 1 end
+			end
+			if nx == 1 and ny == 1 and nz == 1 then return { kx, ky, kz } end
+		end
+		return nil
+	end
+	local function bindRot(o, sr) -- 姿态: 九个数字的表 (列: 右/上/后), 或 CFrame (右 = X 轴, 上 = Y 轴, 后 = -Z 轴); 只能有一个对得上
+		if type(sr) ~= "table" then return nil end
+		for i = 1, 9 do if type(sr[i]) ~= "number" then return nil end end
+		local r1, r4, r5, r7, r9 = sr[1], sr[4], sr[5], sr[7], sr[9]
+		local rk, rkT, rn = nil, nil, 0
+		for k, v in next, o do
+			if typeof(v) == "CFrame" then
+				if math.abs(v.RightVector.X - r1) < 1e-6 and math.abs(v.UpVector.Y - r5) < 1e-6 and math.abs(v.LookVector.Z + r9) < 1e-6 then rk, rkT, rn = k, "vk", rn + 1 end
+			elseif type(v) == "table" and v[1] == r1 and v[4] == r4 and v[5] == r5 and v[7] == r7 and v[9] == r9 then
+				rk, rkT, rn = k, "rk", rn + 1
+			end
+		end
+		if rn == 1 then return { [rkT] = rk } end
+		return nil
+	end
+	local function bind(o, s) -- 存档那一刻, 活表里 位置/线速度/角速度/姿态/油门 各是怎么存的
+		local b = {}
+		b.pos, b.vel, b.ang, b.rot = tri(o, "x", "y", "z", s.x, s.y, s.z, true), tri(o, "vx", "vy", "vz", s.vx, s.vy, s.vz), tri(o, "wx", "wy", "wz", s.wx, s.wy, s.wz), bindRot(o, s.r)
+		if type(s.throttle) == "number" then
+			if rawget(o, "throttle") == s.throttle then b.thr = "throttle"
+			else
+				local tk, tn
+				for k, v in next, o do if v == s.throttle and type(k) == "string" then tk, tn = k, (tn or 0) + 1 end end
+				if tn == 1 then b.thr = tk end
+			end
+		end
+		return b
+	end
+	local function pin(t, k, n, g)
+		if table.isfrozen and table.isfrozen(t) then return end
+		for _, e in ipairs(fuel) do if e.t == t and e.k == k then return end end
+		fuel[#fuel + 1] = { t = t, k = k, n = n, g = g }
+	end
+	local function gcFind(s) -- 存档那一刻按值在 GC 里找: 状态表 (clock 全等, 位置对得上) 和油箱表 (容量与余量各 ±0.005)
+		scanN += 1
+		lastFind = os.clock()
+		if #notes > 24 then table.clear(notes) end
+		local ok, gc = pcall(getgc, false)
+		if not ok or type(gc) ~= "table" then notes[#notes + 1] = `认领#{scanN}: getgc 不可用 ({tostring(gc)})`; return end
+		local tk, skip = {}, { [s] = true }
 		for k, t in pairs(s.tanks) do
-			if type(t) == "table" then
-				for f, v in pairs(t) do
-					if not hint(tostring(f), FUEL_NOT) then
-						if type(v) == "table" then for f2 in pairs(v) do pin(v, f2, `tanks.{k}.{f}.{f2}`, false) end else pin(t, f, `tanks.{k}.{f}`, false) end
+			skip[t] = true
+			if type(t) == "table" and type(t[1]) == "number" and type(t[2]) == "number" and t[1] > 0 and t[2] > 0 then
+				tk[#tk + 1] = { k = k, amt = t[1], cap = t[2], frac = t[1] / t[2], n = 0 }
+			end
+		end
+		cands = {}
+		local hits, capHits = 0, 0
+		for _, o in ipairs(gc) do
+			if type(o) == "table" and not skip[o] and not ownTbl[o] and not (table.isfrozen and table.isfrozen(o)) then
+				local ck = (rawget(o, "clock") == s.clock) and "clock" or nil -- 时钟键优先; 别的键名只在时钟不是 0 且只出现一次时按值找 (0 到处都有, 认谁都不对)
+				local capE, kx, ky, kz, cn = nil, nil, nil, nil, 0
+				for k, v in next, o do
+					if type(v) == "number" then
+						if v == s.x and not kx then kx = k elseif v == s.y and not ky then ky = k elseif v == s.z and not kz then kz = k
+						elseif v > 1 and not capE then
+							for i = 1, #tk do local c = tk[i].cap; if v > c - 0.005 and v < c + 0.005 then capE = tk[i]; break end end
+						end
+						if not ck and s.clock ~= 0 and v == s.clock then ck, cn = k, cn + 1 end
 					end
+				end
+				if cn > 1 then ck = nil end
+				if ck or (kx and ky and kz and kx ~= ky and ky ~= kz and kx ~= kz) then
+					local b = bind(o, s)
+					if b.pos and (b.vel or b.ang or b.rot) then
+						local px, py, pz = get3(o, b.pos)
+						b.ck = ck
+						cands[#cands + 1] = { t = o, b = b, clock = ck and o[ck] or nil, px = px, py = py, pz = pz }
+					end
+					if #notes < 8 then notes[#notes + 1] = `认领#{scanN}: 状态{(b.pos and (b.vel or b.ang or b.rot) and "候选" or "表(对不上)")}: {shape(o)}` end
+				end
+				if capE then
+					capHits += 1
+					local got = false
+					if capE.n < 4 then
+						for k, v in next, o do
+							if type(v) == "number" and (math.abs(v - capE.amt) <= 0.005 or math.abs(v - capE.frac) <= 1e-4) then
+								local g = (math.abs(v - capE.amt) <= 0.005 and capE.cap) or 1
+								capE.n, hits, got = capE.n + 1, hits + 1, true
+								pin(o, k, `油箱.{capE.k}.{tostring(k)}`, g)
+								if #notes < 16 then notes[#notes + 1] = `认领#{scanN}: 油箱 {capE.k} {tostring(k)}={v} → 目标 {g}; {shape(o)}` end
+								if capE.n >= 4 then break end
+							end
+						end
+					end
+					if not got and capE.n == 0 and #notes < 16 then notes[#notes + 1] = `认领#{scanN}: 油箱 {capE.k} 容量命中但余量对不上: {shape(o)}` end
 				end
 			end
 		end
+		notes[#notes + 1] = `认领#{scanN}: GC {#gc} 个物件, 状态候选 {#cands}, 油箱命中 {hits} 处 (容量表 {capHits}), 钉 {#fuel} 个`
 	end
-	local function adopt(s) st, lastS = s, nil; newN += 1; table.clear(fuel); fuelScan() end
-	local function stateScan() -- 按形状在 GC 里找活的状态表: 取时钟最大的那张, 比手里的新 1 秒以上才换 (存档那张是拷贝时靠这条翻身)
-		if not flightOn() or type(getgc) ~= "function" then return end
-		local ok, gc = pcall(getgc, false)
-		if not ok or type(gc) ~= "table" then return end
-		local best
-		for _, o in ipairs(gc) do
-			if isState(o) and (not best or o.clock > best.clock) then best = o end
-		end
-		if best and (not st or best.clock > st.clock + 1) then adopt(best) end
-	end
-	local function onInvoke(self, _, a, b, c) -- CargoRemote:InvokeServer("flight", "save"|"clear"|"resume"|"get", …)
+	local function onInvoke(self, _, a, b, c) -- CargoRemote:InvokeServer("flight", "save"|"clear"|"resume", …)
 		if self.Name ~= "CargoRemote" or a ~= "flight" then return end
 		if b == "save" then
 			local s = c and c.state
-			if isState(s) then
-				if s == st then sameN += 1 -- 存档带出去的就是手里这张: 它是活表
-				elseif st and s.clock <= st.clock and s.clock + 5 >= st.clock then aheadN += 1 -- 存档那张不比手里的新: 手里这张才是活的, 不换 (差 5 秒以上算换了新飞行)
-				else adopt(s) end
+			if not isState(s) then return end
+			snap = s
+			if live and ckK then -- 手里这张没跟着时钟走: 它是拷贝, 丢掉 (没有时钟键的活表没法比, 留着)
+				local lc = rawget(live, ckK)
+				if type(lc) ~= "number" or math.abs(lc - s.clock) > 1 then live, cands, velB, angB, rotB, posB, thrK, ckK, lastS, fails, lastFind = nil, nil, nil, nil, nil, nil, nil, nil, nil, 0, -1e9 end -- 下一次存档立刻重找
 			end
-		else -- clear / resume / get: 这一趟飞行结束或要换新表, 旧表和钉住的油量一起作废
-			st, lastS = nil, nil
+			local low = 0
+			for _, t in pairs(s.tanks) do
+				if type(t) == "table" and type(t[1]) == "number" and type(t[2]) == "number" and t[2] > 0 and t[1] < t[2] - 0.006 then low += 1 end
+			end
+			if (not needLive() or live) and (not F.pfuel or low == 0) then fails = 0 end
+			if os.clock() - lastFind > 5 + math.min(fails, 6) * 30 and ((needLive() and not live) or (F.pfuel and low > 0)) then
+				fails += 1
+				local ok, err = pcall(gcFind, s)
+				if not ok then notes[#notes + 1] = `认领#{scanN}: 出错 {tostring(err)}` end
+			end
+		elseif b == "clear" or b == "resume" then -- 这一趟飞行结束或要换新表: 旧表和钉住的油量一起作废
+			snap, live, cands, velB, angB, rotB, posB, thrK, ckK, lastS, fails, lastFind = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, 0, -1e9
 			table.clear(fuel)
 		end
 	end
-	local function setFlight(v) -- 四个开关共用: 第一个打开时挂上存档钩子, 最后一个关掉时撤掉
+	local function setFlight(v) -- 四个开关共用: 第一个打开时挂上存档钩子, 最后一个关掉时撤掉 (手里的表留着, 再打开立刻能用)
 		if v then
 			if not ncAdd("pflight", { InvokeServer = true }, onInvoke) then toast("执行器没有 hookmetamethod"); return false end
-			stateScan()
+			fails, lastFind = 0, -1e9 -- 下一次存档立刻找一次
 		elseif not flightOn() then
 			ncDel("pflight")
-			st, lastS, sameN, newN, aheadN = nil, nil, 0, 0, 0
-			table.clear(fuel)
 		end
 		return true
 	end
@@ -1875,46 +1985,75 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 			local e = fuel[i]
 			local v = e.t[e.k]
 			if type(v) ~= "number" then table.remove(fuel, i)
-			else
-				if v > e.m then e.m = v end
-				local goal = (if e.m > 1 or (e.m == 0 and not e.f) then e.m else 1) -- 比例量顶到 1 (满), 绝对量顶到见过的最大; 从没大过 0 的非比例量不动
-				if v < goal then e.t[e.k] = goal end
-			end
+			elseif v < e.g then e.t[e.k] = e.g; wrF += 1
+			elseif v > e.g and e.g > 1 then e.g = v end -- 加注到目标以上: 目标跟着见过的最大走
 		end
 	end
+	local function bname(b) -- 绑定 → 一行字
+		if not b then return "无" end
+		if b.vk then return `Vector3:{tostring(b.vk)}` end
+		if b.rk then return `表9:{tostring(b.rk)}` end
+		return table.concat(b, "/")
+	end
+	local function moved(c) -- 候选的值有没有自己动起来 (拷贝不会)
+		local b = c.b
+		if b.ck then local v = c.t[b.ck]; if v ~= c.clock then return true end end
+		local x, y, z = get3(c.t, b.pos)
+		return x ~= c.px or y ~= c.py or z ~= c.pz
+	end
 	local function assist(dt)
-		local s = st
-		if not s then return end
-		if s.airborne ~= false then
-			if F.pthrust then -- 顺着当前运动方向加推力, 跟着油门走, 阻力自己封顶
-				local sp = math.sqrt(s.vx * s.vx + s.vy * s.vy + s.vz * s.vz)
-				if sp > 1 then
-					local a = 1 + nn(S.pthrust) * (type(s.throttle) == "number" and s.throttle or 1) * dt / sp
-					s.vx, s.vy, s.vz = s.vx * a, s.vy * a, s.vz * a
+		if not live and cands then
+			for i = 1, #cands do
+				local c = cands[i]
+				if moved(c) then
+					live, velB, angB, rotB, posB, thrK, ckK, lastS, cands = c.t, c.b.vel, c.b.ang, c.b.rot, c.b.pos, c.b.thr, c.b.ck, nil, nil
+					notes[#notes + 1] = `认领#{scanN}: 活表确认 (它的值自己动了)`
+					break
 				end
 			end
-			if s ~= lastS then lastS, pwx, pwy, pwz = s, s.wx, s.wy, s.wz end
-			local wx, wy, wz = s.wx, s.wy, s.wz
-			if F.presp then -- 只放大模拟器这一步加的角速度, 不逐帧连乘 (k≥2 在直接赋值式模拟里会震荡)
-				local k = math.clamp(nn(S.presp), 1, 1.9) - 1
-				wx, wy, wz = wx + (wx - pwx) * k, wy + (wy - pwy) * k, wz + (wz - pwz) * k
+		end
+		local s = live
+		if s and rawget(s, "airborne") ~= false then
+			if F.pthrust and velB then -- 顺着当前速度方向加推力, 跟着油门走, 阻力自己封顶
+				local x, y, z = get3(s, velB)
+				local sp = math.sqrt(x * x + y * y + z * z)
+				if sp > 1 then
+					local thr = thrK and rawget(s, thrK)
+					local a = 1 + math.clamp(nn(S.pthrust), 0, THRUST_MAX) * (type(thr) == "number" and thr or 1) * dt / sp
+					set3(s, velB, x * a, y * a, z * a)
+					wrV += 1
+				end
 			end
-			if F.plevel then -- 绕机头轴把坡度压回 0: 右/上两列转 θ, 当地铅垂线 = 位置方向 (星球在原点, |位置|-高度≈600000)
-				local r = s.r
-				local rx, ry, rz, ux, uy, uz = r[1], r[2], r[3], r[4], r[5], r[6]
-				local pl = math.sqrt(s.x * s.x + s.y * s.y + s.z * s.z)
-				if pl > 1 and type(rx) == "number" and type(ry) == "number" and type(rz) == "number" and type(ux) == "number" and type(uy) == "number" and type(uz) == "number" then
-					local bank, lift = (rx * s.x + ry * s.y + rz * s.z) / pl, (ux * s.x + uy * s.y + uz * s.z) / pl
-					if math.abs(bank) + math.abs(lift) > 0.05 then -- 机头朝正上/正下时坡度没定义, 不碰
-						local th = math.clamp(math.atan2(bank, lift) * 2.5 * dt, -0.2, 0.2)
-						local c, sn = math.cos(th), math.sin(th)
-						r[1], r[2], r[3] = rx * c - ux * sn, ry * c - uy * sn, rz * c - uz * sn
-						r[4], r[5], r[6] = ux * c + rx * sn, uy * c + ry * sn, uz * c + rz * sn
+			if angB then
+				local x, y, z = get3(s, angB)
+				local ox, oy, oz = x, y, z
+				if s ~= lastS then lastS, pwx, pwy, pwz = s, x, y, z end
+				if F.presp then -- 只放大模拟器这一步加的角速度, 不逐帧连乘 (k≥2 在直接赋值式模拟里会震荡)
+					local k = math.clamp(nn(S.presp), 1, 1.9) - 1
+					x, y, z = x + (x - pwx) * k, y + (y - pwy) * k, z + (z - pwz) * k
+				end
+				if F.plevel and rotB and posB then -- 绕机头轴把坡度压回 0: 右' = 右·cos − 上·sin, 上' = 上·cos + 右·sin; 当地铅垂线 = 位置方向 (星球在原点)
+					local rx, ry, rz, ux, uy, uz
+					if rotB.vk then local a, b = s[rotB.vk].RightVector, s[rotB.vk].UpVector; rx, ry, rz, ux, uy, uz = a.X, a.Y, a.Z, b.X, b.Y, b.Z
+					else local r = s[rotB.rk]; rx, ry, rz, ux, uy, uz = r[1], r[2], r[3], r[4], r[5], r[6] end
+					local px, py, pz = get3(s, posB)
+					local pl = math.sqrt(px * px + py * py + pz * pz)
+					if pl > 1 then
+						local bank, lift = (rx * px + ry * py + rz * pz) / pl, (ux * px + uy * py + uz * pz) / pl
+						if math.abs(bank) + math.abs(lift) > 0.05 then -- 机头朝正上/正下时坡度没定义, 不碰
+							local th = math.clamp(math.atan2(bank, lift) * 2.5 * dt, -0.2, 0.2)
+							if rotB.vk then s[rotB.vk] = s[rotB.vk] * CFrame.Angles(0, 0, -th)
+							else
+								local r, c, sn = s[rotB.rk], math.cos(th), math.sin(th)
+								r[1], r[2], r[3] = rx * c - ux * sn, ry * c - uy * sn, rz * c - uz * sn
+								r[4], r[5], r[6] = ux * c + rx * sn, uy * c + ry * sn, uz * c + rz * sn
+							end
+						end
 					end
 				end
+				if x ~= ox or y ~= oy or z ~= oz then set3(s, angB, x, y, z); wrA += 1 end -- 没开响应/改平时三个值原样, 不往游戏的表里白写
+				pwx, pwy, pwz = x, y, z
 			end
-			if wx ~= s.wx or wy ~= s.wy or wz ~= s.wz then s.wx, s.wy, s.wz = wx, wy, wz end -- 没开响应/改平时三个值原样, 不往游戏的表里白写
-			pwx, pwy, pwz = wx, wy, wz
 		end
 		if F.pfuel then fuelTick() end
 	end
@@ -1990,28 +2129,35 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 			logRev = maxR
 		end
 		if flightOn() then -- 开着才打, 关着不给日志添字节
-			local s = st
-			L[#L + 1] = `-- 飞行增强: 推力={tostring(F.pthrust)}/{S.pthrust} 响应={tostring(F.presp)}/{S.presp} 改平={tostring(F.plevel)} 无限油={tostring(F.pfuel)} 状态表={(s and "有" or "无")} (同表 {sameN} / 换表 {newN} / 存档更旧 {aheadN})`
-			if s then
-				L[#L + 1] = `  clock={string.format("%.1f", s.clock)} airborne={tostring(s.airborne)} throttle={tostring(s.throttle)} 速={string.format("%.1f", math.sqrt(s.vx * s.vx + s.vy * s.vy + s.vz * s.vz))} 角速=({string.format("%.3f", s.wx)},{string.format("%.3f", s.wy)},{string.format("%.3f", s.wz)}) levels={fmt(s.levels)}`
+			local s, c = live, snap
+			L[#L + 1] = `-- 飞行增强: 推力={tostring(F.pthrust)}/{S.pthrust}(生效 {string.format("%g", math.clamp(nn(S.pthrust), 0, THRUST_MAX))}) 响应={tostring(F.presp)}/{S.presp} 改平={tostring(F.plevel)} 无限油={tostring(F.pfuel)} 活表={(s and "有" or "无")} (候选 {#cands or 0} / 钉 {#fuel} / 扫描 {scanN} / 未果 {fails} / 写 速{wrV} 角{wrA} 油{wrF})`
+			if c then
+				L[#L + 1] = `  存档: clock={string.format("%.1f", c.clock)} airborne={tostring(c.airborne)} throttle={tostring(c.throttle)} 速={string.format("%.1f", math.sqrt(c.vx * c.vx + c.vy * c.vy + c.vz * c.vz))} 角速=({string.format("%.3f", c.wx)},{string.format("%.3f", c.wy)},{string.format("%.3f", c.wz)}) levels={fmt(c.levels)}`
 				local n = 0
-				for k, t in pairs(s.tanks) do
+				for k, t in pairs(c.tanks) do
 					n += 1
 					if n > 2 then break end
 					L[#L + 1] = `  tanks.{k}={fmt(t, 0, 300)}`
 				end
-				for i = 1, math.min(#fuel, 10) do
-					local e = fuel[i]
-					L[#L + 1] = `  钉[{i}] {e.n} = {tostring(e.t[e.k])} (见过最大 {e.m})`
-				end
 			end
+			if s then
+				local ck, sp = ckK and rawget(s, ckK), "?"
+				if velB then local x, y, z = get3(s, velB); sp = string.format("%.1f", math.sqrt(x * x + y * y + z * z)) end
+				L[#L + 1] = `  活表: clock={tostring(ck)} 速={sp} 位置={bname(posB)} 速度={bname(velB)} 角速={bname(angB)} 姿态={bname(rotB)} 油门={tostring(thrK)}`
+			end
+			for i = 1, math.min(#fuel, 10) do
+				local e = fuel[i]
+				L[#L + 1] = `  钉[{i}] {e.n} = {tostring(e.t[e.k])} (目标 {e.g})`
+			end
+			for i = 1, math.min(#notes, 14) do L[#L + 1] = `  {notes[i]}` end
+			table.clear(notes)
 		end
 		return L
 	end
 
 	feature{ kind = "page", id = "plane", tab = "机", info = function()
 		return `飞机={#planes} Remote={#remotes} 发={tot(sent)}/{#sent}组 收={tot(got)}/{#got}组 侦听={tostring(F.spy)} 收={tostring(F.watch)} 全录={tostring(F.pall)}`
-			.. (flightOn() and ` 推/响/平/油={tostring(F.pthrust)}/{tostring(F.presp)}/{tostring(F.plevel)}/{tostring(F.pfuel)} 表={(st and "有" or "无")}` or "")
+			.. (flightOn() and ` 推/响/平/油={tostring(F.pthrust)}/{tostring(F.presp)}/{tostring(F.plevel)}/{tostring(F.pfuel)} 活表={(live and "有" or "无")} 钉{#fuel}` or "")
 	end }
 	feature{ kind = "btn", label = "重扫", fn = scan }
 	feature{ kind = "btn", label = "写报告", fn = function() scan(); if dumpNow then dumpNow() end end }
@@ -2025,11 +2171,11 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 	feature{ key = "presp", label = "响应", num = { "presp", 1.5 }, set = setFlight }
 	feature{ kind = "hold", key = "plevel", label = "按住改平", set = setFlight }
 	feature{ key = "pfuel", label = "无限油", set = setFlight }
-	feature{ kind = "tick", tick = function(dt) -- 出错就把状态表丢掉, 等下一次存档或 GC 扫描重新认领, 不每帧刷错误
+	feature{ kind = "tick", tick = function(dt) -- 出错就把活表和钉丢掉, 等下一次存档重新认领, 不每帧刷错误
 		if not flightOn() then return end
 		local ok, err = pcall(assist, dt)
-		if not ok then st, lastS = nil, nil; table.clear(fuel); warn(`[Selfblox] 飞行增强: {tostring(err)}`) end
-	end, loop = function() stateScan(); if F.pfuel then fuelScan() end end, every = 5 }
+		if not ok then live, cands, velB, angB, rotB, posB, thrK, ckK, lastS = nil, nil, nil, nil, nil, nil, nil, nil, nil; table.clear(fuel); warn(`[Selfblox] 飞行增强: {tostring(err)}`) end
+	end }
 	feature{ kind = "text", key = "plane_status", label = "Wing It 全录就绪: 开 志→录制+录明细 或点 写报告", init = function()
 		if F.spy and not setSpy(true) then F.spy = false; if W.spy then W.spy(false, true) end end
 		on(RS.DescendantAdded, function(d) if isRemote(d) and wantRemote(d) then if not table.find(remotes, d) then remotes[#remotes + 1] = d end; attachRemote(d) end end)
