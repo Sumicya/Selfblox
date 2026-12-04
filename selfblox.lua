@@ -1795,6 +1795,129 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 		end
 		return out
 	end
+	-- ── 飞行增强 + 无限油: 改游戏自己的飞行状态表, 不发包 ─────────────────────────
+	-- 真机 26.12.2.3.127 日志给的事实 (185 次存档, 全是 Q Labs Moth 2):
+	--   · 机体是锚定件 (质量:0 速:0.0, 939 次 dump 全是), 位置由客户端模拟器摆, 改装配体速度没用;
+	--   · 模拟状态表由 CargoRemote:InvokeServer("flight","save",{state=…}) 带出去: x/y/z vx/vy/vz wx/wy/wz r(9) levels tanks clock airborne throttle mass …;
+	--   · levels 是各油种的余量比例 (见过 0.944 / 0.9999999999999984 / 0), tanks 是各油箱表 (字段名在日志里被 fmt 截成 {…});
+	--   · r 的三列是机体 右/上/后 轴 (第 1 列与当地铅垂线点积中位 0.000, p10 -0.013, p90 0.146);
+	--   · 角速度 wx/wy/wz 是世界系、取反存 (51 对相邻存档 82% 的 cos<-0.3, 中位 -0.97) —— 所以改平不去碰它, 直接转 r。
+	-- 没验证的: 存档带出去的这张表是不是模拟器正在用的那张 (活表) —— 每次存档比一次身份, 次数写进日志。
+	local st, sameN, newN, aheadN = nil, 0, 0, 0 -- 当前状态表 / 存档与手里同表次数 / 换表次数 / 存档比手里旧次数
+	local lastS, pwx, pwy, pwz -- 响应: 上一帧写进去的角速度
+	local fuel = {} -- 钉住的油量: { t 表, k 键, n 名字, f 比例满值, m 见过的最大值 }
+	local FUEL_NOT = { "burn", "rate", "cost", "use", "flow", "eff", "consum", "price", "need", "req", "mult", "factor", "ratio", "gain", "loss", "leak", "pump", "temp", "heat", "press", "power", "thrust", "speed", "vel", "time" } -- 速率/温度/压力不是油量, 钉住只会帮倒忙
+	local STATE_NUM = { "x", "y", "z", "vx", "vy", "vz", "wx", "wy", "wz", "clock" }
+	local function flightOn() return F.pthrust or F.presp or F.plevel or F.pfuel end
+	local function isState(o) -- 形状: 油量/油箱/姿态是表, 位置/线速度/角速度/时钟是数字; 冻住的表改不了 (先查少见的键, GC 里绝大多数表一步就出局)
+		if type(o) ~= "table" or type(rawget(o, "levels")) ~= "table" or type(rawget(o, "tanks")) ~= "table" or type(rawget(o, "r")) ~= "table" then return false end
+		if ownTbl[o] or (table.isfrozen and table.isfrozen(o)) then return false end
+		for _, k in ipairs(STATE_NUM) do if type(rawget(o, k)) ~= "number" then return false end end
+		return true
+	end
+	local function pin(t, k, n, f)
+		for _, e in ipairs(fuel) do if e.t == t and e.k == k then return end end
+		local v = t[k]
+		if type(v) == "number" and not (table.isfrozen and table.isfrozen(t)) then fuel[#fuel + 1] = { t = t, k = k, n = n, f = f, m = v } end
+	end
+	local function fuelScan()
+		local s = st
+		if not s then return end
+		for i in pairs(s.levels) do pin(s.levels, i, `levels[{i}]`, true) end
+		for k, t in pairs(s.tanks) do
+			if type(t) == "table" then
+				for f, v in pairs(t) do
+					if not hint(tostring(f), FUEL_NOT) then
+						if type(v) == "table" then for f2 in pairs(v) do pin(v, f2, `tanks.{k}.{f}.{f2}`, false) end else pin(t, f, `tanks.{k}.{f}`, false) end
+					end
+				end
+			end
+		end
+	end
+	local function adopt(s) st, lastS = s, nil; newN += 1; table.clear(fuel); fuelScan() end
+	local function stateScan() -- 按形状在 GC 里找活的状态表: 取时钟最大的那张, 比手里的新 1 秒以上才换 (存档那张是拷贝时靠这条翻身)
+		if not flightOn() or type(getgc) ~= "function" then return end
+		local ok, gc = pcall(getgc, false)
+		if not ok or type(gc) ~= "table" then return end
+		local best
+		for _, o in ipairs(gc) do
+			if isState(o) and (not best or o.clock > best.clock) then best = o end
+		end
+		if best and (not st or best.clock > st.clock + 1) then adopt(best) end
+	end
+	local function onInvoke(self, _, a, b, c) -- CargoRemote:InvokeServer("flight", "save"|"clear"|"resume"|"get", …)
+		if self.Name ~= "CargoRemote" or a ~= "flight" then return end
+		if b == "save" then
+			local s = c and c.state
+			if isState(s) then
+				if s == st then sameN += 1 -- 存档带出去的就是手里这张: 它是活表
+				elseif st and s.clock <= st.clock and s.clock + 5 >= st.clock then aheadN += 1 -- 存档那张不比手里的新: 手里这张才是活的, 不换 (差 5 秒以上算换了新飞行)
+				else adopt(s) end
+			end
+		else -- clear / resume / get: 这一趟飞行结束或要换新表, 旧表和钉住的油量一起作废
+			st, lastS = nil, nil
+			table.clear(fuel)
+		end
+	end
+	local function setFlight(v) -- 四个开关共用: 第一个打开时挂上存档钩子, 最后一个关掉时撤掉
+		if v then
+			if not ncAdd("pflight", { InvokeServer = true }, onInvoke) then toast("执行器没有 hookmetamethod"); return false end
+			stateScan()
+		elseif not flightOn() then
+			ncDel("pflight")
+			st, lastS, sameN, newN, aheadN = nil, nil, 0, 0, 0
+			table.clear(fuel)
+		end
+		return true
+	end
+	local function fuelTick()
+		for i = #fuel, 1, -1 do
+			local e = fuel[i]
+			local v = e.t[e.k]
+			if type(v) ~= "number" then table.remove(fuel, i)
+			else
+				if v > e.m then e.m = v end
+				local goal = (if e.m > 1 or (e.m == 0 and not e.f) then e.m else 1) -- 比例量顶到 1 (满), 绝对量顶到见过的最大; 从没大过 0 的非比例量不动
+				if v < goal then e.t[e.k] = goal end
+			end
+		end
+	end
+	local function assist(dt)
+		local s = st
+		if not s then return end
+		if s.airborne ~= false then
+			if F.pthrust then -- 顺着当前运动方向加推力, 跟着油门走, 阻力自己封顶
+				local sp = math.sqrt(s.vx * s.vx + s.vy * s.vy + s.vz * s.vz)
+				if sp > 1 then
+					local a = 1 + nn(S.pthrust) * (type(s.throttle) == "number" and s.throttle or 1) * dt / sp
+					s.vx, s.vy, s.vz = s.vx * a, s.vy * a, s.vz * a
+				end
+			end
+			if s ~= lastS then lastS, pwx, pwy, pwz = s, s.wx, s.wy, s.wz end
+			local wx, wy, wz = s.wx, s.wy, s.wz
+			if F.presp then -- 只放大模拟器这一步加的角速度, 不逐帧连乘 (k≥2 在直接赋值式模拟里会震荡)
+				local k = math.clamp(nn(S.presp), 1, 1.9) - 1
+				wx, wy, wz = wx + (wx - pwx) * k, wy + (wy - pwy) * k, wz + (wz - pwz) * k
+			end
+			if F.plevel then -- 绕机头轴把坡度压回 0: 右/上两列转 θ, 当地铅垂线 = 位置方向 (星球在原点, |位置|-高度≈600000)
+				local r = s.r
+				local rx, ry, rz, ux, uy, uz = r[1], r[2], r[3], r[4], r[5], r[6]
+				local pl = math.sqrt(s.x * s.x + s.y * s.y + s.z * s.z)
+				if pl > 1 and type(rx) == "number" and type(ry) == "number" and type(rz) == "number" and type(ux) == "number" and type(uy) == "number" and type(uz) == "number" then
+					local bank, lift = (rx * s.x + ry * s.y + rz * s.z) / pl, (ux * s.x + uy * s.y + uz * s.z) / pl
+					if math.abs(bank) + math.abs(lift) > 0.05 then -- 机头朝正上/正下时坡度没定义, 不碰
+						local th = math.clamp(math.atan2(bank, lift) * 2.5 * dt, -0.2, 0.2)
+						local c, sn = math.cos(th), math.sin(th)
+						r[1], r[2], r[3] = rx * c - ux * sn, ry * c - uy * sn, rz * c - uz * sn
+						r[4], r[5], r[6] = ux * c + rx * sn, uy * c + ry * sn, uz * c + rz * sn
+					end
+				end
+			end
+			if wx ~= s.wx or wy ~= s.wy or wz ~= s.wz then s.wx, s.wy, s.wz = wx, wy, wz end -- 没开响应/改平时三个值原样, 不往游戏的表里白写
+			pwx, pwy, pwz = wx, wy, wz
+		end
+		if F.pfuel then fuelTick() end
+	end
 	local function planeLines(forLog)
 		local pg = me:FindFirstChildOfClass("PlayerGui")
 		local loadingGone = hadLoading and not (pg and pg:FindFirstChild("LoadingScreen"))
@@ -1866,11 +1989,29 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 			if #dg > 0 then L[#L + 1] = `-- 收增量 ({#dg} 行, 累计 {tot(got)} 条/{#got} 组)`; for _, x in ipairs(dg) do L[#L + 1] = x end end
 			logRev = maxR
 		end
+		if flightOn() then -- 开着才打, 关着不给日志添字节
+			local s = st
+			L[#L + 1] = `-- 飞行增强: 推力={tostring(F.pthrust)}/{S.pthrust} 响应={tostring(F.presp)}/{S.presp} 改平={tostring(F.plevel)} 无限油={tostring(F.pfuel)} 状态表={(s and "有" or "无")} (同表 {sameN} / 换表 {newN} / 存档更旧 {aheadN})`
+			if s then
+				L[#L + 1] = `  clock={string.format("%.1f", s.clock)} airborne={tostring(s.airborne)} throttle={tostring(s.throttle)} 速={string.format("%.1f", math.sqrt(s.vx * s.vx + s.vy * s.vy + s.vz * s.vz))} 角速=({string.format("%.3f", s.wx)},{string.format("%.3f", s.wy)},{string.format("%.3f", s.wz)}) levels={fmt(s.levels)}`
+				local n = 0
+				for k, t in pairs(s.tanks) do
+					n += 1
+					if n > 2 then break end
+					L[#L + 1] = `  tanks.{k}={fmt(t, 0, 300)}`
+				end
+				for i = 1, math.min(#fuel, 10) do
+					local e = fuel[i]
+					L[#L + 1] = `  钉[{i}] {e.n} = {tostring(e.t[e.k])} (见过最大 {e.m})`
+				end
+			end
+		end
 		return L
 	end
 
 	feature{ kind = "page", id = "plane", tab = "机", info = function()
 		return `飞机={#planes} Remote={#remotes} 发={tot(sent)}/{#sent}组 收={tot(got)}/{#got}组 侦听={tostring(F.spy)} 收={tostring(F.watch)} 全录={tostring(F.pall)}`
+			.. (flightOn() and ` 推/响/平/油={tostring(F.pthrust)}/{tostring(F.presp)}/{tostring(F.plevel)}/{tostring(F.pfuel)} 表={(st and "有" or "无")}` or "")
 	end }
 	feature{ kind = "btn", label = "重扫", fn = scan }
 	feature{ kind = "btn", label = "写报告", fn = function() scan(); if dumpNow then dumpNow() end end }
@@ -1880,6 +2021,15 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 	feature{ key = "pgc", save = "pgc", def = true, label = "抓GC表" }
 	feature{ key = "autoscan", label = "自动 5s", loop = scan, every = 5 }
 	feature{ kind = "btn", label = "清空记录", fn = function() table.clear(sent); table.clear(got); table.clear(sentIdx); table.clear(gotIdx); logRev = rev end }
+	feature{ key = "pthrust", label = "推力", num = { "pthrust", 30 }, set = setFlight }
+	feature{ key = "presp", label = "响应", num = { "presp", 1.5 }, set = setFlight }
+	feature{ kind = "hold", key = "plevel", label = "按住改平", set = setFlight }
+	feature{ key = "pfuel", label = "无限油", set = setFlight }
+	feature{ kind = "tick", tick = function(dt) -- 出错就把状态表丢掉, 等下一次存档或 GC 扫描重新认领, 不每帧刷错误
+		if not flightOn() then return end
+		local ok, err = pcall(assist, dt)
+		if not ok then st, lastS = nil, nil; table.clear(fuel); warn(`[Selfblox] 飞行增强: {tostring(err)}`) end
+	end, loop = function() stateScan(); if F.pfuel then fuelScan() end end, every = 5 }
 	feature{ kind = "text", key = "plane_status", label = "Wing It 全录就绪: 开 志→录制+录明细 或点 写报告", init = function()
 		if F.spy and not setSpy(true) then F.spy = false; if W.spy then W.spy(false, true) end end
 		on(RS.DescendantAdded, function(d) if isRemote(d) and wantRemote(d) then if not table.find(remotes, d) then remotes[#remotes + 1] = d end; attachRemote(d) end end)

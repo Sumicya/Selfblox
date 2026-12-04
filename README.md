@@ -16,7 +16,7 @@
 | 漂 | `drift` | 人物 `VectorForce` 持续前推，自动读取当前朝向 |
 | 显 | `hud` | 顶部数据条（延迟、帧率、内存、时间、人数、坐标）、速度箭头与玩家 ESP（原生 `Highlight` 与名牌距离） |
 | 志 | `log` | 配置与全部模块状态持续追加 `Selfblox_log.txt`（默认开启 `25MB切片` 按 `24000KB` 自动切分为 `Selfblox_log_001.txt`、`Selfblox_log_002.txt` 等），提供「录明细」开关将全部检测细节增量记入日志，「诊断打包」写入统一快照 `selfblox_dump.txt` 并复制剪贴板 |
-| 机 | `plane` | 针对 Wing It 的全量侦察与录制：默认开启全量 Remote 收发侦听（按 Remote+目标折叠，动态新增自动挂载）、识别 `RemotePlanes` 与机库/飞行机体（质量/零件直方图/属性）、提取 `PlaneBuilderEdge` 等界面实时读数与只读 `getgc` 气动/配置表，接入 `Selfblox_log.txt` 与 `selfblox_dump.txt` |
+| 机 | `plane` | 针对 Wing It 的全量侦察与录制：默认开启全量 Remote 收发侦听（按 Remote+目标折叠，动态新增自动挂载）、识别 `RemotePlanes` 与机库/飞行机体（质量/零件直方图/属性）、提取 `PlaneBuilderEdge` 等界面实时读数与只读 `getgc` 气动/配置表，接入 `Selfblox_log.txt` 与 `selfblox_dump.txt`；另提供飞行增强（推力 / 响应 / 按住改平）与无限油，直接改游戏自己的飞行状态表，不发包 |
 | 抓 | `grab` | 按范围三档（散件 / 带属性 / 全部）与推法三档（自动 / 只写速度 / 只搬位）拉近周边部件，批量触发启用中的 `ProximityPrompt` 并按关键字点击界面按钮 |
 | 弹 | `aim` | 对刚生成的实体弹丸做方向偏转追踪，支持转向速率、视角锥、射程、同时追踪数量、寿命、最低速度、生成半径、提前量、目标部位与队友过滤 |
 
@@ -42,6 +42,7 @@ _G.SB = { spd = 60, flyspd = 120, hornkey = "H", only = { "moc", "gun", "sibs" }
 | `logint` `logmax` | 2 0 | 日志间隔秒 / 自定义切片上限 KB（`0` 时按 `logslice` 自动按 `24000KB` 切片） |
 | `rec` `logdetail` `logslice` | false false true | 持续录制开关 / 录明细开关 / 25MB 自动切片开关 |
 | `pall` `pspy` `pwatch` `pgc` | true true true true | Wing It 飞机页：全录 Remote / 发侦听 / 收侦听 / 抓 GC 气动表 |
+| `pthrust` `presp` | 30 1.5 | 飞机页：推力（格/秒²，随油门）/ 响应倍率（1–1.9） |
 | `gradius` `gspeed` `gscan` | 40 60 300 | 抓取半径 / 拉力 / 诊断扫描半径 |
 | `grange` `gmode` `gkey` | `loose` `auto` 空 | 抓取范围 `loose` `attr` `all` / 推法 `auto` `vel` `frame` / 点按钮关键字 |
 | `bhome` `bteam` `bpart` | false true `core` | 弹丸追踪开关 / 忽略队友 / 瞄 `core` 身体或 `head` 头 |
@@ -55,6 +56,7 @@ _G.SB = { spd = 60, flyspd = 120, hornkey = "H", only = { "moc", "gun", "sibs" }
 - `gun` 子弹穿墙与 `plane` 发侦听共用单一 `__namecall` 钩子，最后一个模块关闭后才还原原元方法。`gun` 的 `getgc` 深改依赖执行器提供 `getgc`，缺失时只回填 Value 与属性。
 - 服务端权威弹药或服务端判定命中的游戏中，本地弹药回填、射线穿墙与弹丸速度改写不会改变服务端裁决。射线武器没有实体弹丸，需开启「录明细」长时录制或打包 `selfblox_dump.txt` 定向分析。
 - 车、漂移与飞机侦察依赖目标游戏的座位、`Root` 命名与 Remote 结构。车「穿墙」仅按零件名识别轮子，全车未匹配到轮名时退回保留最低处碰撞块。
+- 飞机页的飞行增强与无限油改的是客户端模拟状态表（从 `CargoRemote` 存档参数拿到，或按形状在 `getgc` 里找到）：推力沿当前速度方向加加速度并随油门缩放；响应只放大模拟器每步加的角速度；按住改平绕机头轴把坡度压回 0；无限油把 `levels` 与各油箱里的油量钉在见过的最大值。游戏换了状态表结构、或服务端校验油量与速度时，这四项不生效或被服务端拒绝。四个开关不存盘，每次启动默认关。
 - 仓库不带假引擎替身，功能行为以 Delta 真机实测为准。使用执行器违反 Roblox 服务条款，脚本按原样提供，风险由使用者自行承担。
 
 ### 许可证
