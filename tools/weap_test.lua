@@ -10,6 +10,8 @@
 --   · 自己的 Design JSON 走一遍真编码 / 解码 (段里靠 JSON 认自己的设计表)
 --   · GC: 自己的活设计表、别人的设计表、三张只差一个字段的同款表、冻结的同款设计表、几张带弹药键的表、噪声表; 表只在 getgc(true) 那份里 (真机上 false 那份一张表都没有)
 --   · 名字调用钩子: 假 Remote 的 FireServer / InvokeServer 都过一遍段里登记的 handler (返回值非 nil 才顶替), 再落到假实现上
+--   · 武器诊断: PlaneNet.Weapons (开火会让几张表跟着变: 弹药数 / 挂点表 / 机炮热量 / 设计表 lostMask, 外加一张只变小数、跟武器无关的表);
+--     task.delay 不立刻跑, 排进队列, 下一次 C.tick / C.flush 才跑 (真机上也是开火之后 0.4 秒才拍第二张)
 
 -- ───────── selfblox.lua 里的原样小工具 (fmt) ─────────
 local function myTypeof(v)
@@ -164,6 +166,7 @@ local DESIGN = {
 		{ kind = "bomb", size = "mk84", uid = 30, on = "wing", wing = 1, symmetry = 2, station = 0.5, chord = 0.75 },
 		{ kind = "flares", size = "dispenser", flareKind = "large", host = 2, on = "fuselage", symmetry = 2, station = 0.6 },
 		{ kind = "airbrake", size = "medium", uid = 9, on = "wing", wing = 1, symmetry = 2, station = 0.39 },
+		{ kind = "rocketpod", size = "lau68", uid = 40, on = "wing", wing = 1, symmetry = 2, station = 0.6, chord = 0.5 },
 	},
 	fuselage = { squareness = 2, length = 16.885, sections = {
 		{ kind = "nose", size = "1.25", length = 4.3, fuel = "liquid", cargo = 0, fill = 1 },
@@ -179,7 +182,7 @@ local OTHER = {
 
 local function newWorld(o)
 	o = o or {}
-	local W = { t = 100, uiLog = {}, rearmResult = true, jsonBad = o.jsonBad == true }
+	local W = { t = 100, uiLog = {}, rearmResult = true, jsonBad = o.jsonBad == true, pending = {} }
 	local handler
 	function W.nc(self, m, ...) -- 名字调用: 先过段里登记的 handler (返回值非 nil 才顶替), 再落到假实现
 		if handler and handler.methods[m] then
@@ -188,12 +191,21 @@ local function newWorld(o)
 		end
 		local a = table.pack(...)
 		self.calls[#self.calls + 1] = a
+		if self.Name == "Weapons" and a[1] == "bomb" then -- 开一炮: 游戏自己的状态跟着变 (诊断要认的就是这些)
+			W.stores.bomb = 1 -- 整数
+			W.mounts["4:1"] = true -- 新增的键
+			W.gunState.heat = 0.7 -- 带武器字样的表里的小数
+			W.design.radials[4].lostMask = 1 -- 设计表上多出来的 lostMask
+			W.phys.speed = 101.5 -- 跟武器无关的小数: 不该列
+			W.noise1.a = nil -- 跟武器无关、键没了: 该列
+		end
 		if m == "InvokeServer" then return W.rearmResult end
 	end
 	W.RS = newInst(W, "Folder", "ReplicatedStorage")
 	W.planeNet = newInst(W, "Folder", "PlaneNet")
 	W.designRem = newInst(W, "RemoteEvent", "Design", W.planeNet)
 	W.rearmRem = newInst(W, "RemoteFunction", "Rearm", W.planeNet)
+	W.weapRem = newInst(W, "RemoteEvent", "Weapons", W.planeNet)
 	if not o.noPlaneNet then W.RS:AddChild(W.planeNet) end
 	-- 设计表: 自己发出去的 JSON / 活设计表 / 别人的 / 冻结的同款 (带 lostMask)
 	W.json = enc(DESIGN)
@@ -214,7 +226,8 @@ local function newWorld(o)
 	W.cfg = { m61 = { ammo = 1200, heat = 0.5 }, aim9x = { speed = 900 } }
 	W.misState = { remaining = 2 }
 	W.noise1, W.noise2 = { a = 1, b = { c = 2 } }, { count = 3, left = 1, ammo = "满" } -- ammo 不是数字: 探针不该报
-	W.tables = { W.design, W.other, W.twinUid, W.twinSize, W.twinKind, W.frozen, W.gunState, W.cfg, W.misState, W.noise1, W.noise2 }
+	W.stores, W.mounts, W.phys = { bomb = 2, missile = 2, gun = 1200 }, {}, { speed = 100.5 } -- 弹药表 / 挂点表 / 只管速度的表
+	W.tables = { W.design, W.other, W.twinUid, W.twinSize, W.twinKind, W.frozen, W.gunState, W.cfg, W.misState, W.noise1, W.noise2, W.stores, W.mounts, W.phys }
 	if o.many then for i = 1, 60 do W.tables[#W.tables + 1] = { ammo = i } end end
 	function W.getgc(inc)
 		if not inc then return { 1, "x", true, W.t } end -- 真机: getgc(false) 里一张表都没有
@@ -289,7 +302,7 @@ local function newCase(o)
 		warn = function(s) warns[#warns + 1] = s end,
 		os = { clock = function() return W.t end },
 		getgc = getgc,
-		task = { spawn = function(fn) fn() end },
+		task = { spawn = function(fn) fn() end, delay = function(_, fn) W.pending[#W.pending + 1] = fn end },
 	})
 	local C = { W = W, F = F, S = S, WUI = WUI, FEATS = FEATS, toasts = toasts, warns = warns, weapStatus = st }
 	function C.feat(key, kind)
@@ -322,8 +335,14 @@ local function newCase(o)
 		end
 		error("没有按钮 " .. label)
 	end
+	function C.flush() -- 排队中的 task.delay 到点了
+		local q = W.pending
+		W.pending = {}
+		for _, f in ipairs(q) do f() end
+	end
 	function C.tick(dt)
 		dt = dt or 1 / 60
+		if #W.pending > 0 then C.flush() end
 		for _, e in ipairs(FEATS) do if e.kind == "tick" and e.tick then e.tick(dt) end end
 		W.t += dt
 	end
@@ -422,6 +441,20 @@ do
 	W.design.radials[1].lostMask = 3
 	C.tick()
 	check("B12 活表换了一张: 新表清掉, 旧表不再碰", W.design.radials[1].lostMask == nil and old.radials[1].lostMask == 3)
+end
+
+do -- 火箭巢 (真机上 133 那架飞机挂的是 lau68, 当时没归任何开关)
+	local C = newCase()
+	local W = C.W
+	C.fire(W.designRem, W.json, nil, nil)
+	C.setToggle("wmissile", true)
+	C.run(160)
+	W.design.radials[7].lostMask = 3 -- 第 7 个挂点: 火箭巢 lau68 (真机上 133 那架飞机挂的就是它, 当时没归任何开关)
+	C.tick()
+	check("B13 火箭巢只开导弹: 不动", W.design.radials[7].lostMask == 3)
+	C.setToggle("wammo", true)
+	C.tick()
+	check("B14 火箭巢归子弹: 开子弹就清掉", W.design.radials[7].lostMask == nil)
 end
 
 print("── C 总开关")
@@ -532,6 +565,73 @@ do
 	check("G1 Design JSON 里没有 radials: 不认成自己的设计", C.has("weap", "设计=未认"))
 	C.fire(C.W.designRem, C.W.json, nil, nil)
 	check("G2 之后真发了 Design: 认上", C.has("weap", "设计=已认"))
+end
+
+print("── H 武器诊断 (开一炮前后差在哪)")
+do
+	local C = newCase()
+	local W, F = C.W, C.F
+	C.fire(W.designRem, W.json, nil, nil) -- 起飞: 认下自己的设计 (挂点号 4:1 才会算武器字样)
+	check("H1 诊断默认关", F.wdiag == false)
+	C.setToggle("wdiag", true)
+	check("H2 开诊断: 快照 A 拍好, toast 报张数", F.wdiag == true and C.lastToast():find("拍了", 1, true) ~= nil and C.has("weap", "诊断 A: GC 表"), C.lastToast())
+	check("H3 还没开火: 先列带武器字样的表 (短的在前)", C.has("weap", "  热 ") and C.has("weap", "bomb=2"), table.concat(C.lines("weap"), " | "):sub(1, 300))
+	C.fire(W.weapRem, "bomb", 1, "mk84", 0, 0, 0, "4:1")
+	check("H4 开火那一刻不拍第二张 (0.4 秒后)", not C.has("weap", "诊断 B"))
+	C.tick()
+	check("H5 第二张拍完: 开关自己灭, toast 报变了几张", F.wdiag == false and C.lastToast():find("开火 bomb 前后变了", 1, true) ~= nil, C.lastToast())
+	check("H6 弹药数 / 挂点 / 热量 / 设计表 lostMask 都列出来", C.has("weap", "bomb: 2 → 1") and C.has("weap", "4:1: ∅ → true") and C.has("weap", "heat: 0 → 0.7") and C.has("weap", "radials.4.lostMask: ∅ → 1"), table.concat(C.lines("weap"), " | "):sub(1, 700))
+	check("H7 跟武器无关的小数不列; 键没了要列", not C.has("weap", "speed: 100.5 → 101.5") and C.has("weap", "a: 1 → ∅"))
+	check("H8 开火没有顶替调用, 没有 warn", #W.weapRem.calls == 1 and #C.warns == 0, table.concat(C.warns, " | "))
+	local before = table.concat(C.lines("weap"), " | ")
+	C.fire(W.weapRem, "bomb", 1, "mk84", 0, 0, 0, "4:1") -- 诊断关着: 再开一炮不拍
+	C.tick()
+	check("H9 诊断关着: 再开火什么都不做", table.concat(C.lines("weap"), " | ") == before and F.wdiag == false)
+	C.setToggle("wdiag", true)
+	C.setToggle("wdiag", false)
+	check("H10 手动关掉: 快照丢掉", F.wdiag == false)
+end
+do
+	local C = newCase()
+	C.fire(C.W.designRem, C.W.json, nil, nil)
+	C.setToggle("wdiag", true)
+	C.fire(C.W.weapRem, "flares", 1) -- 干扰弹不算开火
+	C.tick()
+	check("H11 干扰弹 / 命中回报不算开火", not C.has("weap", "诊断 B"))
+	C.fire(C.W.weapRem, "blast", 1) -- 炸弹炸了之后的回报, 不是开火
+	C.tick()
+	check("H12 爆炸回报也不算开火", not C.has("weap", "诊断 B"))
+	C.fire(C.W.weapRem, "launch", 1) -- 真机上还没见过导弹用哪个词: 没见过的首参一律当开火
+	C.tick()
+	check("H13 没见过的首参也当开火 (免得导弹的动词猜错)", C.has("weap", "诊断 B: 开火 launch"))
+end
+do
+	local C = newCase()
+	C.fire(C.W.designRem, C.W.json, nil, nil)
+	C.setToggle("wdiag", true)
+	C.W.t += 121 -- 假时钟直接拨 2 分钟
+	C.flush()
+	check("H14 2 分钟没开火: 快照丢掉, 开关弹回关", C.F.wdiag == false and C.lastToast():find("2 分钟没开火", 1, true) ~= nil, C.lastToast())
+	C.fire(C.W.weapRem, "bomb", 1)
+	C.flush()
+	check("H15 快照丢了之后开火: 不拍", not C.has("weap", "诊断 B"))
+end
+do
+	local C = newCase({ noGetgc = true })
+	C.setToggle("wdiag", true)
+	check("H16 没有 getgc: 开关弹回关 + toast", C.F.wdiag == false and C.lastToast():find("getgc", 1, true) ~= nil and #C.warns == 0, C.lastToast())
+end
+do
+	local C = newCase({ gcThrows = true })
+	C.setToggle("wdiag", true)
+	check("H17 getgc 抛错: 开关弹回关, 不炸", C.F.wdiag == false and C.lastToast():find("getgc", 1, true) ~= nil and #C.warns == 0, C.lastToast() .. " | " .. table.concat(C.warns, " | "))
+end
+do
+	local C = newCase()
+	C.W.rearmRem:InvokeServer("slot", 12, true) -- 游戏自己调了一次补弹 (带参数)
+	check("H18 游戏自己调 Rearm: 参数记进探针输出", C.has("weap", 'Rearm 调用: InvokeServer 3 个参数 "slot" 12'), table.concat(C.lines("weap"), " | "))
+	C.btn("补弹")
+	check("H19 补弹按钮: 也记一行 (0 个参数)", C.has("weap", "Rearm 调用: InvokeServer 0 个参数"))
 end
 
 print(`weap self-test: {NOK} ok, {NFAIL} FAIL`)

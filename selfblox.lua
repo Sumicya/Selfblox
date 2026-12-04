@@ -15,7 +15,7 @@
 
 -- 约定:  一个功能 = 一个顶层函数 + 清单里一行 feature{}; 原生属性优先; 语法基线是 Luau (字符串插值 / 复合赋值 / if 表达式), Lua 5.4 解析不了。
 
-local VERSION = "26.12.4.6.133" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
+local VERSION = "26.12.4.7.134" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -2545,21 +2545,39 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 
 	local function installWeapons() -- ═════════ 武: 无限导弹 / 无限子弹 / 无限炸弹 / 无限武器 ═════════
 		-- 真机日志 (Selfblox_log-6, 26.12.4.3.130): 自己发出去的 Design JSON 里 radials[] 带 kind / size / uid / symmetry, 不带 lostMask; 别人的飞机同名字段带 lostMask (已经打掉的挂点位掩码); 机身段 fuselage.sections[] 里还能带 {"missile":"aim9l","missiles":2}; 补弹接口 PlaneNet.Rearm (参数未知)。
-		-- 做法: 开关开着时, 每帧把 GC 里「跟自己发出去的 Design 同一份」的设计表上、对应 kind 的 lostMask 清掉 (没丢 = 不带这个字段), 带 missile 的机身段拉回起飞时的 missiles 并清掉 lostMask; 弹药数和机炮热量在哪张表日志答不了, 不猜着钉, 「探针」只把带这些键的表打进日志。
+		-- 133 真机 (selfblox_dump + Selfblox_log-7): 三个开关全开, 设计=已认, 表 1; 10:02 丢了 2 颗炸弹 14 发火箭, 界面上的弹药数 2→1 / 14→4, 写 0 —— 钉住的那张设计表上根本没出现 lostMask。别人的设计里 radials[].lostMask 照旧有 (GigaSigma 的导弹全是 3), 说明「自己这份」的弹药状态不在这张表上, 或者不是 lostMask 这个字段。
+		-- 做法: 开关开着时, 每帧把 GC 里「跟自己发出去的 Design 同一份」的设计表上、对应 kind 的 lostMask 清掉 (没丢 = 不带这个字段), 带 missile 的机身段拉回起飞时的 missiles 并清掉 lostMask; 弹药数和机炮热量在哪张表日志答不了, 不猜着钉: 「探针」把带这些键的表打进日志, 「武器诊断」开一炮前后各拍一张快照, 把变了的表列出来。
 		-- 服务器认不认客户端这份表未验证: 认了就是无限; 不认就只剩「补弹」按钮 (调游戏自己的 Rearm) 管用。shortcut: 只扫 getgc(true) (真机上只有这份给表), 换了执行器表 0 就两份都扫。
-		local KIND = { missile = "wmissile", gun = "wammo", gunpod = "wammo", bomb = "wbomb" } -- 设计表里的 kind → 哪个开关管它
+		local KIND = { missile = "wmissile", gun = "wammo", gunpod = "wammo", rocketpod = "wammo", bomb = "wbomb" } -- 设计表里的 kind → 哪个开关管它 (火箭巢算子弹)
 		local SUB = { "wmissile", "wammo", "wbomb" } -- 三个分开关; 总开关 wall = 三个都开
 		local KEYS = { "ammo", "rounds", "magazine", "clip", "shots", "heat", "overheat", "missiles", "bombs" } -- 探针认「弹药数字可能在这张表里」
 		local own, pinned, notes = nil, {}, {} -- 自己发出去的 Design 解码结果 / GC 里认成同一份的表 / 探针输出
 		local dirty, lastScan, scanN, wr, acc, hooked = true, -1e9, 0, 0, 0, false
 		ownTbl[pinned], ownTbl[notes] = true, true
+		local FIRE = { bomb = true, rockets = true, rocket = true, launch = true, missile = true, trigger = true, gun = true, guns = true, torpedo = true, rail = true } -- 自己开火时 Weapons:FireServer 的首参 (武器诊断用)
+		local NOFIRE = { blast = true, rocketHits = true, flares = true, chaff = true, radars = true, radar = true, radarLocks = true, seeker = true, hit = true, hits = true, kill = true, burning = true, sputter = true } -- 这些首参不是开火 (真机日志里见过的: bomb / blast / rockets / rocketHits / flares / trigger)
+		local snapA, attrA, shotVerb, snapAt, finishDiag = nil, nil, nil, 0, nil -- 诊断快照 A / 飞机属性快照 / 已经开的那一炮 / 快照时刻 / 拍第二张 (下面才赋值; 钩子里先引用, 所以先声明)
+		local function note(s) if #notes < 320 then notes[#notes + 1] = s end end
 
 		local function hook() -- 记下自己发出去的 Design (起飞那一刻): 之后靠它认 GC 里同一份的表
 			if hooked then return true end
 			hooked = ncAdd("weap", { FireServer = true, InvokeServer = true }, function(self, m, ...)
-				if self.Name ~= "Design" then return end
-				local ok, d = pcall(Http.JSONDecode, Http, (...))
-				if ok and type(d) == "table" and type(rawget(d, "radials")) == "table" then own = d; ownTbl[d] = true; dirty = true end
+				if self.Name == "Design" then
+					local ok, d = pcall(Http.JSONDecode, Http, (...))
+					if ok and type(d) == "table" and type(rawget(d, "radials")) == "table" then own = d; ownTbl[d] = true; dirty = true end
+				elseif self.Name == "Weapons" and m == "FireServer" then
+					local v = (...)
+					if type(v) == "string" and (FIRE[v] or not NOFIRE[v]) and snapA and not shotVerb then -- 诊断开着: 这一炮之后再拍一张 (没见过的首参也当开火, 免得导弹的动词猜错)
+						shotVerb = v
+						task.delay(0.4, function()
+							local ok, err = pcall(finishDiag)
+							if not ok then warn(`[Selfblox] 武器诊断: {tostring(err)}`) end
+						end)
+					end
+				elseif self.Name == "Rearm" then -- 游戏自己 (或 补弹 按钮) 调了一次: 参数记下来
+					local a = table.pack(...)
+					note(`Rearm 调用: {m} {a.n} 个参数 {fmt(a[1], 0, 60)} {fmt(a[2], 0, 60)}`)
+				end
 			end)
 			return hooked
 		end
@@ -2628,6 +2646,178 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 			end
 			if #notes == 0 then notes[1] = "没有表带这些键: " .. table.concat(KEYS, " ") end
 		end
+		-- ── 武器诊断: 弹药数存在哪张表里, 日志答不了。133 真机: 三个开关全开, 丢了 2 颗炸弹 14 发火箭, 写 0, 钉住的设计表上没出现 lostMask。
+		--    做法: 开「武器诊断」拍一张快照 A, 自己开一炮 0.4 秒后拍 B, 把变了的表 (新增 / 消失 / 布尔 / 字符串 / 整数; 带武器字样的表连小数也列) 写进探针输出。
+		local WORDS = { lostMask = true, radials = true, ammo = true, rounds = true, magazine = true, clip = true, shots = true, heat = true, overheat = true, missiles = true, bombs = true, rockets = true, guns = true, bomb = true, missile = true, gun = true, rocket = true, spent = true, used = true, charges = true, stores = true, armament = true, weapons = true, mounts = true, pods = true, flares = true, chaff = true, trigger = true, count = true, left = true, remaining = true } -- 带这些字样的表算「像武器状态」
+		local LIM = 120 -- 一张表最多摊开这么多条; 超过只记条数和校验和
+		local function words() -- 通用武器字样 + 这架飞机的武器名 + 挂点号 ("3:1" = 第 3 个径向的第 1 个挂点); 返回 (精确字样表, 自己的武器名列表)
+			local w, mine, rs = {}, {}, rawget(own or {}, "radials")
+			for k in pairs(WORDS) do w[k] = true end
+			if type(rs) == "table" then
+				for i, r in ipairs(rs) do
+					if type(r) == "table" then
+						for _, k in ipairs({ "kind", "size" }) do local x = rawget(r, k); if type(x) == "string" then w[x] = true; if not table.find(mine, x) then mine[#mine + 1] = x end end end
+						local uid = tonumber(rawget(r, "uid"))
+						for j = 1, tonumber(rawget(r, "symmetry")) or 1 do w[`{i}:{j}`] = true; if uid then w[`{uid}:{j}`] = true end end
+					end
+				end
+			end
+			return w, mine
+		end
+		local function sig(t, wd, mine) -- 一张表的指纹: "路径\2值" 用 \1 连起来 (层与层之间 \3); 带武器字样前面加 !; 超过 LIM 条只记 "#条数:校验和"
+			local parts, n, h, hot = {}, 0, 0, false
+			local function walk(x, pre, d)
+				for k, v in next, x do
+					n += 1
+					local p = pre .. (type(k) == "table" and tostring(k) or k)
+					local tv = type(v)
+					if type(k) == "string" and not hot then -- 键名带武器字样 (ammo=200 这种全数字的表也认)
+						if wd[k] then hot = true else for _, w in ipairs(mine) do if k:find(w, 1, true) then hot = true; break end end end
+					end
+					if tv == "number" or tv == "boolean" then
+						local s = tostring(v)
+						h = (h * 31 + #s + s:byte(1) + s:byte(math.ceil(#s / 2)) + s:byte(-1)) % 1000003
+						if n <= LIM then parts[#parts + 1] = p .. "\2" .. s end
+					elseif tv == "string" then
+						if wd[v] then hot = true end
+						h = (h * 31 + #v) % 1000003
+						if n <= LIM then parts[#parts + 1] = p .. "\2" .. v:gsub("%c", "?") end
+					elseif tv == "table" then
+						if d > 0 then walk(v, p .. "\3", d - 1) end
+					else
+						h = (h * 31 + 7) % 1000003
+						if n <= LIM then parts[#parts + 1] = p .. "\2" .. typeof(v) .. ":" .. tostring(v):sub(1, 24) end
+					end
+				end
+			end
+			walk(t, "", 3)
+			return (hot and "!" or "") .. (n > LIM and "#" .. n .. ":" .. h or table.concat(parts, "\1"))
+		end
+		local function takeSnap() -- GC 里每张表一条指纹 (自己的表不算)
+			local ok, gc = pcall(getgc, true)
+			if not ok or type(gc) ~= "table" then return nil end
+			local wd, mine = words()
+			local snap = { v = {}, n = 0, hot = 0 }
+			ownTbl[snap], ownTbl[snap.v] = true, true
+			for _, o in ipairs(gc) do
+				if type(o) == "table" and not ownTbl[o] then
+					local ok2, s = pcall(sig, o, wd, mine)
+					if ok2 then
+						snap.v[o] = s; snap.n += 1
+						if s:sub(1, 1) == "!" then snap.hot += 1 end
+					end
+				end
+			end
+			return snap
+		end
+		local function attrSnap() -- 自己飞机每个部件的属性 (弹药也可能挂在部件上); 返回 (路径.属性 = 值, 条数)
+			local m, n = {}, 0
+			for _, p in ipairs(planes or {}) do
+				if p.mine and typeof(p.model) == "Instance" then
+					for _, d in ipairs(p.model:GetDescendants()) do
+						local ok, at = pcall(d.GetAttributes, d)
+						if ok and next(at) ~= nil then
+							local path = d:GetFullName()
+							for k, v in pairs(at) do m[path .. "." .. k] = tostring(v); n += 1 end
+						end
+					end
+				end
+			end
+			return m, n
+		end
+		local function unsig(s) -- 指纹 → { 路径 = 值 }; 大表返回 nil
+			if s:sub(1, 1) == "#" or s:sub(2, 2) == "#" then return nil end -- 大表: "#条数:校验和" (前面可能还有一个 !)
+			local m = {}
+			for e in s:gmatch("[^\1]+") do
+				local p, v = e:match("^(.-)\2(.*)$")
+				if p then m[p:sub(1, 1) == "!" and p:sub(2) or p] = v end -- 最前面那个 ! 是「带武器字样」标记, 粘在第一条路径上, 去掉
+			end
+			return m
+		end
+		local function show(v) return v == nil and "∅" or (#v > 48 and v:sub(1, 48) .. "…" or v) end
+		local function report(A, B, verb, out) -- 两张快照的差 → out; 返回变了的表数
+			local rows, quiet = {}, 0
+			for t, s in pairs(B.v) do
+				local a = A.v[t]
+				if a and a ~= s then
+					local da, db = unsig(a), unsig(s)
+					local hot = s:sub(1, 1) == "!"
+					local sc, det = hot and 50 or 0, {}
+					if da and db then
+						local diff = false
+						for p, x in pairs(da) do
+							if db[p] ~= x then diff = true end
+						end
+						for p in pairs(db) do if da[p] == nil then diff = true end end
+						if not diff then continue end -- 只是遍历顺序变了 (加键会触发重排), 内容没变
+						for p, x in pairs(da) do
+							local y = db[p]
+							if y == nil then sc += 10; det[#det + 1] = `{(p:gsub("\3", "."))}: {show(x)} → ∅`
+							elseif y ~= x then
+								local both = tonumber(x) and tonumber(y)
+								local k = both and ((x:match("^-?%d+$") and y:match("^-?%d+$")) and "整数" or "小数") or "改"
+								if k ~= "小数" or hot then
+									sc += k == "整数" and 3 or 10
+									det[#det + 1] = `{(p:gsub("\3", "."))}: {show(x)} → {show(y)}`
+								end
+							end
+						end
+						for p, y in pairs(db) do if da[p] == nil then sc += 10; det[#det + 1] = `{(p:gsub("\3", "."))}: ∅ → {show(y)}` end end
+					else
+						sc += 1; det[1] = `大表 {show(a)} → {show(s)}`
+					end
+					if sc == 0 then quiet += 1 else rows[#rows + 1] = { sc = sc, hot = hot, det = det } end
+				end
+			end
+			table.sort(rows, function(x, y) return x.sc > y.sc end)
+			out[#out + 1] = `诊断 B: 开火 {verb} 0.4 秒后变了 {#rows + quiet} 张表 (按可疑程度列前 30; 另有 {quiet} 张只是不带武器字样的小数在变, 没列)`
+			for i = 1, math.min(#rows, 30) do
+				local r = rows[i]
+				out[#out + 1] = ` 变[{i}] {r.hot and "带武器字样 " or ""}分{r.sc}`
+				for j = 1, math.min(#r.det, 6) do out[#out + 1] = "    " .. r.det[j] end
+				if #r.det > 6 then out[#out + 1] = `    …另 {#r.det - 6} 条` end
+			end
+			return #rows + quiet
+		end
+		local hotA = {} -- A 快照里带武器字样的表 (短的在前, 最多 25 条)
+		local function hotLine(s) return "  热 " .. s:sub(2, 280):gsub("[\1\3]", " "):gsub("\2", "=") end
+		local function startDiag()
+			local A = takeSnap()
+			if not A then return false end
+			snapA, shotVerb, snapAt = A, nil, os.clock()
+			local nAttr
+			attrA, nAttr = attrSnap()
+			table.clear(hotA)
+			for _, s in pairs(A.v) do if s:sub(1, 1) == "!" then hotA[#hotA + 1] = s end end
+			table.sort(hotA, function(x, y) return #x < #y end)
+			table.clear(notes)
+			note(`诊断 A: GC 表 {A.n} 张, 带武器字样 {#hotA} 张; 飞机属性 {nAttr} 条。还没开火: 先列带武器字样的表 (短的在前, 前 25 张)`)
+			for i = 1, math.min(#hotA, 25) do note(hotLine(hotA[i])) end
+			return true
+		end
+		finishDiag = function()
+			local A, verb, AA = snapA, shotVerb or "?", attrA
+			if not A then return end
+			local B = takeSnap()
+			snapA, attrA, shotVerb = nil, nil, nil
+			local out, n = {}, 0
+			if not B then out[1] = "诊断 B: getgc 不可用" else
+				out[1] = `诊断 A: GC 表 {A.n} 张, 带武器字样 {A.hot} 张`
+				n = report(A, B, verb, out)
+				local AB, na = attrSnap(), 0
+				for k, v in pairs(AB) do if AA[k] ~= v then na += 1; if na <= 12 then out[#out + 1] = ` 属性 {k}: {show(AA[k])} → {show(v)}` end end end
+				for k, v in pairs(AA) do if AB[k] == nil then na += 1; if na <= 12 then out[#out + 1] = ` 属性 {k}: {show(v)} → ∅` end end end
+				out[#out + 1] = `飞机属性变了 {na} 条`
+				out[#out + 1] = `── A 快照里带武器字样的表 ({#hotA} 张, 短的在前, 前 25 张) ──`
+				for i = 1, math.min(#hotA, 25) do out[#out + 1] = hotLine(hotA[i]) end
+			end
+			table.clear(notes)
+			for i = 1, math.min(#out, 320) do note(out[i]) end
+			F.wdiag = false
+			if W.wdiag then W.wdiag(false, true) end
+			toast(`武器诊断: 开火 {verb} 前后变了 {n} 张表 → 点 诊断打包 看 weap`)
+		end
+
 		local function sync() -- 三个都开 = 总开关亮
 			local all = F.wmissile and F.wammo and F.wbomb
 			if F.wall ~= all then F.wall = all; if W.wall then W.wall(all, true) end end
@@ -2660,9 +2850,26 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 		feature{ key = "wammo", label = "无限子弹", set = onSub }
 		feature{ key = "wbomb", label = "无限炸弹", set = onSub }
 		feature{ key = "wall", label = "无限武器", set = onAll }
+		feature{ key = "wdiag", label = "武器诊断 (开一炮, 看差在哪)", set = function(v)
+			if not v then snapA, attrA, shotVerb = nil, nil, nil; return true end
+			if not getgc then toast("执行器没有 getgc"); return false end
+			local ok, res = pcall(startDiag)
+			if not ok then warn(`[Selfblox] 武器诊断: {tostring(res)}`); toast("武器诊断启动失败 (看日志)"); return false end
+			if not res then toast("武器诊断: getgc 不可用"); return false end
+			toast(`武器诊断: 拍了 {snapA.n} 张表 — 开一炮 (炸弹 / 火箭 / 导弹 / 机炮), 再点 诊断打包`)
+			task.delay(120, function() -- 2 分钟没开火: 快照丢掉, 开关弹回关
+				if snapA and os.clock() - snapAt > 119 then
+					snapA, attrA, shotVerb = nil, nil, nil
+					F.wdiag = false
+					if W.wdiag then W.wdiag(false, true) end
+					toast("武器诊断: 2 分钟没开火, 快照已丢")
+				end
+			end)
+			return true
+		end }
 		feature{ kind = "btn", label = "补弹", fn = rearm }
 		feature{ kind = "btn", label = "探针", fn = function() probe(); toast(`探针 {#notes} 行 → 志页开「录明细」看 weap, 或点「诊断打包」`) end }
-		feature{ kind = "text", key = "weap_status", label = "挂武器的飞机起飞后开开关; 没反应就点 探针 再发日志", init = hook, off = function() ncDel("weap") end }
+		feature{ kind = "text", key = "weap_status", label = "挂武器的飞机起飞后开开关; 没反应就开 武器诊断 开一炮, 再点 诊断打包", init = hook, off = function() ncDel("weap") end }
 		feature{ kind = "dump", key = "weap", dump = function()
 			local L = { `-- 武器: 导弹={tostring(F.wmissile)} 子弹={tostring(F.wammo)} 炸弹={tostring(F.wbomb)} {status()}` }
 			for _, x in ipairs(notes) do L[#L + 1] = "  探针 " .. x end
