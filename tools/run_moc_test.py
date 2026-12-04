@@ -54,10 +54,15 @@ def main():
         f.write(merged)
     try:
         print("「动」段 %d 行 → %s" % (section.count("\n") + 1, path))
-        r = subprocess.run([args.luau, path], cwd=ROOT)
+        r = subprocess.run([args.luau, path], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+        sys.stdout.write(r.stdout)
         if r.returncode != 0:
             print("luau 退出码 %d" % r.returncode)
-        return 0 if r.returncode == 0 else 1
+            return 1
+        if "MOC_OK" not in r.stdout: # 自测跑完但有失败项时 luau 自己还是退出 0, 所以退出码不够, 还得看有没有打印 OK 标记
+            print("自测没打印 MOC_OK: 有失败项")
+            return 1
+        return 0
     finally:
         if args.keep:
             print("保留: " + path)
