@@ -7,8 +7,9 @@
 --   · 摇杆状态: 手指在不在屏上 (joy 触摸) / 测试强制推 (gamePush) / 松手后游戏还要拖 lag 秒才归零 / stuck = 永不归零
 --   · 物理步: 脚本写进 AssemblyLinearVelocity 的速度 和 Humanoid 想走的那一步 (WalkSpeed × MoveDirection) 取大者 ——
 --     脚本在物理步前后清零, 拦不住 Humanoid 在物理步里已经走出去的那一步; 只有物理步之前把 MoveDirection 清掉 (钉住) 才停得住
---   · 触摸: TouchStarted / TouchMoved / TouchEnded 三个信号 + GetTouchesInProgress (noEnded = 故意漏掉 TouchEnded)
---   · 键鼠 / 手柄: KeyboardInputBegan / GamepadInputBegan / GamepadInputChanged 三个信号 (只用来记"最近一次输入是谁")
+--   · 触摸: TouchStarted / TouchMoved / TouchEnded 三个信号 (noUIS = 一个信号都没有)
+--   · 键鼠 / 手柄: InputBegan (UserInputType 不是 Touch 就算键鼠 / 手柄; 只用来记"最近一次输入是谁")
+--   · 假 UserInputService 取不存在的成员直接抛错, 跟真引擎一样 (131 就是死在 UserInputService.KeyboardInputBegan 上)
 
 -- ───────── 桩: Vector3 / CFrame (表, 带元表; 「动」段不靠 typeof 认它们) ─────────
 local VMT = {}
@@ -50,8 +51,8 @@ end
 local function newGame(o)
 	o = o or {}
 	local G = {
-		t = 100, dt = 1 / 60, walk = o.walk or 16, lag = o.lag or 0, stuck = o.stuck == true, noEnded = o.noEnded == true,
-		-- (时钟从 100 起: 真机的 os.clock() 不会正好是 0, 0/0 会让"最近一次输入"判成打平) lag = o.lag or 0, stuck = o.stuck == true, noEnded = o.noEnded == true,
+		t = 100, dt = 1 / 60, walk = o.walk or 16, lag = o.lag or 0, stuck = o.stuck == true,
+		-- (时钟从 100 起: 真机的 os.clock() 不会正好是 0, 0/0 会让"最近一次输入"判成打平)
 		dir = vec3(0, 0, -1), -- 游戏认的摇杆方向 (单位向量)
 		joy = nil, gamePush = false, fingerAt = -1e9, touches = {}, inTick = false,
 		pos = vec3(0, 3, 0), vel = vec3(0, 0, 0), zeroInTick = 0, moves = 0,
@@ -79,15 +80,16 @@ local function newGame(o)
 	function c:FindFirstChild(n) if n == "HumanoidRootPart" then return r end; return nil end
 	function c:IsDescendantOf() return true end
 	G.h, G.r, G.c = h, r, c
-	G.UIS = { TouchStarted = signal(), TouchMoved = signal(), TouchEnded = signal(), JumpRequest = signal(),
-		KeyboardInputBegan = signal(), GamepadInputBegan = signal(), GamepadInputChanged = signal() }
-	function G.UIS:GetTouchesInProgress() local t = {}; for _, x in ipairs(G.touches) do t[#t + 1] = x end; return t end
+	local UIS = o.noUIS and {} or { TouchStarted = signal(), TouchMoved = signal(), JumpRequest = signal(), InputBegan = signal() }
+	if not o.noUIS then UIS.TouchEnded = signal() end
+	setmetatable(UIS, { __index = function(_, k) error(k .. " is not a valid member of UserInputService") end })
+	G.UIS = UIS
 	G.RS = { PostSimulation = signal() }
 	G.vp = { X = 1000, Y = 600 }
 	G.workspace = { CurrentCamera = { ViewportSize = G.vp, CFrame = cf() }, DescendantAdded = signal(), GetDescendants = function() return {} end }
 	G.me = { Character = c, FindFirstChildOfClass = function() return nil end } -- 没有 PlayerScripts / PlayerGui: 走 MoveDirection 这一路
 	G.Lighting = { Ambient = 0, OutdoorAmbient = 0, Brightness = 1, FogEnd = 1000, GlobalShadows = true, FindFirstChildOfClass = function() return nil end }
-	local Enum = { HumanoidStateType = { Jumping = "Jumping" }, ActuatorRelativeTo = { World = "World" }, OrientationAlignmentMode = { OneAttachment = "OneAttachment" } }
+	local Enum = { HumanoidStateType = { Jumping = "Jumping" }, ActuatorRelativeTo = { World = "World" }, OrientationAlignmentMode = { OneAttachment = "OneAttachment" }, UserInputType = { Touch = "Touch" } }
 
 	function G.control() -- 游戏自己的控制脚本 (每帧在物理步之前): 手指在就推; 松手后还要拖 lag 秒才归零; stuck = 永不归零
 		if G.joy or G.gamePush then h:Move(G.dir)
@@ -100,16 +102,17 @@ local function newGame(o)
 		G.pos = vec3(G.pos.X + v.X * dt, G.pos.Y, G.pos.Z + v.Z * dt)
 	end
 	function G.touchDown(x, y, joy)
-		local i = { Position = vec3(x, y, 0) }
+		local i = { Position = vec3(x, y, 0), UserInputType = Enum.UserInputType.Touch }
 		G.touches[#G.touches + 1] = i
 		if joy ~= false then G.joy = i end
 		G.UIS.TouchStarted:Fire(i)
+		G.UIS.InputBegan:Fire(i) -- 真引擎两路都发; 段里靠 InputBegan 认出「这次输入不是触摸」
 		return i
 	end
 	function G.touchUp(i)
 		for k, x in ipairs(G.touches) do if x == i then table.remove(G.touches, k) end end
 		if G.joy == i then G.joy = nil; G.fingerAt = G.t end
-		if not G.noEnded then G.UIS.TouchEnded:Fire(i) end
+		G.UIS.TouchEnded:Fire(i)
 	end
 	function G.moved(from) return math.sqrt((G.pos.X - from.X) ^ 2 + (G.pos.Z - from.Z) ^ 2) end
 	return G, Enum
@@ -153,8 +156,9 @@ local function newCase(o)
 		Color3 = { fromRGB = function() return { R = 0, G = 0, B = 0 } end }, os = { clock = function() return G.t end },
 		Vector3 = Vector3, CFrame = CFrame, Vector2 = Vector2,
 	})
-	for _, e in ipairs(FEATS) do if e.init then e.init() end end
-	local C = { G = G, F = F, S = S, FEATS = FEATS }
+	local initFailed = {} -- 真注册表: 每个功能的 init 都 pcall, 装不上只记一笔
+	for _, e in ipairs(FEATS) do if e.init then local ok, err = pcall(e.init); if not ok then initFailed[#initFailed + 1] = tostring(err) end end end
+	local C = { G = G, F = F, S = S, FEATS = FEATS, initFailed = initFailed }
 	function C.setToggle(key, v)
 		for _, e in ipairs(FEATS) do
 			if e.key == key and (e.kind or "toggle") == "toggle" then F[key] = v; if e.set then e.set(v) end; return end
@@ -326,7 +330,7 @@ do
 	local t = C.G.touchDown(200, 450)
 	C.frame(10)
 	C.G.touchUp(t)
-	C.G.UIS.KeyboardInputBegan:Fire() -- 手指刚抬, 按了一下键盘: 现在算键鼠
+	C.G.UIS.InputBegan:Fire({ UserInputType = "KeyW" }) -- 手指刚抬, 按了一下键盘: 现在算键鼠
 	local p0 = C.G.pos
 	C.frame(20) -- 游戏还在推 (0.5 秒拖尾还没走完)
 	check("N1 摸过屏又按了键盘: 照旧跟着游戏推, 不钉", near(C.G.moved(p0), SPD * 20 / 60, 0.5) and C.G.zeroInTick == 0, d2(C.G.moved(p0)) .. " 钉" .. C.G.zeroInTick)
@@ -334,7 +338,7 @@ do
 	local C2 = newCase({})
 	C2.S.spd = SPD
 	C2.setToggle("speed", true)
-	C2.G.UIS.GamepadInputBegan:Fire()
+	C2.G.UIS.InputBegan:Fire({ UserInputType = "Gamepad1" })
 	C2.G.gamePush = true
 	local p1 = C2.G.pos
 	C2.frame(30)
@@ -367,21 +371,8 @@ do
 	check("J2 归零一帧后又推 (没有手指): 重新钉住, 一步不走", C.G.zeroInTick - z == 30 and C.G.moved(p1) < 0.01, "钉" .. (C.G.zeroInTick - z) .. " 走" .. d2(C.G.moved(p1)))
 end
 
-section("S 漏掉 TouchEnded / W walk 模式 / K 位移门兜底 / M 信息行")
+section("S W walk 模式 / K 位移门兜底 / M 信息行")
 do
-	local C = newCase({ noEnded = true })
-	C.S.spd = SPD
-	C.setToggle("speed", true)
-	local t = C.G.touchDown(200, 450)
-	local p0 = C.G.pos
-	C.frame(30)
-	check("S1 手指按着: 正常推", near(C.G.moved(p0), SPD * 0.5, 0.5), d2(C.G.moved(p0)))
-	C.G.touchUp(t) -- 故意不发 TouchEnded
-	C.G.gamePush = true
-	local p1 = C.G.pos
-	C.frame(30)
-	check("S2 TouchEnded 丢了: GetTouchesInProgress 空了就按松手算", C.G.moved(p1) < 0.01, d2(C.G.moved(p1)))
-
 	local C2 = newCase({})
 	C2.S.spd = SPD
 	C2.setToggle("speed", true)
@@ -416,6 +407,19 @@ do
 	C4.frame(5)
 	local s2 = C4.info()
 	check("M2 信息行: 松手且游戏还在推 = 指=无(0) 拦=1(1.00)", s2:find("指=无(0) 拦=1(1.00)", 1, true) ~= nil, s2:sub(1, 50))
+end
+
+section("X 加载期: UserInputService 上一个信号都没有 (131 / 132 的死法)")
+do
+	local C = newCase({ noUIS = true }) -- 段本身装不上 (取了不存在的信号没接住) 就整个崩在这里
+	check("X1 取不存在的信号直接抛错: 段照样装上, 不死", C ~= nil)
+	check("X2 装不上的功能 (无限跳的 init) 只记一笔, 不拖累别的", #C.initFailed == 1, table.concat(C.initFailed, " | "))
+	C.S.spd = SPD
+	C.setToggle("speed", true)
+	local p0 = C.G.pos
+	C.G.gamePush = true; C.frame(30)
+	check("X3 没信号时按旧路走: 游戏推就跟着推", near(C.G.moved(p0), SPD * 0.5, 0.5), d2(C.G.moved(p0)))
+	check("X4 信息行照出", C.info():find("指=有(0)", 1, true) ~= nil, C.info():sub(1, 60))
 end
 
 print(string.format("moc self-test: %d ok, %d FAIL", okN, failN))

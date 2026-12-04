@@ -10,12 +10,12 @@
 -- 用法:  loadstring(game:HttpGet("https://raw.githubusercontent.com/Sumicya/Selfblox/arena/af7b2e01-selfblox/selfblox.lua"))()
 -- 覆盖:  执行前 _G.SB = { spd = 60, flyspd = 80, only = {"moc", "sibs"} }; 优先级 _G.SB > Selfblox.json > 默认值
 -- 卸载:  _G.SB_UNLOAD() (重跑会自动先卸载); 版本: 下面的 VERSION 是唯一来源, 面板标题 / 诊断快照 / 启动打印都读它
--- 上限:  整份脚本必须小于 199,999 个字符 (Roblox 字符串属性的硬上限; 汉字算 1 个字符, UTF-8 占 3 字节)。
---        131 那版 207,434 字符在真机上没有界面, 130 那版 167,696 字符能用; 推断是执行器把脚本塞进 Script.Source 时超了上限 (没有 131 的报错, 未验证)。
---        提交前数字符数: python3 -c "print(len(open('selfblox.lua',encoding='utf-8').read()))"
+-- 上限:  整份脚本必须小于 199,999 个字符 (Roblox 字符串属性的硬上限; 汉字算 1 个字符, UTF-8 占 3 字节)。提交前数字符数: python3 -c "print(len(open('selfblox.lua',encoding='utf-8').read()))"
+-- 核对:  用到的类 / 属性 / 事件 / 方法 / 枚举 / 服务都拿官方 API dump 对过一遍 (tools/apiscan.py)。取不存在的属性本身就会抛错 —— 131 / 132 就是加载期取了 UserInputService.KeyboardInputBegan, 整份脚本没加载。
+
 -- 约定:  一个功能 = 一个顶层函数 + 清单里一行 feature{}; 原生属性优先; 语法基线是 Luau (字符串插值 / 复合赋值 / if 表达式), Lua 5.4 解析不了。
 
-local VERSION = "26.12.4.5.132" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
+local VERSION = "26.12.4.6.133" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -511,22 +511,21 @@ do -- ═════════ 动: 角色 (速度 / 飞行 / 高跳 / 旋转
 	-- 松手即停: 摇杆方向来自游戏, 什么时候归零由游戏说了算 (回中有动画、输入卡一帧, 脚本就多推一段), 所以另开一路直接数屏幕上的手指: 摇杆那半边没有手指 = 松手; 只在「最近一次输入是触摸」时启用, 「松手即停」关掉时也不拦。
 	local function stickHeld()
 		if F.joyside == "off" or lastTouchT <= lastKeyT then return true end
-		local ok, list = pcall(UIS.GetTouchesInProgress, UIS) -- 兜底: 漏掉 TouchEnded 时这里会是空的
-		if ok and type(list) == "table" then
-			if #list == 0 then table.clear(touches) else lastTouchT = os.clock() end -- 屏上有手指 = 正在用触摸 (哪怕手指不动、没有事件)
-		end
 		local v, wantLeft = viewSize(), F.joyside ~= "right"
 		for _, p in pairs(touches) do
 			if (p.X < v.X * 0.5) == wantLeft and p.Y > v.Y * 0.3 then return true end
 		end
 		return false
 	end
-	pcall(on, UIS.TouchStarted, function(i) lastTouchT = os.clock(); touches[i] = i.Position end) -- 加载期接的事件一律 pcall: 少一个信号整份脚本就死在建页之前
-	pcall(on, UIS.TouchMoved, function(i) lastTouchT = os.clock(); if not touches[i] then touches[i] = i.Position end end)
-	pcall(on, UIS.TouchEnded, function(i) lastTouchT = os.clock(); touches[i] = nil end)
-	pcall(on, UIS.KeyboardInputBegan, function() lastKeyT = os.clock() end) -- 键鼠 / 手柄: 最近一次输入不是触摸就不拦
-	pcall(on, UIS.GamepadInputBegan, function() lastKeyT = os.clock() end)
-	pcall(on, UIS.GamepadInputChanged, function() lastKeyT = os.clock() end)
+	-- 加载期接的事件: 取不存在的属性本身就会抛错 (131 / 132 就是死在 UserInputService.KeyboardInputBegan 上: pcall 包住 on 没用, 取值发生在 pcall 之前), 所以连取值一起 pcall
+	local function sig(name, fn)
+		local ok, s = pcall(function() return UIS[name] end)
+		if ok and s then pcall(on, s, fn) end
+	end
+	sig("TouchStarted", function(i) lastTouchT = os.clock(); touches[i] = i.Position end)
+	sig("TouchMoved", function(i) lastTouchT = os.clock(); if not touches[i] then touches[i] = i.Position end end)
+	sig("TouchEnded", function(i) lastTouchT = os.clock(); touches[i] = nil end)
+	sig("InputBegan", function(i) if i.UserInputType ~= Enum.UserInputType.Touch then lastKeyT = os.clock() end end) -- 键鼠 / 手柄: 最近一次输入不是触摸就不拦
 	local function doSpeed(r, h, dt)
 		local md = stick()
 		local held = stickHeld()

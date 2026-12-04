@@ -4,6 +4,19 @@
 
 - 本仓不出包，产物命名与版本号规则没有适用对象；不新增构建工作流。
 
+## 2026-12-04（v10 / 133，未上真机）
+
+- **131 / 132 没有界面的真因：加载期取了不存在的信号 `UserInputService.KeyboardInputBegan`**（`selfblox.lua` 行数 3259 → 3258，字符 170,564 → 170,457，字节 194,327 → 194,216，`VERSION` `26.12.4.5.132` → `26.12.4.6.133`）
+  - 132 的真机截图（Delta 控制台）：`KeyboardInputBegan is not a valid member of UserInputService "UserInputService"`，`Script 'LocalScript', Line 527`。
+  - v7（131）加的是 `pcall(on, UIS.KeyboardInputBegan, …)`：取属性发生在 `pcall` 之前，错误没被接住，整份脚本死在建页之前，所以没有界面。132 把它原样带了过来。
+  - **上一条的「超过 199,999 字符」是错的**：131 无界面与大小无关。字符上限本身仍然当成约束守着。
+  - 改法：加载期接的事件连取值一起 `pcall`（`sig(name, fn)`）；键鼠 / 手柄改用真实存在的 `InputBegan`（`UserInputType` 不是 `Touch` 就算）。
+  - 顺手删掉 `UserInputService:GetTouchesInProgress()` 兜底：官方 API dump（2026-12-01）里任何类都没有这个成员，真机上这一路永远走不到。
+  - 新增 `tools/apiscan.py`：拿官方 API dump 核对脚本里用到的类 / 属性 / 事件 / 方法 / 枚举 / 服务。它对 131 和 132 各报 4 处（三个信号 + `GetTouchesInProgress`；132 的 `KeyboardInputBegan` 正好在第 527 行），对 133 报 0 处。
+  - `tools/moc_test.lua` 的假 `UserInputService` 改成「取不存在的成员直接抛错」（跟真引擎一样），新增 X 组：一个信号都没有时段照样装上。用 132 的代码跑这个自测会崩；加固后 35 项全过。
+  - 验证：`luau-compile --null` 退出码 0；`python3 tools/deadscan.py` 问题 0；`run_moc_test.py` 35 项、`run_flight_test.py` 105 项、`run_weap_test.py` 47 项全过；`apiscan.py` 0 个问题。
+  - **未上真机**：133 本身。
+
 ## 2026-12-04（v9 / 132，未上真机）
 
 - **131 在真机上没有界面，按 ponytail 重写**（`selfblox.lua` 行数 4031 → 3259，字符 207,434 → 170,564，字节 240,714 → 194,327，`VERSION` `26.12.4.4.131` → `26.12.4.5.132`）
