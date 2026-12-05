@@ -10,12 +10,11 @@
 -- 用法:  loadstring(game:HttpGet("https://raw.githubusercontent.com/Sumicya/Selfblox/arena/af7b2e01-selfblox/selfblox.lua"))()
 -- 覆盖:  执行前 _G.SB = { spd = 60, flyspd = 80, only = {"moc", "sibs"} }; 优先级 _G.SB > Selfblox.json > 默认值
 -- 卸载:  _G.SB_UNLOAD() (重跑会自动先卸载); 版本: 下面的 VERSION 是唯一来源, 面板标题 / 诊断快照 / 启动打印都读它
--- 上限:  整份脚本必须小于 199,999 个字符 (Roblox 字符串属性的硬上限; 汉字算 1 个字符, UTF-8 占 3 字节)。提交前数字符数: python3 -c "print(len(open('selfblox.lua',encoding='utf-8').read()))"
 -- 核对:  用到的类 / 属性 / 事件 / 方法 / 枚举 / 服务都拿官方 API dump 对过一遍 (tools/apiscan.py)。取不存在的属性本身就会抛错 —— 131 / 132 就是加载期取了 UserInputService.KeyboardInputBegan, 整份脚本没加载。
 
 -- 约定:  一个功能 = 一个顶层函数 + 清单里一行 feature{}; 原生属性优先; 语法基线是 Luau (字符串插值 / 复合赋值 / if 表达式), Lua 5.4 解析不了。
 
-local VERSION = "26.12.5.2.138" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
+local VERSION = "26.12.5.2.139" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -250,6 +249,7 @@ local dumpNow -- 启动完再赋值; 模块里的按钮闭包先引用这个局�
 local F, S, W, FEATURES, ACTIVE = {}, {}, {}, {}, {} -- F 开关 / S 数值 / W 控件 (开关存 set 句柄, 文字行存 TextLabel) / 清单 / 装上的页
 ownTbl[F], ownTbl[S], ownTbl[W], ownTbl[FEATURES], ownTbl[ACTIVE], ownTbl[ncHandlers] = true, true, true, true, true, true
 local pageInfos -- 启动完再赋值 (日志模块先引用)
+local logFns = {} -- 志页录制控件要调的函数 (重扫 / 发侦听 / 收侦听 / 清空记录 / 武器诊断 / 探针): 控件注册在志页, 函数在后面的机页块里, 这里先占位
 local function say(key, s) local w = W[key]; if w then w.Text = s end end
 local function feature(e)
 	local k = e.kind or "toggle"
@@ -671,7 +671,7 @@ do -- ═════════ 动: 角色 (速度 / 飞行 / 高跳 / 旋转
 	end }
 end
 
-do -- ═════════ 枪: 无限子弹 / 子弹穿墙 / 探针报告 ═════════
+do -- ═════════ 枪: 无限子弹 / 子弹穿墙 / 重扫字段 ═════════
 	local AK = { "ammo", "clip", "magazine", "cartridge" } -- 弹药字段名 hint (不匹配伤害/射速等调参字段)
 	local AK_BAD = { "noammo", "no_ammo", "needammo", "ammocost", "ammoprice", "ammosound", "ammoicon", "ammotext", "ammolabel", "ammotype", "ammomodel", "ammogui", "ammoui" } -- 排除非弹药数量字段 (实测 26.11.21 扫到过 NoAmmo=80)
 	local vals = setmetatable({}, { __mode = "k" }) -- NumberValue/IntValue -> 原值
@@ -856,8 +856,7 @@ do -- ═════════ 枪: 无限子弹 / 子弹穿墙 / 探针报�
 		local ok, err = pcall(function() scan(true); refill() end)
 		toast(if ok then `字段 {stat.fields}` else `扫描失败: {tostring(err)}`)
 	end }
-	feature{ kind = "btn", label = "探针报告", fn = function() if dumpNow then dumpNow() end end }
-	feature{ kind = "text", key = "gun_status", label = "拿上武器 → 开无限子弹; 没效果就发探针报告" }
+	feature{ kind = "text", key = "gun_status", label = "拿上武器 → 开无限子弹; 没效果就去 志 页点 探针报告" }
 	feature{ kind = "dump", key = "gun", dump = gunLines }
 	feature{ kind = "tick", tick = gunTick }
 end
@@ -1411,7 +1410,7 @@ do -- ═════════ 显: 数据条 / 速度箭头 / 玩家 ESP (�
 	feature{ key = "esp", save = "esp", def = true, label = "玩家 ESP", w = 1 }
 end
 
-do -- ═════════ 志: 统一长时录制 / 25MB 自动切片 / 诊断打包 ═════════
+do -- ═════════ 志: 统一长时录制 / 25MB 自动切片 / 诊断打包 / 各页的录制控件 ═════════
 	local SLICE_KB = 24000 -- 24000 KiB = 24,576,000 B, 严格低于 25MB 上传上限
 	local count, written, sliceIdx, inited, lastCfg, lastDump = 0, 0, 0, false, nil, {}
 	local function readLog()
@@ -1513,9 +1512,23 @@ do -- ═════════ 志: 统一长时录制 / 25MB 自动切片 / 
 		onerr = function(err) say("log_status", `记录出错 (下一轮再试): {tostring(err)}`) end }
 	feature{ key = "logdetail", save = "logdetail", label = "录明细", set = function(v) if v then table.clear(lastDump) end end }
 	feature{ key = "logslice", save = "logslice", def = true, label = "25MB切片", w = 1 }
+	-- 录制相关的控件全在这一页: 下面这些原来在 机 / 枪 页, 函数还在各自的块里, 通过 logFns 调
+	feature{ kind = "text", key = "log_plane_title", label = "── 机: Remote 收发录制 ──" }
+	feature{ kind = "btn", label = "重扫", fn = function() logFns.scan() end }
+	feature{ kind = "btn", label = "写报告", fn = function() logFns.scan(); if dumpNow then dumpNow() end end }
+	feature{ key = "spy", save = "pspy", def = true, label = "发侦听", set = function(v) return logFns.setSpy(v) end, off = function() ncDel("plane") end }
+	feature{ key = "watch", save = "pwatch", def = true, label = "收侦听", set = function(v) return logFns.setWatch(v) end, off = function() logFns.setWatch(false) end }
+	feature{ key = "pall", save = "pall", def = true, label = "全录", set = function() logFns.scan() end }
+	feature{ key = "pgc", save = "pgc", def = true, label = "抓GC表" }
+	feature{ key = "autoscan", label = "自动 5s", loop = function() logFns.scan() end, every = 5 }
+	feature{ kind = "btn", label = "清空记录", fn = function() logFns.clear() end }
+	feature{ kind = "text", key = "log_probe_title", label = "── 武 / 枪: 武器诊断 · 探针 · 探针报告 ──" }
+	feature{ key = "wdiag", label = "武器诊断 (开一炮, 看差在哪)", w = 1, set = function(v) return logFns.setWdiag(v) end }
+	feature{ kind = "btn", label = "探针", fn = function() logFns.probe() end }
+	feature{ kind = "btn", label = "探针报告", fn = function() if dumpNow then dumpNow() end end }
 end
 
-do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / 机体结构 / UI 实时读数 / GC 气动表) ═════════
+do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / 机体结构 / UI 实时读数 / GC 气动表; 录制控件在志页) ═════════
 	local WING_REMOTES = { "planenet", "plane", "blueprint", "cargo", "runner", "weapon", "raid", "war", "boss", "crash", "rearm", "qops", "admin", "playerstats" }
 	local WING_PARTS = { "wing", "tailplane", "fin", "canard", "cockpit", "fuselage", "intake", "engine", "fuel", "pylon", "cone", "coupler", "aileron", "rudder", "elevator", "flap", "propeller", "rotor", "stabilizer" }
 	local GC_KEYS = { "thrust", "stall", "lift", "drag", "canard", "airspeed", "aoa", "gforce", "wing", "flap", "aileron", "elevator", "rudder", "fuel", "planenet", "blueprint", "rearm", "climb", "mach", "ryanj", "mass", "centre", "center", "tailarea", "tiptwist", "sweep", "span", "taper", "flaptravel", "incidence", "tailplane", "airbrake", "altitude", "tanks", "controls", "wings", "chord", "dihedral", "engine", "throttle", "balance", "maxthrust", "isp", "bypass", "afterburner", "drythrust", "wetthrust", "fuelburn", "airdensity", "cd0", "clmax", "stallangle", "wingarea", "aspectratio", "loadfactor", "maxg", "maxspeed", "gimbal", "vector" }
@@ -1671,6 +1684,9 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 		if F.watch then setWatch(true) end
 		say("plane_status", `Wing It · 机 {#planes} · Remote {#remotes} · 发 {tot(sent)}/{#sent}组 收 {tot(got)}/{#got}组`)
 	end
+	-- 志页的录制控件 (重扫 / 写报告 / 发侦听 / 收侦听 / 全录 / 自动 5s / 清空记录) 调的就是这几个
+	logFns.scan, logFns.setSpy, logFns.setWatch = scan, setSpy, setWatch
+	logFns.clear = function() table.clear(sent); table.clear(got); table.clear(sentIdx); table.clear(gotIdx); logRev = rev end
 	local function envSummary()
 		local L = {}
 		local ws, rs, ps = {}, {}, {}
@@ -2763,14 +2779,6 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 			.. (flightOn() and ` 加/减/左/右/滚/响/油={tostring(F.paccel)}/{tostring(F.pdecel)}/{tostring(F.pshiftL)}/{tostring(F.pshiftR)}/{(F.prollR and "右" or F.prollL and "左" or "无")}/{tostring(F.presp)}/{tostring(F.pfuel)} 活表{#liveT} 钉{#fuel}` or "")
 			.. (weapStatus and weapStatus() or "")
 	end }
-	feature{ kind = "btn", label = "重扫", fn = scan }
-	feature{ kind = "btn", label = "写报告", fn = function() scan(); if dumpNow then dumpNow() end end }
-	feature{ key = "spy", save = "pspy", def = true, label = "发侦听", set = setSpy, off = function() ncDel("plane") end }
-	feature{ key = "watch", save = "pwatch", def = true, label = "收侦听", set = setWatch, off = function() setWatch(false) end }
-	feature{ key = "pall", save = "pall", def = true, label = "全录", set = function() scan() end }
-	feature{ key = "pgc", save = "pgc", def = true, label = "抓GC表" }
-	feature{ key = "autoscan", label = "自动 5s", loop = scan, every = 5 }
-	feature{ kind = "btn", label = "清空记录", fn = function() table.clear(sent); table.clear(got); table.clear(sentIdx); table.clear(gotIdx); logRev = rev end }
 	feature{ kind = "num", key = "pthrust", def = 200, label = "力度 格/秒" } -- 加速每秒多走多少格 / 减速每秒少走多少格 / 左右移每秒横着走多少格 (上限 3000)
 	feature{ kind = "hold", key = "paccel", label = "▲ 加速", h = 36, set = setFlight }
 	feature{ kind = "hold", key = "pdecel", label = "▼ 减速", h = 36, set = setFlight }
@@ -2791,7 +2799,7 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 			warn(`[Selfblox] 飞行增强: {tostring(err)}`)
 		end
 	end }
-	feature{ kind = "text", key = "plane_status", label = "Wing It 全录就绪: 开 志→录制+录明细 或点 写报告", init = function()
+	feature{ kind = "text", key = "plane_status", label = "Wing It 就绪: 录制开关都在 志 页 (录制 / 录明细 / 发侦听 / 收侦听 / 全录 / 抓GC表 / 写报告)", init = function()
 		if F.pfuel and not setFlight(true) then F.pfuel = false; if W.pfuel then W.pfuel(false, true) end end -- 无限油默认开: 开关是开着的, 存档钩子得跟着装上
 		if F.spy and not setSpy(true) then F.spy = false; if W.spy then W.spy(false, true) end end
 		on(RS.DescendantAdded, function(d) if isRemote(d) and wantRemote(d) then if not table.find(remotes, d) then remotes[#remotes + 1] = d end; attachRemote(d) end end)
@@ -3271,17 +3279,18 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 		feature{ key = "wammo", label = "无限子弹", set = onSub }
 		feature{ key = "wbomb", label = "无限炸弹", set = onSub }
 		feature{ key = "wall", label = "无限武器", set = onAll }
-		feature{ key = "wdiag", label = "武器诊断 (开一炮, 看差在哪)", set = function(v)
+		-- 「武器诊断」和「探针」是录制件: 控件在志页, 函数留在这里
+		logFns.setWdiag = function(v)
 			diagGen += 1
 			if not v then snapA, attrA, shotVerb, job = nil, nil, nil, nil; return true end
 			if not getgc then toast("执行器没有 getgc"); return false end
 			beginA() -- 只登记: getgc 放到下一帧的 tick 里调, 不卡开关
 			toast("武器诊断: 开始扫描 GC (分帧扫, 不卡)…")
 			return true
-		end }
+		end
+		logFns.probe = function() probe(); toast(`探针 {#notes} 行 → 本页开「录明细」看 weap, 或点「诊断打包」`) end
 		feature{ kind = "btn", label = "补弹", fn = rearm }
-		feature{ kind = "btn", label = "探针", fn = function() probe(); toast(`探针 {#notes} 行 → 志页开「录明细」看 weap, 或点「诊断打包」`) end }
-		feature{ kind = "text", key = "weap_status", label = "挂武器的飞机起飞后开开关; 没反应就开 武器诊断 开一炮, 再点 诊断打包", init = hook, off = function() ncDel("weap") end }
+		feature{ kind = "text", key = "weap_status", label = "挂武器的飞机起飞后开开关; 没反应就去 志 页开 武器诊断 开一炮, 再点 诊断打包", init = hook, off = function() ncDel("weap") end }
 		feature{ kind = "dump", key = "weap", dump = function()
 			local L = { `-- 武器: 导弹={tostring(F.wmissile)} 子弹={tostring(F.wammo)} 炸弹={tostring(F.wbomb)} {status()} 自动补弹上次返回={rearmRes}` }
 			for _, x in ipairs(notes) do L[#L + 1] = "  探针 " .. x end

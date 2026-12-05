@@ -291,7 +291,7 @@ if not WEAP:find("local SUB", 1, true) then
 end
 local WRAP = table.concat({
 	"return function(P)",
-	"local F, S, W, feature, ownTbl, ncAdd, ncDel, toast, fmt, say, weapStatus, planes = P.F, P.S, P.W, P.feature, P.ownTbl, P.ncAdd, P.ncDel, P.toast, P.fmt, P.say, nil, P.planes",
+	"local F, S, W, feature, ownTbl, ncAdd, ncDel, toast, fmt, say, weapStatus, planes, logFns = P.F, P.S, P.W, P.feature, P.ownTbl, P.ncAdd, P.ncDel, P.toast, P.fmt, P.say, nil, P.planes, P.logFns",
 	"local RS, Http, warn, os, getgc, task, typeof = P.RS, P.Http, P.warn, P.os, P.getgc, P.task, P.typeof",
 	WEAP,
 	"return weapStatus",
@@ -302,11 +302,12 @@ local function newCase(o)
 	local W = newWorld(o)
 	local F, S, WUI, FEATS, toasts, warns = {}, {}, {}, {}, {}, {}
 	local silencing = false
+	local logFns = {} -- 志页那两个录制控件 (探针 / 武器诊断) 要调的函数: 武器段装好往里放
 	local curPage
 	local function feature(e)
 		local k = e.kind or "toggle"
 		if k == "page" then curPage = e.id end
-		e._page = curPage -- 真注册表: 页后面的控件都算这一页的
+		e._page = e.page or curPage -- 真注册表: 页后面的控件都算这一页的 (显式写了 page 的算那一页)
 		if k == "toggle" then
 			F[e.key] = e.def == true
 			WUI[e.key] = function(v, quiet) -- 用例自己翻开关时不算 (那是用例在模拟按钮), 只记段里主动调的
@@ -335,6 +336,7 @@ local function newCase(o)
 		say = function(k, s) if WUI[k] then WUI[k].Text = s end end,
 		RS = W.RS,
 		planes = W.planes or {},
+		logFns = logFns,
 		typeof = myTypeof, -- 假 Instance (带 ClassName 的表) 要让段里认成 Instance
 		Http = { JSONDecode = function(_, s) if W.jsonBad then error("bad json") end; return dec(s) end },
 		warn = function(s) warns[#warns + 1] = s end,
@@ -342,6 +344,9 @@ local function newCase(o)
 		getgc = getgc,
 		task = { spawn = function(fn) fn() end, delay = function(d, fn) W.pending[#W.pending + 1] = { at = W.t + d, fn = fn } end },
 	})
+	-- 「探针」和「武器诊断」是录制件: 真脚本里这两个控件注册在志页 (log 块), 武器段里没有; 按同一份函数补注册, 用例照旧点得到
+	feature({ kind = "btn", label = "探针", page = "log", fn = function() logFns.probe() end })
+	feature({ key = "wdiag", label = "武器诊断 (开一炮, 看差在哪)", page = "log", set = function(v) return logFns.setWdiag(v) end })
 	local C = { W = W, F = F, S = S, WUI = WUI, FEATS = FEATS, toasts = toasts, warns = warns, weapStatus = st }
 	function C.feat(key, kind)
 		for _, e in ipairs(FEATS) do
@@ -413,14 +418,16 @@ print("── A 注册 / 启动")
 do
 	local C = newCase()
 	local W, F = C.W, C.F
-	local allOnPlane, nBtn = true, 0
+	local allOnPlane, nBtn, nLog = true, 0, 0
 	for _, e in ipairs(C.FEATS) do
-		if e.kind == "page" then if e.id ~= "plane" then allOnPlane = false end elseif e._page ~= "plane" then allOnPlane = false end
-		if e.kind == "btn" then nBtn += 1 end
+		if e.kind == "page" then if e.id ~= "plane" then allOnPlane = false end
+		elseif e._page == "log" then nLog += 1
+		elseif e._page ~= "plane" then allOnPlane = false end
+		if e.kind == "btn" and e._page == "plane" then nBtn += 1 end
 	end
-	check("A1 不单独开页: 全部控件落在飞机页 (plane) 上", allOnPlane and C.feat("weap_title", "text") ~= nil)
+	check("A1 不单独开页: 武器段的控件都落在飞机页 (plane) 上, 搬走的两个 (探针 / 武器诊断) 在志页 (log)", allOnPlane and nLog == 2 and C.feat("weap_title", "text") ~= nil, nLog)
 	check("A2 四个开关默认关", F.wmissile == false and F.wammo == false and F.wbomb == false and F.wall == false)
-	check("A3 dump weap + tick + 文字行 + 两个按钮 (补弹 / 探针)", C.feat("weap", "dump") ~= nil and C.feat(nil, "tick") ~= nil and C.feat("weap_status", "text") ~= nil and nBtn == 2, nBtn)
+	check("A3 dump weap + tick + 文字行 + 补弹按钮 (探针 搬去志页)", C.feat("weap", "dump") ~= nil and C.feat(nil, "tick") ~= nil and C.feat("weap_status", "text") ~= nil and nBtn == 1, nBtn)
 	check("A4 四个开关都不存盘", C.feat("wmissile").save == nil and C.feat("wammo").save == nil and C.feat("wbomb").save == nil and C.feat("wall").save == nil)
 	check("A5 启动就装上名字调用钩子 (init)", W.getHandler() ~= nil)
 	C.run(5)
