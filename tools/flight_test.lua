@@ -487,6 +487,7 @@ do
 	local st3 = C.stat()
 	local drip = W.burn / 60 -- 最后一步游戏又烧掉的一点
 	check("A8 油写入了", st3.wrF > 0, `油 {st3.wrF}`)
+	check("A8b 只开无限油时不跑飞行那段 (实速不更新, 速度/位置/姿态/坡度/角速一个都没写)", st3.vNow == 0 and st3.wrV == 0 and st3.wrP == 0 and st3.wrS == 0 and st3.wrR == 0 and st3.wrB == 0 and st3.wrA == 0, `实速 {st3.vNow} 速 {st3.wrV} 移 {st3.wrP}`)
 	check("A9 wing:1 加满 (钉到自己的 liquidCapacity)", near(W.tanks["wing:1"].liquid, 2399.0827 - drip, 1e-6), d2(W.tanks["wing:1"].liquid))
 	check("A10 wing:2 加满 (存档里第二个数是 0 也算)", near(W.tanks["wing:2"].liquid, 216.8564 - drip, 1e-6), d2(W.tanks["wing:2"].liquid))
 	check("A11 section:3 和空油箱 wing:4 加满 (空油箱靠 key 名字)", near(W.tanks["section:3"].liquid, 10 - drip, 1e-6) and near(W.tanks["wing:4"].liquid, 14.29 - drip, 1e-6), d2(W.tanks["section:3"].liquid) .. " / " .. d2(W.tanks["wing:4"].liquid))
@@ -495,6 +496,16 @@ do
 	local st4 = C.stat()
 	check("A14 2 秒后拷贝被丢掉, 候选 0", st4.cands == 0 and st4.live == 3, `候选 {st4.cands} 活表 {st4.live}`)
 	check("A13 无警告/提示", #C.warns == 0 and #C.toasts == 0, table.concat(C.warns, " / ") .. table.concat(C.toasts, " / "))
+	local Cb = newCase({ cam = true })
+	Cb.setToggle("pfuel", true)
+	Cb.save()
+	Cb.run(6) -- 第 6 帧补第一次
+	local w1 = Cb.stat().wrF
+	Cb.run(5) -- 第 7~11 帧: 不补
+	local w2 = Cb.stat().wrF
+	Cb.run(1) -- 第 12 帧: 补第二次
+	local w3 = Cb.stat().wrF
+	check("A15 只开无限油时每 6 帧补一次油 (第 6 帧补, 中间 5 帧不补)", w1 > 0 and w2 == w1 and w3 > w1, `{w1} → {w2} → {w3}`)
 end
 
 do
@@ -721,6 +732,10 @@ do
 	C.claim()
 	local st0 = C.stat()
 	check("J1 认领 2 张 + 钉 15 个", st0.live == 2 and st0.pins == 15, `活表 {st0.live} 钉 {st0.pins}`)
+	C.run(65) -- 开着飞行钮: 每帧都补 (65 不是 6 的倍数: 6 帧补一次的话会差两步)
+	local stF = C.stat()
+	local dripJ = C.W.burn * C.W.throttle / 60
+	check("J1b 开着飞行钮时每帧补油 (65 帧后只差最后一步烧掉的)", stF.wrF - st0.wrF >= 65 * 4 and near(C.W.tanks["wing:2"].liquid, 216.8564 - dripJ, 1e-6), `油 {stF.wrF - st0.wrF} wing:2 {d2(C.W.tanks["wing:2"].liquid)}`)
 	C.invoke("flight", "clear")
 	local st1 = C.stat()
 	check("J2 clear 后全清", st1.live == 0 and st1.pins == 0 and st1.cands == 0, `活表 {st1.live} 钉 {st1.pins} 候选 {st1.cands}`)
@@ -908,7 +923,7 @@ do
 	C2.save()
 	C2.run(600)
 	local s2 = C2.W.saveState()
-	C2.tick(1 / 60) -- 脚本这一帧把 g / k 钉回容量; 下一步游戏才会再烧
+	for _ = 1, 6 do C2.tick(1 / 60) end -- 脚本再跑 6 帧 (第 6 帧补油) 把 g / k 钉回容量; 不走游戏那一步, 所以没烧
 	check("Q7 登记项是输入时也满 (g / k 钉住了)", near(s2.tanks["wing:1"][1], 2399.05, 0.01) and near(s2.tanks["wing:2"][1], 216.82, 0.01) and near(C2.W.reg["wing:2"].k, 1, 1e-9) and near(C2.W.reg["wing:2"].g, 216.8564, 1e-9),
 		`wing:1 {s2.tanks["wing:1"][1]} wing:2 {s2.tanks["wing:2"][1]} g {C2.W.reg["wing:2"].g} k {C2.W.reg["wing:2"].k}`)
 	local C3 = newCase({ throttle = 1 })
@@ -1104,6 +1119,60 @@ do
 	local C7 = newCase({ dmgNotModule = true })
 	C7.setToggle("pguard", true)
 	check("T26 RS 里叫 Damage 的不是 ModuleScript: 当作没装上, 不 require, 不炸, 开关留着", C7.F.pguard == true and #C7.warns == 0 and C7.W.requireCalls == 0 and C7.toasts[1]:find("RS 里找不到 Damage 模块", 1, true) ~= nil, C7.toasts[1] or "")
+end
+
+do
+	print("U 认领的容差 (float32 来的数)")
+	local C = newCase({ x = 9000, y = 100 }) -- x 比 y 大得多: y 拿错成 x 的容差也看得出来
+	local W = C.W
+	local s = W.saveState()
+	local function at(k, d) return s[k] + d * (1 + math.abs(s[k])) end -- 相对差 d × (1 + |值|)
+	local function posT(dx, dy, dz) return { x = at("x", dx), y = at("y", dy), z = at("z", dz), vel = vec3(s.vx, s.vy, s.vz) } end
+	local function aeroT(d) local a = table.clone(W.aero); a.time = at("clock", d); return a end
+	-- 容差是 1e-6 × (1 + |值|): 差 5e-7 的算候选; 差 2e-6 的不算; y 差 5e-4 (绝对) 不算
+	local extra = { posT(5e-7, 5e-7, 5e-7), aeroT(5e-7), posT(2e-6, 0, 0), posT(0, 2e-6, 0), posT(0, 0, 2e-6), posT(0, 5e-4, 0), aeroT(2e-6) }
+	for _, t in ipairs(extra) do W.gcFalse[#W.gcFalse + 1] = t; W.gcTrue[#W.gcTrue + 1] = t end
+	C.save()
+	local st, L = C.stat()
+	check("U1 差 5e-7 的位置表 / 气动表算候选 (3 + 2); 差 2e-6 和 y 差 5e-4 的不算, 也不留「状态表(对不上)」", st.scans == 1 and st.cands == 5 and not C.hasIn(L, "状态表(对不上"), `扫描 {st.scans} 候选 {st.cands}`)
+
+	local C2 = newCase({ clock = 0 }) -- 存档的时钟是 0: 不按值找时钟键 (0 到处都是), 气动表的 time = 0 不算
+	C2.save()
+	C2.run(2)
+	local s2 = C2.stat()
+	check("U2 时钟是 0: 只认位置对得上的镜像; 气动表 (time = 0) 不认", s2.live == 1 and s2.cands == 1, `活表 {s2.live} 候选 {s2.cands}`)
+
+	local C3 = newCase({})
+	local W3 = C3.W
+	local gc = {}
+	for _, tk in pairs(W3.tanks) do gc[#gc + 1] = tk end
+	for _, r in pairs(W3.reg) do gc[#gc + 1] = r end
+	gc[#gc + 1] = W3.design
+	W3.gcFalse, W3.gcTrue = gc, table.clone(gc) -- GC 里只有油箱: 没有状态候选, 活表 0 张
+	C3.setToggle("pfuel", true)
+	C3.save()
+	C3.run(12)
+	local w0 = C3.stat().wrF
+	C3.setToggle("pfuel", false)
+	C3.hold("paccel", true)
+	C3.run(60)
+	check("U3 无限油关着 (按住加速、还没有活表) 不补油", w0 > 0 and C3.stat().wrF == w0, `补油前 {w0} 关掉后 {C3.stat().wrF}`)
+
+	local C4 = newCase({})
+	C4.save()
+	local r4 = C4.W.reg["wing:2"] -- 比例钉的目标是 1: 值超过 1 时不写, 目标也不跟着走
+	r4.k = 1.5
+	for _ = 1, 6 do C4.tick(1 / 60) end
+	r4.k = 1.2
+	for _ = 1, 6 do C4.tick(1 / 60) end
+	check("U4 比例钉 (目标 1) 不跟着超过 1 的值走", r4.k == 1.2, tostring(r4.k))
+
+	local C5 = newCase({})
+	C5.save()
+	local p0 = C5.stat().pins
+	C5.W.design.liquid = "x" -- 油箱表里的数被换成字符串: 这颗钉子作废, 下一次补油时拔掉
+	for _ = 1, 6 do C5.tick(1 / 60) end
+	check("U5 钉子的值不再是数字: 下一次补油时拔掉 (15 → 14)", p0 == 15 and C5.stat().pins == 14, `钉 {p0} → {C5.stat().pins}`)
 end
 
 print(string.format("flight self-test: %d ok, %d FAIL", okN, failN))

@@ -15,7 +15,7 @@
 
 -- 约定:  一个功能 = 一个顶层函数 + 清单里一行 feature{}; 原生属性优先; 语法基线是 Luau (字符串插值 / 复合赋值 / if 表达式), Lua 5.4 解析不了。
 
-local VERSION = "26.12.5.1.137" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
+local VERSION = "26.12.5.2.138" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -1798,6 +1798,7 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 	--   所以: 加速/减速写速度向量和气动表.speed, 并且直接挪位置 —— 135 真机主人反馈「加减速没效果」: 速度是模拟器每帧算出来的, 写进去就被盖掉, 位置才是飞机真在的地方; 左右移沿右翼方向挪位置; 翻滚写姿态和气动表.bank (坡度按实测校准); 响应放大 omega 和 p q r 的帧间增量; 油箱按结构认 (同时有 liquid 和 liquidCapacity), 各自钉到自己的容量。
 	local snap, liveT, cands, liveOf, candsAt = nil, {}, nil, {}, 0 -- 存档带出去的表 / 验过「值自己会动」的活表 / 还没验的候选 / 活表去重 / 候选找到的时刻
 	local fuel = {} -- 钉住的油箱余量: { t 表, k 键, n 名字, g 目标, tank 存档里的油箱名, kind liquid/oxidiser/g/k }
+	local fuelN = 0
 	local notes = {} -- 认领结果: 下一次 dump 打出来就清
 	local scanN, lastFind, fails, wrV, wrS, wrR, wrB, wrA, wrP, wrF = 0, -1e9, 0, 0, 0, 0, 0, 0, 0, 0 -- 写计数: 速 / 气 / 姿 / 坡 / 角 / 移(位置) / 油
 	local vNow = 0 -- 实速: 位置表两帧之间实际挪了多远 (位移有没有真生效看它)
@@ -1984,6 +1985,7 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 		local sv = math.sqrt(s.vx * s.vx + s.vy * s.vy + s.vz * s.vz)
 		local mvOn = sv > 1 -- 速度不是 0 才按「速度 + 姿态」找表 (0 到处都是, 认谁都不对)
 		local r1, r5, r9 = s.r[1], s.r[5], s.r[9] -- 姿态只比 RightVector.X / UpVector.Y / LookVector.Z 三个分量
+		local ex, ey, ez, ec = 1e-6 * (1 + math.abs(s.x)), 1e-6 * (1 + math.abs(s.y)), 1e-6 * (1 + math.abs(s.z)), 1e-6 * (1 + math.abs(s.clock))
 		local bufLen = {}
 		skip[tk], skip[skip], skip[seen], skip[notes], skip[lists], skip[bufLen], skip[cands], skip[fuel], skip[FMKEYS], skip[liveT], skip[liveOf], skip[linked], skip[tankL], skip[reg], skip[unl] = true, true, true, true, true, true, true, true, true, true, true, true, true, true, true
 		local tFalse, tTrue = 0, 0 -- 两份列表各自的表数 (下面的 nT 是去重后的合计)
@@ -2008,8 +2010,8 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 								local tv = type(v)
 								if tv == "number" then
 									if FMKEYS[k] then fm += 1 end
-									if not kx and near(v, s.x) then kx = k elseif not ky and near(v, s.y) then ky = k elseif not kz and near(v, s.z) then kz = k end
-									if not ck and s.clock ~= 0 and near(v, s.clock) then
+									if not kx and math.abs(v - s.x) <= ex then kx = k elseif not ky and math.abs(v - s.y) <= ey then ky = k elseif not kz and math.abs(v - s.z) <= ez then kz = k end
+									if not ck and s.clock ~= 0 and math.abs(v - s.clock) <= ec then
 										cn += 1
 										ck1 = ck1 or k
 										if k == "clock" or k == "time" then ckN = k end
@@ -2354,8 +2356,9 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 			if n > 8 then notes[#notes + 1] = `认领#{scanN}: 活表确认 …另有 {n - 8} 张` end
 			cands = (#keep > 0 and os.clock() - candsAt < 2) and keep or nil
 		end
-		if #liveT == 0 then
-			if F.pfuel then fuelTick() end
+		if #liveT == 0 or not needLive() then -- 只开无限油: 6 帧补一次油
+			fuelN = fuelN % 6 + 1
+			if F.pfuel and fuelN == 6 then fuelTick() end
 			return
 		end
 		local sgn = (F.paccel and 1 or 0) - (F.pdecel and 1 or 0) -- 按住加速 / 按住减速 (两个一起按 = 不动)
