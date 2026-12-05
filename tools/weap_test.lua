@@ -11,7 +11,8 @@
 --   · GC: 自己的活设计表、别人的设计表、三张只差一个字段的同款表、冻结的同款设计表、几张带弹药键的表、噪声表; 表只在 getgc(true) 那份里 (真机上 false 那份一张表都没有)
 --   · 名字调用钩子: 假 Remote 的 FireServer / InvokeServer 都过一遍段里登记的 handler (返回值非 nil 才顶替), 再落到假实现上
 --   · 武器诊断: PlaneNet.Weapons (开火会让几张表跟着变: 弹药数 / 挂点表 / 机炮热量 / 设计表 lostMask, 外加一张只变小数、跟武器无关的表);
---     task.delay 不立刻跑, 排进队列, 下一次 C.tick / C.flush 才跑 (真机上也是开火之后 0.4 秒才拍第二张)
+--     task.delay 不立刻跑, 排进队列, 到点 (假时钟 W.t) 之后的下一次 C.tick / C.flush 才跑 (真机上也是开火之后 0.4 秒才拍第二张, 120 秒后快照过期)
+--     诊断分帧: 开关只登记; 下一帧调一次 getgc; 指纹每帧最多 256 张 (slowClock = 慢机器, 按 5 毫秒收工); 两次 getgc 至少隔 2 秒
 --   · 自动补弹: 开关开着 + 游戏存档 (CargoRemote:InvokeServer("flight","save",{state={airborne=…}})) 没说在地面 → 每 3 秒调一次 PlaneNet.Rearm (诊断开着时不调)
 --   · getgc 抽风: newCase{ gcEmpty = { 2, 3, 4 } } 让第 2 / 3 / 4 次调用返回空表 (真机 134 第二次诊断就是这样); gcSet = 给回来的是集合不是数组; weird = 带布尔键 / 表键的表
 
@@ -184,7 +185,7 @@ local OTHER = {
 
 local function newWorld(o)
 	o = o or {}
-	local W = { t = 100, uiLog = {}, rearmResult = true, jsonBad = o.jsonBad == true, pending = {}, gcCalls = 0, me = { Name = "Aixsca" } }
+	local W = { t = 100, uiLog = {}, rearmResult = true, jsonBad = o.jsonBad == true, pending = {}, gcCalls = 0, slowN = 0, me = { Name = "Aixsca" } }
 	local handler
 	function W.nc(self, m, ...) -- 名字调用: 先过段里登记的 handler (返回值非 nil 才顶替), 再落到假实现
 		if handler and handler.methods[m] then
@@ -200,6 +201,7 @@ local function newWorld(o)
 			W.design.radials[4].lostMask = 1 -- 设计表上多出来的 lostMask
 			W.phys.speed = 101.5 -- 跟武器无关的小数: 不该列
 			W.noise1.a = nil -- 跟武器无关、键没了: 该列
+			if W.part then W.part.attrs.Ammo = 1 end -- 部件属性也跟着变
 		end
 		if m == "InvokeServer" then return W.rearmResult end
 	end
@@ -232,6 +234,27 @@ local function newWorld(o)
 	W.stores, W.mounts, W.phys = { bomb = 2, missile = 2, gun = 1200 }, {}, { speed = 100.5 } -- 弹药表 / 挂点表 / 只管速度的表
 	W.tables = { W.design, W.other, W.twinUid, W.twinSize, W.twinKind, W.frozen, W.gunState, W.cfg, W.misState, W.noise1, W.noise2, W.stores, W.mounts, W.phys }
 	if o.many then for i = 1, 60 do W.tables[#W.tables + 1] = { ammo = i } end end
+	if o.attrs then -- 飞机部件属性 (弹药也可能挂在部件上): 诊断要比「开火前后属性变了哪几条」
+		W.part = { ClassName = "Part", Name = "Wing", attrs = { Ammo = 2 }, GetAttributes = function(self) return self.attrs end, GetFullName = function(self) return "Plane.Wing" end }
+		W.model = { ClassName = "Model", Name = "Plane", GetDescendants = function(self) return { W.part } end }
+		W.planes = { { mine = true, model = W.model } }
+	end
+	if o.big then for i = 1, o.big do W.tables[#W.tables + 1] = { n = i, s = "x" .. i } end end -- 一大堆跟武器无关的表: 指纹要分帧算
+	if o.huge then -- 大表套大表 (真机上卡死的主因): 2000 条 + 里面再套 3 层每层 200 条
+		local big, cur = { ammo = 1 }, nil
+		for i = 1, 2000 do big[i] = i end
+		cur = big
+		for _ = 1, 3 do
+			local sub = {}
+			for i = 1, 200 do sub[i] = i end
+			cur.sub = sub
+			cur = sub
+		end
+		W.tables[#W.tables + 1] = big
+		local wide = { [1] = { ammo = 1 } } -- 一张 4000 条的宽表 (武器字样藏在第 1 条的子表里): 走满 3000 条就收工
+		for i = 2, 4000 do wide[i] = i end
+		W.tables[#W.tables + 1] = wide
+	end
 	if o.weird then -- 布尔键 / 表键: 指纹不能因为拼不出键名就整张失败; tostring 会抛错的键: 指纹失败要计数并记下原因
 		W.tables[#W.tables + 1] = { [true] = 1, [W.me] = 2, ammo = 3 }
 		W.tables[#W.tables + 1] = { [setmetatable({}, { __tostring = function() error("boom") end })] = 1 }
@@ -268,8 +291,8 @@ if not WEAP:find("local SUB", 1, true) then
 end
 local WRAP = table.concat({
 	"return function(P)",
-	"local F, S, W, feature, ownTbl, ncAdd, ncDel, toast, fmt, say, weapStatus = P.F, P.S, P.W, P.feature, P.ownTbl, P.ncAdd, P.ncDel, P.toast, P.fmt, P.say, nil",
-	"local RS, Http, warn, os, getgc, task = P.RS, P.Http, P.warn, P.os, P.getgc, P.task",
+	"local F, S, W, feature, ownTbl, ncAdd, ncDel, toast, fmt, say, weapStatus, planes = P.F, P.S, P.W, P.feature, P.ownTbl, P.ncAdd, P.ncDel, P.toast, P.fmt, P.say, nil, P.planes",
+	"local RS, Http, warn, os, getgc, task, typeof = P.RS, P.Http, P.warn, P.os, P.getgc, P.task, P.typeof",
 	WEAP,
 	"return weapStatus",
 	"end",
@@ -297,7 +320,7 @@ local function newCase(o)
 	end
 	feature({ kind = "page", id = "plane", tab = "机" }) -- 真文件里武器段在飞机页最后: 这里先把飞机页开好
 	local getgc = W.getgc
-	if o and o.noGetgc then getgc = nil elseif o and o.gcThrows then getgc = function() error("getgc 炸了") end end
+	if o and o.noGetgc then getgc = nil elseif o and o.gcThrows then getgc = function() W.gcCalls += 1; error("getgc 炸了") end end
 	local st = loadstring(WRAP)()({ -- 先调一次拿到那个函数, 再把假环境喂进去
 		F = F, S = S, W = WUI, feature = feature,
 		ownTbl = setmetatable({}, { __mode = "k" }),
@@ -311,11 +334,13 @@ local function newCase(o)
 		fmt = fmt,
 		say = function(k, s) if WUI[k] then WUI[k].Text = s end end,
 		RS = W.RS,
+		planes = W.planes or {},
+		typeof = myTypeof, -- 假 Instance (带 ClassName 的表) 要让段里认成 Instance
 		Http = { JSONDecode = function(_, s) if W.jsonBad then error("bad json") end; return dec(s) end },
 		warn = function(s) warns[#warns + 1] = s end,
-		os = { clock = function() return W.t end },
+		os = { clock = function() if o and o.slowClock then W.slowN += 1; return W.t + W.slowN * 0.0004 end; return W.t end }, -- slowClock: 每读一次表过去 0.4 毫秒 (慢机器: 诊断要按时间收工)
 		getgc = getgc,
-		task = { spawn = function(fn) fn() end, delay = function(_, fn) W.pending[#W.pending + 1] = fn end },
+		task = { spawn = function(fn) fn() end, delay = function(d, fn) W.pending[#W.pending + 1] = { at = W.t + d, fn = fn } end },
 	})
 	local C = { W = W, F = F, S = S, WUI = WUI, FEATS = FEATS, toasts = toasts, warns = warns, weapStatus = st }
 	function C.feat(key, kind)
@@ -348,10 +373,13 @@ local function newCase(o)
 		end
 		error("没有按钮 " .. label)
 	end
-	function C.flush() -- 排队中的 task.delay 到点了
-		local q = W.pending
+	function C.flush() -- 排队中的 task.delay 到点了 (按假时钟 W.t)
+		local q, keep = W.pending, {}
 		W.pending = {}
-		for _, f in ipairs(q) do f() end
+		for _, p in ipairs(q) do
+			if p.at <= W.t then p.fn() else keep[#keep + 1] = p end
+		end
+		for _, p in ipairs(keep) do W.pending[#W.pending + 1] = p end
 	end
 	function C.tick(dt)
 		dt = dt or 1 / 60
@@ -650,54 +678,90 @@ do
 	check("G2 之后真发了 Design: 认上", C.has("weap", "设计=已认"))
 end
 
-print("── H 武器诊断 (开一炮前后差在哪)")
+print("── H 武器诊断 (分帧扫描: 开一炮前后差在哪)")
+local function hasA(C) return C.has("weap", "诊断 A: GC 表") end
+local function hasB(C) return C.has("weap", "诊断 B") end
+local function all(C) return table.concat(C.lines("weap"), " | ") end
+local function runUntil(C, fn, maxN) -- 一帧一帧走到 fn() 为真; 跑满 maxN 帧还没成 = -1
+	for i = 1, maxN or 1200 do
+		C.tick()
+		if fn() then return i end
+	end
+	return -1
+end
+local function shotA(C) -- 开诊断 → 走到快照 A 拍好; 返回用了几帧
+	C.setToggle("wdiag", true)
+	return runUntil(C, function() return hasA(C) end)
+end
+local function shotB(C, ...) -- 开一炮 → 走到报告出来; 返回用了几帧
+	C.fire(C.W.weapRem, ...)
+	return runUntil(C, function() return C.F.wdiag == false end)
+end
+
 do
 	local C = newCase()
 	local W, F = C.W, C.F
 	C.fire(W.designRem, W.json, nil, nil) -- 起飞: 认下自己的设计 (挂点号 4:1 才会算武器字样)
 	check("H1 诊断默认关", F.wdiag == false)
 	C.setToggle("wdiag", true)
-	check("H2 开诊断: 快照 A 拍好, toast 报张数", F.wdiag == true and C.lastToast():find("拍了", 1, true) ~= nil and C.has("weap", "诊断 A: GC 表"), C.lastToast())
-	check("H3 还没开火: 先列带武器字样的表 (短的在前)", C.has("weap", "  热 ") and C.has("weap", "bomb=2"), table.concat(C.lines("weap"), " | "):sub(1, 300))
-	C.fire(W.weapRem, "bomb", 1, "mk84", 0, 0, 0, "4:1")
-	check("H4 开火那一刻不拍第二张 (0.4 秒后)", not C.has("weap", "诊断 B"))
+	check("H2 开诊断: 只登记 (这一下不调 getgc, 开关不卡), toast 说开始扫描", F.wdiag == true and W.gcCalls == 0 and C.lastToast():find("开始扫描", 1, true) ~= nil and C.has("weap", "诊断A 等 getgc"), C.lastToast() .. " | gc " .. W.gcCalls)
 	C.tick()
-	check("H5 第二张拍完: 开关自己灭, toast 报变了几张", F.wdiag == false and C.lastToast():find("开火 bomb 前后变了", 1, true) ~= nil, C.lastToast())
-	check("H6 弹药数 / 挂点 / 热量 / 设计表 lostMask 都列出来", C.has("weap", "bomb: 2 → 1") and C.has("weap", "4:1: ∅ → true") and C.has("weap", "heat: 0 → 0.7") and C.has("weap", "radials.4.lostMask: ∅ → 1"), table.concat(C.lines("weap"), " | "):sub(1, 700))
+	local tA = W.t
+	check("H2b 下一帧才调一次 getgc, 然后分帧算指纹", W.gcCalls == 1 and not hasA(C) and C.has("weap", "诊断A "), all(C):sub(1, 200))
+	local nA = runUntil(C, function() return hasA(C) end)
+	check("H2c 扫完: 快照 A 拍好, toast 报张数 (getgc 只调 1 次)", nA > 0 and W.gcCalls == 1 and C.lastToast():find("拍到", 1, true) ~= nil, C.lastToast())
+	check("H3 还没开火: 先列带武器字样的表 (短的在前)", C.has("weap", "  热 ") and C.has("weap", "bomb=2"), all(C):sub(1, 300))
+	local gc0 = W.gcCalls
+	C.fire(W.weapRem, "bomb", 1, "mk84", 0, 0, 0, "4:1")
+	check("H4 开火那一刻不拍第二张 (0.4 秒后), 也不调 getgc", not hasB(C) and W.gcCalls == gc0 and F.wdiag == true)
+	C.run(20) -- 0.33 秒
+	check("H4b 0.4 秒内不开始拍第二张", W.gcCalls == gc0 and C.has("weap", "诊断: 等开炮"), all(C):sub(1, 200))
+	while W.t - tA < 1.9 do C.tick() end
+	check("H4c 两次 getgc 至少隔 2 秒: 1.9 秒时还没调第二次", W.gcCalls == gc0 and F.wdiag == true, W.gcCalls)
+	while W.t - tA < 2.1 do C.tick() end
+	check("H4d 过了 2 秒: 调第二次 getgc", W.gcCalls == gc0 + 1, W.gcCalls)
+	local nB = runUntil(C, function() return F.wdiag == false end)
+	check("H5 第二张拍完 + 比完: 开关自己灭, toast 报变了几张", nB > 0 and F.wdiag == false and C.lastToast():find("开火 bomb 前后变了", 1, true) ~= nil, C.lastToast())
+	check("H5b 第二张也只调了 1 次 getgc (全程 2 次)", W.gcCalls == gc0 + 1, W.gcCalls)
+	check("H6 弹药数 / 挂点 / 热量 / 设计表 lostMask 都列出来", C.has("weap", "bomb: 2 → 1") and C.has("weap", "4:1: ∅ → true") and C.has("weap", "heat: 0 → 0.7") and C.has("weap", "radials.4.lostMask: ∅ → 1"), all(C):sub(1, 700))
 	check("H7 跟武器无关的小数不列; 键没了要列", not C.has("weap", "speed: 100.5 → 101.5") and C.has("weap", "a: 1 → ∅"))
 	check("H8 开火没有顶替调用, 没有 warn", #W.weapRem.calls == 1 and #C.warns == 0, table.concat(C.warns, " | "))
-	local before = table.concat(C.lines("weap"), " | ")
+	local before = all(C)
 	C.fire(W.weapRem, "bomb", 1, "mk84", 0, 0, 0, "4:1") -- 诊断关着: 再开一炮不拍
-	C.tick()
-	check("H9 诊断关着: 再开火什么都不做", table.concat(C.lines("weap"), " | ") == before and F.wdiag == false)
+	C.run(60)
+	check("H9 诊断关着: 再开火什么都不做", all(C) == before and F.wdiag == false and W.gcCalls == gc0 + 1)
 	C.setToggle("wdiag", true)
+	local n2 = runUntil(C, function() return W.gcCalls >= gc0 + 2 and hasA(C) end) -- 上一份报告还留在探针输出里, 所以等 getgc 再调一次
+	check("H10a 重开诊断: 又拍了一张 A", n2 > 0 and W.gcCalls == gc0 + 2 and F.wdiag == true, `帧 {n2} gc {W.gcCalls}`)
 	C.setToggle("wdiag", false)
-	check("H10 手动关掉: 快照丢掉", F.wdiag == false)
+	local gc1, snap = W.gcCalls, all(C)
+	C.fire(W.weapRem, "bomb", 1)
+	C.run(200)
+	check("H10 手动关掉: 快照丢掉, 之后开火不拍 (探针输出一个字不变, 不再调 getgc)", F.wdiag == false and all(C) == snap and W.gcCalls == gc1 and not tostring(C.lines("weap")[1]):find("诊断", 1, true), `开关 {tostring(F.wdiag)} gc {W.gcCalls}/{gc1} 头行 {tostring(C.lines("weap")[1])}`)
 end
 do
 	local C = newCase()
 	C.fire(C.W.designRem, C.W.json, nil, nil)
-	C.setToggle("wdiag", true)
+	shotA(C)
 	C.fire(C.W.weapRem, "flares", 1) -- 干扰弹不算开火
-	C.tick()
-	check("H11 干扰弹 / 命中回报不算开火", not C.has("weap", "诊断 B"))
+	C.run(90)
+	check("H11 干扰弹 / 命中回报不算开火", not hasB(C) and C.F.wdiag == true)
 	C.fire(C.W.weapRem, "blast", 1) -- 炸弹炸了之后的回报, 不是开火
-	C.tick()
-	check("H12 爆炸回报也不算开火", not C.has("weap", "诊断 B"))
-	C.fire(C.W.weapRem, "launch", 1) -- 真机上还没见过导弹用哪个词: 没见过的首参一律当开火
-	C.tick()
-	check("H13 没见过的首参也当开火 (免得导弹的动词猜错)", C.has("weap", "诊断 B: 开火 launch"))
+	C.run(90)
+	check("H12 爆炸回报也不算开火", not hasB(C) and C.F.wdiag == true)
+	local n = shotB(C, "launch", 1) -- 真机上还没见过导弹用哪个词: 没见过的首参一律当开火
+	check("H13 没见过的首参也当开火 (免得导弹的动词猜错)", n > 0 and C.has("weap", "诊断 B: 开火 launch"))
 end
 do
 	local C = newCase()
 	C.fire(C.W.designRem, C.W.json, nil, nil)
-	C.setToggle("wdiag", true)
+	shotA(C)
 	C.W.t += 121 -- 假时钟直接拨 2 分钟
-	C.flush()
+	C.tick() -- task.delay(120) 到点
 	check("H14 2 分钟没开火: 快照丢掉, 开关弹回关", C.F.wdiag == false and C.lastToast():find("2 分钟没开火", 1, true) ~= nil, C.lastToast())
 	C.fire(C.W.weapRem, "bomb", 1)
-	C.flush()
-	check("H15 快照丢了之后开火: 不拍", not C.has("weap", "诊断 B"))
+	C.run(120)
+	check("H15 快照丢了之后开火: 不拍", not hasB(C) and C.F.wdiag == false)
 end
 do
 	local C = newCase({ noGetgc = true })
@@ -707,60 +771,147 @@ end
 do
 	local C = newCase({ gcThrows = true })
 	C.setToggle("wdiag", true)
-	check("H17 getgc 抛错: 开关弹回关, 不炸", C.F.wdiag == false and C.lastToast():find("getgc", 1, true) ~= nil and #C.warns == 0, C.lastToast() .. " | " .. table.concat(C.warns, " | "))
+	check("H17a 开诊断不炸: getgc 留到下一帧", C.F.wdiag == true and #C.warns == 0 and C.W.gcCalls == 0, C.lastToast())
+	C.tick()
+	check("H17 getgc 抛错: 开关弹回关, 有 warn, 不炸", C.F.wdiag == false and C.lastToast():find("getgc", 1, true) ~= nil and #C.warns == 1, C.lastToast() .. " | " .. table.concat(C.warns, " | "))
+	C.run(400)
+	check("H17b 之后不再重试", C.F.wdiag == false and C.W.gcCalls == 1, C.W.gcCalls)
 end
 do
 	local C = newCase()
 	C.W.rearmRem:InvokeServer("slot", 12, true) -- 游戏自己调了一次补弹 (带参数)
-	check("H18 游戏自己调 Rearm: 参数记进探针输出", C.has("weap", 'Rearm 调用: InvokeServer 3 个参数 "slot" 12'), table.concat(C.lines("weap"), " | "))
+	check("H18 游戏自己调 Rearm: 参数记进探针输出", C.has("weap", 'Rearm 调用: InvokeServer 3 个参数 "slot" 12'), all(C))
 	C.btn("补弹")
 	check("H19 补弹按钮: 也记一行 (0 个参数)", C.has("weap", "Rearm 调用: InvokeServer 0 个参数"))
 end
 
 do
-	local C = newCase({ gcEmpty = { 1, 2, 3 } })
+	local C = newCase({ gcEmpty = { 1, 3 } }) -- getgc(true) 两次都给空表, getgc(false) 本来就没表
 	C.fire(C.W.designRem, C.W.json, nil, nil)
 	C.setToggle("wdiag", true)
-	check("H20 getgc 三次都给空表: 开关留着, toast 说 2 秒后重拍", C.F.wdiag == true and C.lastToast():find("2 秒后自动重拍", 1, true) ~= nil and not C.has("weap", "诊断 A"), C.lastToast())
-	C.run(60) -- 1 秒
-	check("H21 2 秒内不重拍", C.F.wdiag == true and not C.has("weap", "诊断 A"))
-	for _ = 1, 200 do -- 一帧一帧走到重拍成功那一帧 (假游戏里排队的 task.delay 下一帧就跑, 不能多跑)
-		C.tick()
-		if C.has("weap", "诊断 A") then break end
-	end
-	check("H22 tick 重拍成功 (2 秒后): 快照 A 拍好, toast 报张数", C.F.wdiag == true and C.lastToast():find("拍到", 1, true) ~= nil and C.has("weap", "诊断 A: GC 表"), C.lastToast())
-	C.W.t += 121 -- 重拍出来的快照: 2 分钟没开火照样过期
-	C.flush()
-	check("H23 重拍出来的快照也有 2 分钟过期", C.F.wdiag == false and C.lastToast():find("2 分钟没开火", 1, true) ~= nil, C.lastToast())
-	C.setToggle("wdiag", true)
-	C.fire(C.W.weapRem, "bomb", 1, "mk84", 0, 0, 0, "4:1")
 	C.tick()
-	check("H24 重拍之后开火: 正常出 B 报告", C.F.wdiag == false and C.has("weap", "诊断 B: 开火 bomb") and C.has("weap", "bomb: 2 → 1"), table.concat(C.lines("weap"), " | "):sub(1, 400))
+	local t0 = C.W.t
+	check("H20 getgc 给空表: 开关留着, 2 秒后再试 (换参数)", C.F.wdiag == true and C.W.gcCalls == 1 and not hasA(C))
+	while C.W.t - t0 < 1.9 do C.tick() end
+	check("H21 2 秒内不重试", C.F.wdiag == true and C.W.gcCalls == 1, C.W.gcCalls)
+	local n = runUntil(C, function() return C.F.wdiag == false end, 600)
+	check("H22 连着 4 次空表: 放弃, 开关弹回关, 有 warn", n > 0 and C.F.wdiag == false and C.W.gcCalls == 4 and #C.warns == 1 and C.lastToast():find("4 次给空表", 1, true) ~= nil, C.lastToast() .. " | " .. table.concat(C.warns, " | "))
+	C.run(400)
+	check("H22b 放弃之后不再调 getgc", C.W.gcCalls == 4, C.W.gcCalls)
 end
 do
-	local C = newCase({ gcEmpty = { 2, 3, 4 } })
+	local C = newCase({ gcEmpty = { 2, 4 } }) -- A 拍到; B 那几次 getgc(true) 给空表 (getgc(false) 本来就没表)
 	C.fire(C.W.designRem, C.W.json, nil, nil)
-	C.setToggle("wdiag", true)
+	shotA(C)
+	check("H25a A 拍好 (getgc 1 次)", C.W.gcCalls == 1, C.W.gcCalls)
 	C.fire(C.W.weapRem, "bomb", 1, "mk84", 0, 0, 0, "4:1")
-	C.tick()
-	check("H25 第二张 getgc 给空表: 不出报告, 开关留着, 2 秒后重拍", C.F.wdiag == true and not C.has("weap", "诊断 B") and C.lastToast():find("第二张没拍到", 1, true) ~= nil and C.has("weap", "第二张没拍到"), C.lastToast())
-	C.run(150)
-	check("H26 重拍之后: 快照 A 又拍好", C.F.wdiag == true and C.has("weap", "诊断 A: GC 表"), C.lastToast())
-	C.fire(C.W.weapRem, "rockets", 1)
-	C.tick()
-	check("H27 下一炮: 正常出报告", C.F.wdiag == false and C.has("weap", "诊断 B: 开火 rockets"), C.lastToast())
+	local n = runUntil(C, function() return C.lastToast():find("第二张没拍到", 1, true) ~= nil end, 900)
+	check("H25 第二张 4 次都没拍到: 不出报告, 开关留着, 2 秒后重拍 A", n > 0 and C.F.wdiag == true and not hasB(C) and C.has("weap", "第二张没拍到") and C.W.gcCalls == 5, C.lastToast() .. " | gc " .. C.W.gcCalls)
+	local m = runUntil(C, function() return hasA(C) end, 900)
+	check("H26 重拍之后: 快照 A 又拍好", m > 0 and C.F.wdiag == true and C.W.gcCalls == 6, C.lastToast() .. " | gc " .. C.W.gcCalls)
+	local k = shotB(C, "rockets", 1)
+	check("H27 下一炮: 正常出报告", k > 0 and C.F.wdiag == false and C.has("weap", "诊断 B: 开火 rockets"), C.lastToast())
 end
 do
 	local C = newCase({ weird = true, gcSet = true })
-	C.setToggle("wdiag", true)
-	check("H28 getgc 给集合形状 / 表里有布尔键和表键: 都拍得到, 原始条数记进探针输出", C.F.wdiag == true and C.has("weap", "getgc 给 ") and C.has("weap", "ammo=3"), table.concat(C.lines("weap"), " | "):sub(1, 500))
-	check("H29 tostring 会抛错的键: 那张表指纹失败, 失败数 + 原因记进探针输出", C.has("weap", "指纹失败 1 个: ") and C.has("weap", "boom"), table.concat(C.lines("weap"), " | "):sub(1, 300))
+	shotA(C)
+	check("H28 getgc 给集合形状 / 表里有布尔键和表键: 都拍得到, 原始条数记进探针输出", C.F.wdiag == true and C.has("weap", "getgc 给 ") and C.has("weap", "ammo=3"), all(C):sub(1, 500))
+	check("H29 tostring 会抛错的键: 那张表指纹失败, 失败数 + 原因记进探针输出", C.has("weap", "指纹失败 1 个: ") and C.has("weap", "boom"), all(C):sub(1, 300))
 end
 do
-	local C = newCase({ gcEmpty = { 1, 2, 3 }, gcThrowsAt = { 4, 5, 6 } }) -- 重拍那一次三个尝试全抛错
+	local C = newCase({ gcEmpty = { 1 }, gcThrowsAt = { 2 } }) -- 第一次空, 2 秒后那次抛错
 	C.setToggle("wdiag", true)
-	C.run(150)
-	check("H30 重拍时 getgc 抛错: 开关弹回关, 有 warn, 不再重试", C.F.wdiag == false and #C.warns == 1 and C.lastToast():find("2 秒后自动重拍", 1, true) ~= nil, C.lastToast() .. " | " .. table.concat(C.warns, " | "))
+	C.tick()
+	local n = runUntil(C, function() return C.F.wdiag == false end, 600)
+	check("H30 重试时 getgc 抛错: 开关弹回关, 有 warn, 不再重试", n > 0 and C.F.wdiag == false and #C.warns == 1 and C.W.gcCalls == 2 and C.lastToast():find("getgc 不可用", 1, true) ~= nil, C.lastToast() .. " | " .. table.concat(C.warns, " | "))
+	C.run(400)
+	check("H30b 之后不再调 getgc", C.W.gcCalls == 2, C.W.gcCalls)
+end
+
+do
+	local C = newCase({ big = 700 })
+	C.fire(C.W.designRem, C.W.json, nil, nil)
+	C.setToggle("wdiag", true)
+	C.tick() -- 这一帧只调 getgc
+	local seen = {}
+	local n = runUntil(C, function() seen[#seen + 1] = tostring(C.lines("weap")[1]); return hasA(C) end, 60)
+	check("H31 表多 (800 来张): 指纹分帧算, 每帧最多 256 张, 状态行能看到进度", n == 4 and seen[1]:find("诊断A 257/", 1, true) ~= nil and seen[2]:find("诊断A 513/", 1, true) ~= nil and C.W.gcCalls == 1, "帧 " .. n .. " | " .. tostring(seen[1]))
+	local a, b = all(C):match("诊断 A: GC 表 (%d+) 张 %(getgc 给 (%d+) 个")
+	check("H31b 拍到的张数 = getgc 给的表数 (一张没漏)", a ~= nil and a == b, tostring(a) .. " / " .. tostring(b))
+end
+do
+	local C = newCase({ big = 700, slowClock = true }) -- 慢机器: 每次读表 0.4 毫秒
+	C.fire(C.W.designRem, C.W.json, nil, nil)
+	C.setToggle("wdiag", true)
+	C.tick() -- getgc
+	local seen = {}
+	local n = runUntil(C, function() seen[#seen + 1] = tostring(C.lines("weap")[1]); return hasA(C) end, 60)
+	check("H32 慢机器: 每帧不到 5 毫秒就收工 (这一帧只扫了 208 张, 不是 256)", n == 4 and seen[1]:find("诊断A 209/", 1, true) ~= nil and C.W.gcCalls == 1, "帧 " .. n .. " | " .. tostring(seen[1]))
+end
+do
+	local C = newCase({ big = 700 })
+	C.fire(C.W.designRem, C.W.json, nil, nil)
+	C.setToggle("wdiag", true)
+	C.tick() -- getgc
+	C.tick() -- 扫了 256 张, 还没完
+	C.fire(C.W.weapRem, "bomb", 1, "mk84", 0, 0, 0, "4:1")
+	check("H33 A 还在扫的时候开火: 这一炮不算, toast 提醒", C.lastToast():find("还在扫描", 1, true) ~= nil and C.W.gcCalls == 1, C.lastToast())
+	local n = runUntil(C, function() return hasA(C) end, 60)
+	C.run(180) -- 3 秒: 不会有第二张
+	check("H33b 扫完之后不会补拍第二张 (那一炮已经不算了)", n > 0 and C.F.wdiag == true and not hasB(C) and C.W.gcCalls == 1 and C.has("weap", "诊断: 等开炮"), all(C):sub(1, 200))
+	local k = shotB(C, "bomb", 1, "mk84", 0, 0, 0, "4:1")
+	check("H33c 扫完再开一炮: 正常出报告", k > 0 and C.F.wdiag == false and C.has("weap", "诊断 B: 开火 bomb"), C.lastToast())
+end
+do
+	local C = newCase()
+	C.fire(C.W.designRem, C.W.json, nil, nil)
+	shotA(C)
+	C.fire(C.W.weapRem, "bomb", 1) -- 0.4 秒后要拍第二张
+	C.setToggle("wdiag", false)
+	C.setToggle("wdiag", true)
+	local n = runUntil(C, function() return hasA(C) end, 300)
+	C.run(120)
+	check("H34 排队的「0.4 秒后拍第二张」遇到开关重开: 作废, 不拍", n > 0 and C.F.wdiag == true and not hasB(C) and C.W.gcCalls == 2 and C.has("weap", "诊断: 等开炮"), all(C):sub(1, 200))
+end
+do
+	local C = newCase()
+	C.fire(C.W.designRem, C.W.json, nil, nil)
+	shotA(C)
+	C.fire(C.W.weapRem, "bomb", 1) -- 0.4 秒后要拍第二张
+	C.setToggle("wdiag", false)
+	C.setToggle("wdiag", true)
+	local late = C.W.pending[#C.W.pending] -- 刚排进去的那条「0.4 秒后拍第二张」
+	late.at += 5 -- 假时钟不动, 只把这一条往后推 5 秒: 游戏卡了 5 秒才轮到它 (这时重开的 A 已经拍完, 光靠「A 还在扫」拦不住)
+	local function queued() for _, p in ipairs(C.W.pending) do if p == late then return true end end return false end
+	local n = runUntil(C, function() return C.has("weap", "诊断: 等开炮") end, 400) -- 重开的 A 拍完了 (dump 是「此刻」的状态: 扫完才回到等开炮)
+	C.run(480) -- 8 秒: 迟到的排队调用到了; 没作废的话第二张也该拍完了
+	check("H34b 排队的「0.4 秒后拍第二张」迟到了 (游戏卡 5 秒) 又赶上开关重开: 照样作废, 不拍", n > 0 and not queued() and C.F.wdiag == true and not hasB(C) and C.W.gcCalls == 2 and C.has("weap", "诊断: 等开炮"), "帧 " .. n .. " | " .. all(C):sub(1, 200))
+end
+do
+	local C = newCase({ big = 700 })
+	C.setToggle("wdiag", true)
+	C.tick() -- getgc
+	C.tick() -- 扫了 256 张
+	C.setToggle("wdiag", false)
+	local gc1 = C.W.gcCalls
+	C.run(300)
+	check("H35 扫到一半手动关掉: 立刻停, 不再调 getgc, 也不再扫", C.F.wdiag == false and C.W.gcCalls == gc1 and not hasA(C) and not tostring(C.lines("weap")[1]):find("诊断", 1, true), all(C):sub(1, 200))
+end
+do
+	local C = newCase({ attrs = true })
+	C.fire(C.W.designRem, C.W.json, nil, nil)
+	shotA(C)
+	check("H37a A 拍好: 飞机属性也拍了一张 (1 条)", C.has("weap", "飞机属性 1 条"), all(C):sub(1, 200))
+	shotB(C, "bomb", 1, "mk84", 0, 0, 0, "4:1")
+	check("H37 开火前后飞机属性变了: 2 → 1 列出来", C.has("weap", "属性 Plane.Wing.Ammo: 2 → 1") and C.has("weap", "飞机属性变了 1 条"), all(C):sub(1, 600))
+end
+do
+	local C = newCase({ huge = true })
+	C.fire(C.W.designRem, C.W.json, nil, nil)
+	C.setToggle("wdiag", true)
+	C.tick()
+	local n = runUntil(C, function() return hasA(C) end, 60)
+	check("H36 大表套大表: 一张表最多走 3000 条 (子表 80 条), 指纹只记条数 + 校验和, 几帧就扫完", n > 0 and n <= 3 and C.has("weap", "热 #2082:") and C.has("weap", "热 #3000:") and #C.warns == 0, "帧 " .. n .. " | " .. all(C):sub(1, 700))
 end
 
 print(`weap self-test: {NOK} ok, {NFAIL} FAIL`)

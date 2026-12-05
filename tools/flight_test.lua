@@ -7,6 +7,8 @@
 --   aeroIn   = 游戏读气动表的 speed / bank 当输入 (不重写它们)
 --   mirrorIn = 游戏读镜像表的 velocity / rotation 当输入
 --   两个都关 = 游戏每帧把两张表都重写 (v4 在真机上遇到的情形: 写进去就被覆盖)
+--   posIn    = 游戏读镜像表的位置当输入 (true: position; "cf": rotation 的位置) —— 脚本挪过的位置接着用 (游戏只是「位置 += 速度·dt」)
+--   cfOnly / noVel / noRot = 镜像表没有 position / velocity / rotation 键 (真机 3 张活表里有 2 张没有速度)
 --   油箱表 (liquid / liquidCapacity / oxidiser / oxidiserCapacity / key) 每帧被游戏烧掉一点, 登记项 {g, k, n, t} 跟着走;
 --   存档每 5 秒一张新表: tanks.<名字> = {liquid 舍到两位小数, 氧化剂} (容量不在存档里)。登记项是输入还是读数由 regIn 决定。
 
@@ -71,6 +73,10 @@ CFMT.__mul = function(a, b)
 	local px, py, pz = rot(da, db.X, db.Y, db.Z)
 	return cf(da.X + px, da.Y + py, da.Z + pz, xx, xy, xz, yx, yy, yz, zx, zy, zz)
 end
+CFMT.__add = function(a, b) -- CFrame + Vector3: 只平移, 姿态不动
+	local da, db = SIDE[a], SIDE[b]
+	return cf(da.X + db.X, da.Y + db.Y, da.Z + db.Z, da.x[1], da.x[2], da.x[3], da.y[1], da.y[2], da.y[3], da.z[1], da.z[2], da.z[3])
+end
 local CFrame = {
 	new = cf,
 	Angles = function(_, _, rz) -- 只用到绕 Z; R = Rz, 列: 右 (c, s, 0), 上 (-s, c, 0), 后 (0, 0, 1)
@@ -94,6 +100,7 @@ local function newWorld(o)
 		regIn = o.regIn == true, -- true: 游戏从登记项 g 里扣, 油箱表的 liquid 跟着 g 走; false: 游戏从 liquid 里扣, 登记项是读数
 		airborne = o.airborne ~= false,
 		aeroIn = o.aeroIn ~= false, mirrorIn = o.mirrorIn == true, omegaIn = o.omegaIn == true, pIn = o.pIn == true,
+		posIn = o.posIn, cfOnly = o.cfOnly == true, noVel = o.noVel == true, noRot = o.noRot == true,
 		spdK = o.spdK or 1, -- 气动表 speed 的单位 ÷ 存档速度单位
 		bankK = o.bankK or -1, -- 气动表 bank = bankK × 坡度 (弧度, 右翼高为正); -1 = 航空惯例 (右翼低为正)
 		pos = { o.x or 1234.5, o.y or 5000.25, o.z or -2345.75 },
@@ -127,9 +134,9 @@ local function newWorld(o)
 		local f = W.f0
 		W.mirror = {
 			name = "mirror", airborne = W.airborne,
-			position = vec3(W.pos[1], W.pos[2], W.pos[3]),
-			velocity = vec3(f[1] * W.speed, f[2] * W.speed, f[3] * W.speed),
-			rotation = planeCF(W.pos), [W.omk] = vec3(0, 0, 0),
+			position = not W.cfOnly and vec3(W.pos[1], W.pos[2], W.pos[3]) or nil,
+			velocity = not W.noVel and vec3(f[1] * W.speed, f[2] * W.speed, f[3] * W.speed) or nil,
+			rotation = not W.noRot and planeCF(W.pos) or nil, [W.omk] = vec3(0, 0, 0),
 		}
 		W.aero = {
 			alpha = 0.05, beta = 0.01, p = 0, q = 0, r = 0, bank = W.gb * W.bankK, pitch = 0.1, heading = 1.2,
@@ -162,10 +169,10 @@ local function newWorld(o)
 			W.mirror.velocity = vec3(pv.f0[1] * pv.speed, pv.f0[2] * pv.speed, pv.f0[3] * pv.speed)
 			W.mirror.rotation = planeCF(pv.pos, pv)
 		else
-			W.mirror.position = vec3(W.pos[1], W.pos[2], W.pos[3])
+			if not W.cfOnly then W.mirror.position = vec3(W.pos[1], W.pos[2], W.pos[3]) end
 			if not W.mirrorIn then
-				W.mirror.velocity = vec3(f[1] * W.speed, f[2] * W.speed, f[3] * W.speed)
-				W.mirror.rotation = planeCF(W.pos)
+				if not W.noVel then W.mirror.velocity = vec3(f[1] * W.speed, f[2] * W.speed, f[3] * W.speed) end
+				if not W.noRot then W.mirror.rotation = planeCF(W.pos) end
 			end
 		end
 		local om = W.mirror[W.omk]
@@ -180,6 +187,10 @@ local function newWorld(o)
 	end
 	function W.step(dt)
 		W.prev = { pos = { W.pos[1], W.pos[2], W.pos[3] }, speed = W.speed, gb = W.gb, f0 = { W.f0[1], W.f0[2], W.f0[3] } }
+		if W.posIn then -- 位置表是输入: 脚本挪过的位置接着用 (游戏只是「位置 += 速度·dt」)
+			local p = W.posIn == "cf" and W.mirror.rotation.Position or W.mirror.position
+			W.pos = { p.X, p.Y, p.Z }
+		end
 		W.simT, W.clock = W.simT + dt, W.clock + dt
 		if W.aeroIn then
 			if type(W.aero.speed) == "number" then W.speed = W.aero.speed / W.spdK end
@@ -291,6 +302,7 @@ local function newCase(o)
 		e.num = nil
 		FEATS[#FEATS + 1] = e
 		if n then feature({ kind = "num", key = n[1], def = n[2], label = e.label }) end
+		if e.init then e.init() end -- 真注册表建完控件后调一次
 	end
 	loadstring(WRAP)()({
 		F = F, S = S, W = WUI, feature = feature, ownTbl = setmetatable({}, { __mode = "k" }),
@@ -302,6 +314,13 @@ local function newCase(o)
 		typeof = myTypeof, Vector3 = Vector3, CFrame = CFrame,
 	})
 	local C = { W = W, F = F, S = S, FEATS = FEATS, warns = warns, toasts = toasts }
+	function C.feat(key, kind)
+		for _, e in ipairs(FEATS) do
+			if e.key == key and (kind == nil or (e.kind or "toggle") == kind) then return e end
+		end
+		return nil
+	end
+	function C.hooked() return handler ~= nil end
 	function C.setToggle(key, v)
 		for _, e in ipairs(FEATS) do
 			if e.key == key and (e.kind or "toggle") == "toggle" then F[key] = v; if e.set then e.set(v) end; return end
@@ -347,8 +366,9 @@ local function newCase(o)
 			live = tonumber(h:match("活表=(%d+)张")), cands = tonumber(h:match("候选 (%d+)")), pins = tonumber(h:match("钉 (%d+)")),
 			scans = tonumber(h:match("扫描 (%d+)")), fails = tonumber(h:match("未果 (%d+)")),
 		}
-		local a, b, c, d, e, f = h:match("写 速(%d+) 气(%d+) 姿(%d+) 坡(%d+) 角(%d+) 油(%d+)")
-		t.wrV, t.wrS, t.wrR, t.wrB, t.wrA, t.wrF = tonumber(a), tonumber(b), tonumber(c), tonumber(d), tonumber(e), tonumber(f)
+		local a, b, c, d, e, f, g = h:match("写 速(%d+) 气(%d+) 姿(%d+) 坡(%d+) 角(%d+) 移(%d+) 油(%d+)")
+		t.wrV, t.wrS, t.wrR, t.wrB, t.wrA, t.wrP, t.wrF = tonumber(a), tonumber(b), tonumber(c), tonumber(d), tonumber(e), tonumber(f), tonumber(g)
+		t.vNow = tonumber(h:match("实速 (%d+)"))
 		return t, L
 	end
 	return C
@@ -399,48 +419,49 @@ do
 end
 
 do
-	print("B 推力开关 (气动表是输入, 油门 0)")
+	print("B 默认状态")
 	local C = newCase({ throttle = 0 })
 	local W = C.W
+	check("B1 无限油默认开, 启动时自己装上存档钩子", C.F.pfuel == true and C.hooked() and #C.warns == 0 and #C.toasts == 0)
+	check("B2 力度默认 200, 滚速 90, 响应 1.5", C.S.pthrust == 200 and C.S.proll == 90 and C.S.presp == 1.5)
+	check("B3 推力开关 / 按住改平 已经删掉", C.feat("pthrust", "toggle") == nil and C.feat("plevel", "hold") == nil and C.F.pthrust == nil and C.F.plevel == nil)
+	check("B4 加减速 / 左右移 / 左右滚 都在", C.feat("paccel", "hold") ~= nil and C.feat("pdecel", "hold") ~= nil and C.feat("pshiftL", "hold") ~= nil and C.feat("pshiftR", "hold") ~= nil and C.feat("prollL", "hold") ~= nil and C.feat("prollR", "hold") ~= nil)
 	local v0 = W.speed
 	C.run(60)
-	check("B0 对照: 不开任何功能速度不变", near(W.speed, v0, 1e-9))
-	C.setToggle("pthrust", true)
-	check("B1 推力默认 30", C.S.pthrust == 30)
-	C.claim()
-	check("B2 活表 2 张", C.live() == 2, tostring(C.live()))
-	local v1, s0 = W.speed, C.stat()
-	C.run(60)
-	local s1 = C.stat()
-	check("B3 油门 0 也照样 1 秒 +30", near(W.speed - v1, 30, 0.01), d2(W.speed - v1))
-	check("B4 写了气动表速度和镜像速度", s1.wrS - s0.wrS == 60 and s1.wrV - s0.wrV == 60, `气 {s1.wrS - s0.wrS} 速 {s1.wrV - s0.wrV}`)
-	C.setToggle("pthrust", false)
-	local v2 = W.speed
-	C.run(60)
-	check("B5 关掉后不再加速", near(W.speed, v2, 1e-9))
-	check("B6 无警告", #C.warns == 0)
+	check("B5 不按任何东西: 速度不变", near(W.speed, v0, 1e-9))
+	C.setToggle("pfuel", false)
+	check("B6 无限油能关", C.F.pfuel == false)
 end
 
 do
-	print("C 按住加速")
+	print("C 按住加速 (气动表是输入)")
 	local C = newCase({ throttle = 0 })
 	local W = C.W
 	C.hold("paccel", true)
 	C.claim()
 	local v1 = W.speed
 	C.run(60)
-	check("C1 按住 1 秒 +30", near(W.speed - v1, 30, 0.01), d2(W.speed - v1))
+	check("C1 按住 1 秒 +200", near(W.speed - v1, 200, 0.01), d2(W.speed - v1))
 	check("C2 头行显示按住加速=true", C.has("按住加速=true"))
 	C.hold("paccel", false)
 	local v2 = W.speed
 	C.run(60)
 	check("C3 松开不再加速", near(W.speed, v2, 1e-9))
-	check("C4 松开后飞行段整段不打印", C.F.paccel == false and not C.has("-- 飞行增强:"))
-	C.setToggle("pthrust", true)
+	check("C4 头行显示按住加速=false", C.F.paccel == false and C.has("按住加速=false"))
 	C.hold("paccel", true)
+	C.S.pthrust = 1e9
 	local v3 = W.speed
 	C.run(60)
-	check("C5 开关和按住一起也只加一份", near(W.speed - v3, 30, 0.01), d2(W.speed - v3))
+	check("C5 力度封顶 3000", near(W.speed - v3, 3000, 0.5), d2(W.speed - v3))
+	C.S.pthrust = -5
+	local v4 = W.speed
+	C.run(60)
+	check("C6 负数 = 不加速", near(W.speed, v4, 1e-9))
+	C.S.pthrust = 200
+	C.hold("pdecel", true)
+	local v5 = W.speed
+	C.run(60)
+	check("C7 加速和减速一起按 = 不动", near(W.speed, v5, 1e-9))
 end
 
 do
@@ -494,43 +515,77 @@ do
 	C.hold("paccel", true)
 	local v1 = W.speed
 	C.run(60)
-	check("E3 按住加速 1 秒 +30", near(W.speed - v1, 30, 0.01), d2(W.speed - v1))
+	check("E3 按住加速 1 秒 +200", near(W.speed - v1, 200, 0.01), d2(W.speed - v1))
 	check("E4 速度沿机头方向", near(dot(norm({ W.mirror.velocity.X, W.mirror.velocity.Y, W.mirror.velocity.Z }), W.f0), 1, 1e-9))
 end
 
 do
-	print("F 按住改平")
-	local C = newCase({ gb = math.rad(50) })
+	print("F 左右移 (位置表是输入)")
+	local C = newCase({ throttle = 0, posIn = true })
 	local W = C.W
-	C.hold("plevel", true)
+	C.hold("pshiftR", true)
 	C.claim()
-	C.run(120)
-	check("F1 2 秒后坡度 < 1° (气动表是输入)", math.abs(math.deg(W.gb)) < 1, d2(math.deg(W.gb)))
-	C.hold("plevel", false)
-	local g = W.gb
+	check("F1 头行显示 右移=true", C.has("右移=true"))
+	local p0, r0, f0, v0 = { W.pos[1], W.pos[2], W.pos[3] }, W.r0(), W.f0, W.speed
 	C.run(60)
-	check("F2 松手后不再变", near(W.gb, g, 1e-9))
-	local C2 = newCase({ gb = math.rad(-40), aeroIn = false, mirrorIn = true })
-	C2.hold("plevel", true)
+	local d = { W.pos[1] - p0[1], W.pos[2] - p0[2], W.pos[3] - p0[3] }
+	check("F2 右移 1 秒: 横着走 200 格, 航向上照旧 300 格", near(dot(d, r0), 200, 1) and near(dot(d, f0), v0, 1), `右 {d2(dot(d, r0))} 前 {d2(dot(d, f0))}`)
+	check("F3 速度 / 坡度没动 (只是位置挪了)", near(W.speed, v0, 1e-9) and near(W.gb, 0, 1e-9))
+	C.hold("pshiftR", false)
+	local p1 = { W.pos[1], W.pos[2], W.pos[3] }
+	C.run(30)
+	local e = { W.pos[1] - p1[1], W.pos[2] - p1[2], W.pos[3] - p1[3] }
+	check("F4 松手后不再横着走", math.abs(dot(e, W.r0())) < 2, d2(dot(e, W.r0())))
+	C.hold("pshiftL", true)
+	local p2, r5 = { W.pos[1], W.pos[2], W.pos[3] }, norm(W.r0())
+	C.run(60)
+	local f = { W.pos[1] - p2[1], W.pos[2] - p2[2], W.pos[3] - p2[3] }
+	check("F5 左移 1 秒: 往左 200 格", near(dot(f, r5), -200, 1), d2(dot(f, r5)))
+	C.hold("pshiftR", true)
+	local p3, r6 = { W.pos[1], W.pos[2], W.pos[3] }, norm(W.r0())
+	C.run(60)
+	local g = { W.pos[1] - p3[1], W.pos[2] - p3[2], W.pos[3] - p3[3] }
+	check("F6 左右一起按 = 不横着走", math.abs(dot(g, r6)) < 1, d2(dot(g, r6)))
+	local C2 = newCase({ throttle = 0 }) -- 位置被游戏每帧覆盖: 写了但飞机没动
+	C2.hold("pshiftR", true)
 	C2.claim()
-	C2.run(120)
-	check("F3 左翼高 40° 也改平 (镜像表是输入)", math.abs(math.deg(C2.W.gb)) < 1, d2(math.deg(C2.W.gb)))
-	local C3 = newCase({ gb = math.rad(50) })
-	C3.run(120)
-	check("F4 对照: 不按改平坡度不变", near(math.deg(C3.W.gb), 50, 1e-6))
+	local q0, s0 = { C2.W.pos[1], C2.W.pos[2], C2.W.pos[3] }, C2.stat()
+	C2.run(60)
+	local s1 = C2.stat()
+	local h = { C2.W.pos[1] - q0[1], C2.W.pos[2] - q0[2], C2.W.pos[3] - q0[3] }
+	check("F7 位置被游戏覆盖时: 位置键和 CFrame 都写了 (各 60 次), 飞机没横着走", s1.wrP - s0.wrP == 120 and math.abs(dot(h, C2.W.r0())) < 1e-6, `移 {s1.wrP - s0.wrP}`)
+	local C3 = newCase({ throttle = 0, airborne = false, posIn = true })
+	C3.hold("pshiftR", true)
+	C3.claim()
+	local s2 = C3.stat()
+	C3.run(60)
+	check("F8 地面不横着走", C3.stat().wrP - s2.wrP == 0)
+	local C4 = newCase({ throttle = 0, posIn = true, cam = true })
+	C4.hold("pshiftR", true)
+	C4.claim()
+	local s3 = C4.stat()
+	C4.run(60)
+	check("F9 相机表不碰 (只写镜像表的位置键 + CFrame 各 60 次)", C4.stat().wrP - s3.wrP == 120, `移 {C4.stat().wrP - s3.wrP}`)
+	local C5 = newCase({ throttle = 0, posIn = true, noRot = true }) -- 表里没有姿态: 右翼方向拿存档的
+	C5.hold("pshiftR", true)
+	C5.claim()
+	local a0, b0 = { C5.W.pos[1], C5.W.pos[2], C5.W.pos[3] }, norm(C5.W.r0())
+	C5.run(60)
+	local k = { C5.W.pos[1] - a0[1], C5.W.pos[2] - a0[2], C5.W.pos[3] - a0[3] }
+	check("F10 表里没有姿态: 拿存档的右翼方向横着走 200 格", near(dot(k, b0), 200, 1) and not C5.hasIn(C5.lines(), "姿态="), d2(dot(k, b0)))
 end
 
 do
 	print("G 游戏每帧把两张表都重写 (v4 在真机上的情形)")
 	local C = newCase({ aeroIn = false, mirrorIn = false, throttle = 0 })
 	local W = C.W
-	C.setToggle("pthrust", true)
+	C.hold("paccel", true)
 	C.hold("prollR", true)
 	C.claim()
 	local v, g, s0 = W.speed, W.gb, C.stat()
 	C.run(60)
 	local s1 = C.stat()
-	check("G1 写是写了 (气/速/姿/坡 各 60 次)", s1.wrS - s0.wrS == 60 and s1.wrV - s0.wrV == 60 and s1.wrR - s0.wrR == 60 and s1.wrB - s0.wrB == 60)
+	check("G1 写是写了 (气/速/姿/坡 各 60 次, 位置键 + CFrame 各 60 次)", s1.wrS - s0.wrS == 60 and s1.wrV - s0.wrV == 60 and s1.wrR - s0.wrR == 60 and s1.wrB - s0.wrB == 60 and s1.wrP - s0.wrP == 120, `气 {s1.wrS - s0.wrS} 速 {s1.wrV - s0.wrV} 姿 {s1.wrR - s0.wrR} 坡 {s1.wrB - s0.wrB} 移 {s1.wrP - s0.wrP}`)
 	check("G2 但飞机没变 (被游戏覆盖)", near(W.speed, v, 1e-9) and near(W.gb, g, 1e-9))
 	check("G3 无警告", #C.warns == 0)
 end
@@ -548,18 +603,18 @@ do
 	local s1 = C.stat()
 	check("H2 姿态只写了镜像表和运动表各 60 次 (相机表没写)", s1.wrR - s0.wrR == 120, `姿 {s1.wrR - s0.wrR}`)
 	check("H3 相机姿态 = 飞机姿态", W.cam.rotation == W.mirror.rotation)
-	C.setToggle("pthrust", true)
+	C.hold("paccel", true)
 	local s2 = C.stat()
 	C.run(60)
 	local s3 = C.stat()
-	check("H5 推力开了以后速度只写镜像表和运动表各 60 次 (相机表没写)", s3.wrV - s2.wrV == 120, `速 {s3.wrV - s2.wrV}`)
+	check("H5 加速: 速度只写镜像表和运动表各 60 次 (相机表没写); 位置: 镜像表 位置键 + CFrame 各 60, 运动表只有 CFrame 60 (它的位置换了坐标系, 绑不上)", s3.wrV - s2.wrV == 120 and s3.wrP - s2.wrP == 180, `速 {s3.wrV - s2.wrV} 移 {s3.wrP - s2.wrP}`)
 end
 
 do
 	print("I 换飞机 (旧表不再更新)")
 	local C = newCase({ cam = true })
 	local W = C.W
-	C.setToggle("pthrust", true)
+	C.hold("paccel", true)
 	C.claim()
 	check("I1 原来 3 张", C.live() == 3, tostring(C.live()))
 	local oldMirror, oldCam = W.mirror, W.cam
@@ -570,20 +625,20 @@ do
 	C.save()
 	local iL = C.lines()
 	check("I2 旧表被丢掉", C.hasIn(iL, "丢掉 3 张"))
-	local oldV, oldR = oldMirror.velocity, oldCam.rotation
+	local oldV, oldR, oldP = oldMirror.velocity, oldCam.rotation, oldMirror.position
 	C.run(2)
 	check("I3 新表认领回来 3 张", C.live() == 3, tostring(C.live()))
-	check("I4 旧表不再被写", oldMirror.velocity == oldV and oldCam.rotation == oldR)
+	check("I4 旧表不再被写 (速度 / 姿态 / 位置都不动)", oldMirror.velocity == oldV and oldCam.rotation == oldR and oldMirror.position == oldP)
 	local v1 = W.speed
 	C.run(60)
-	check("I5 推力作用在新飞机上", near(W.speed - v1, 30, 0.01), d2(W.speed - v1))
+	check("I5 加速作用在新飞机上", near(W.speed - v1, 200, 0.01), d2(W.speed - v1))
 end
 
 do
 	print("J clear / resume")
 	local C = newCase({})
 	C.setToggle("pfuel", true)
-	C.setToggle("pthrust", true)
+	C.hold("paccel", true)
 	C.claim()
 	local st0 = C.stat()
 	check("J1 认领 2 张 + 钉 15 个", st0.live == 2 and st0.pins == 15, `活表 {st0.live} 钉 {st0.pins}`)
@@ -592,7 +647,7 @@ do
 	check("J2 clear 后全清", st1.live == 0 and st1.pins == 0 and st1.cands == 0, `活表 {st1.live} 钉 {st1.pins} 候选 {st1.cands}`)
 	C.run(150)
 	local st2 = C.stat()
-	check("J3 clear 后不再写", st2.wrF - st1.wrF == 0 and st2.wrS - st1.wrS == 0 and st2.wrV - st1.wrV == 0, `油 {st2.wrF - st1.wrF} 气 {st2.wrS - st1.wrS} 速 {st2.wrV - st1.wrV}`)
+	check("J3 clear 后不再写", st2.wrF - st1.wrF == 0 and st2.wrS - st1.wrS == 0 and st2.wrV - st1.wrV == 0 and st2.wrP - st1.wrP == 0, `油 {st2.wrF - st1.wrF} 气 {st2.wrS - st1.wrS} 速 {st2.wrV - st1.wrV} 移 {st2.wrP - st1.wrP}`)
 	C.save()
 	C.run(2)
 	local st3 = C.stat()
@@ -638,7 +693,7 @@ do
 	C.hold("paccel", true)
 	local v0 = W.speed
 	C.run(60)
-	check("L3 按住加速 1 秒 +30 (speed 单位不同)", near(W.speed - v0, 30, 0.05), d2(W.speed - v0))
+	check("L3 按住加速 1 秒 +200 (speed 单位不同)", near(W.speed - v0, 200, 0.05), d2(W.speed - v0))
 	local C4 = newCase({ bankK = -180 / math.pi, gb = 0.5, cam = true, camTurn = true, frameB = true, frameBFirst = true }) -- 排在最前面的是运动表和姿态歪了 90° 的相机表
 	C4.hold("prollR", true)
 	C4.claim()
@@ -658,27 +713,17 @@ do
 	print("M 地面 / 数值范围")
 	local C = newCase({ airborne = false, throttle = 0 })
 	local W = C.W
-	C.setToggle("pthrust", true)
+	C.hold("paccel", true)
 	C.hold("prollR", true)
+	C.hold("pshiftR", true)
 	C.claim()
-	local v, g = W.speed, W.gb
+	local v, g, s0 = W.speed, W.gb, C.stat()
 	C.run(60)
-	check("M1 airborne=false 时不推不滚", near(W.speed, v, 1e-9) and near(W.gb, g, 1e-9))
+	check("M1 airborne=false 时不推不滚不挪", near(W.speed, v, 1e-9) and near(W.gb, g, 1e-9) and C.stat().wrP - s0.wrP == 0)
 	local C2 = newCase({ throttle = 0 })
-	C2.S.pthrust = 1e9
-	C2.setToggle("pthrust", true)
-	C2.claim()
-	local v1 = C2.W.speed
-	C2.run(60)
-	check("M2 推力封顶 3000", near(C2.W.speed - v1, 3000, 0.5), d2(C2.W.speed - v1))
-	C2.setToggle("pthrust", false)
-	C2.S.pthrust = -5
-	C2.setToggle("pthrust", true)
-	local v2 = C2.W.speed
-	C2.run(60)
-	check("M3 负数 = 不加速", near(C2.W.speed, v2, 1e-9))
 	C2.S.proll = 0
 	C2.hold("prollR", true)
+	C2.claim()
 	local g2 = C2.W.gb
 	C2.run(60)
 	check("M4 滚速下限 5°/秒", near(math.deg(C2.W.gb - g2), -5, 0.2), d2(math.deg(C2.W.gb - g2)))
@@ -688,14 +733,14 @@ do
 	print("N 不该认的表")
 	local C = newCase({})
 	local W = C.W
-	C.setToggle("pthrust", true)
+	C.hold("paccel", true)
 	C.claim()
 	check("N1 活表只有镜像 + 气动 (冻结拷贝/普通拷贝/别人的气动表都没认)", C.live() == 2, tostring(C.live()))
 	C.run(200)
 	C.save()
 	local st = C.stat()
 	check("N2 认领后不再重扫, 候选清空", st.scans == 1 and st.cands == 0 and st.live == 2, `扫描 {st.scans} 候选 {st.cands} 活表 {st.live}`)
-	check("N3 拷贝没被写", W.copy.velocity == W.frozen.velocity and W.copy.rotation == W.frozen.rotation)
+	check("N3 拷贝没被写", W.copy.velocity == W.frozen.velocity and W.copy.rotation == W.frozen.rotation and W.copy.position == W.frozen.position)
 	check("N4 别人的气动表没被写", W.other.speed == 120 and W.other.bank == 0)
 	check("N5 无警告", #C.warns == 0)
 end
@@ -704,7 +749,7 @@ do
 	print("O 存档和活表差一帧")
 	local C = newCase({ throttle = 0 })
 	local W = C.W
-	C.setToggle("pthrust", true)
+	C.hold("paccel", true)
 	C.claim()
 	check("O1 认领 2 张", C.live() == 2, tostring(C.live()))
 	W.lag = true -- 从现在起镜像表比存档晚一帧 (位置差 5 个单位左右)
@@ -718,7 +763,7 @@ do
 	check("O2 晚一帧的镜像表没有被丢掉", st.live == 2 and not dropped, `活表 {st.live} 丢过={tostring(dropped)}`)
 	local v = W.speed
 	C.run(60)
-	check("O3 推力照常", near(W.speed - v, 30, 0.01), d2(W.speed - v))
+	check("O3 加速照常", near(W.speed - v, 200, 0.01), d2(W.speed - v))
 end
 
 do
@@ -729,7 +774,7 @@ do
 	C.claim()
 	local v1 = W.speed
 	C.run(60)
-	check("P1 按住 1 秒 -30", near(W.speed - v1, -30, 0.01), d2(W.speed - v1))
+	check("P1 按住 1 秒 -200", near(W.speed - v1, -200, 0.01), d2(W.speed - v1))
 	check("P2 头行显示按住减速=true", C.has("按住减速=true"))
 	C.hold("pdecel", false)
 	local v2 = W.speed
@@ -748,13 +793,13 @@ do
 	C2.claim()
 	local u1 = C2.W.speed
 	C2.run(60)
-	check("P6 镜像表是输入时也减速", near(C2.W.speed - u1, -30, 0.01), d2(C2.W.speed - u1))
+	check("P6 镜像表是输入时也减速", near(C2.W.speed - u1, -200, 0.01), d2(C2.W.speed - u1))
 	local C3 = newCase({ throttle = 0, spdK = 0.28 })
 	C3.hold("pdecel", true)
 	C3.claim()
 	local w1 = C3.W.speed
 	C3.run(60)
-	check("P7 气动表 speed 单位不同也减对", near(C3.W.speed - w1, -30, 0.05), d2(C3.W.speed - w1))
+	check("P7 气动表 speed 单位不同也减对", near(C3.W.speed - w1, -200, 0.05), d2(C3.W.speed - w1))
 	local C4 = newCase({ throttle = 0, airborne = false })
 	C4.hold("pdecel", true)
 	C4.claim()
@@ -815,7 +860,52 @@ do
 	check("R3 候选还在等验证时再按不重复提示", #C.toasts == 1, tostring(#C.toasts))
 	local v = C.W.speed
 	C.run(60)
-	check("R4 立刻生效", near(C.W.speed - v, 30, 0.01), d2(C.W.speed - v))
+	check("R4 立刻生效", near(C.W.speed - v, 200, 0.01), d2(C.W.speed - v))
+end
+
+do
+	print("S 挪位置 (位置表是输入: 游戏只是「位置 += 速度·dt」)")
+	local C = newCase({ throttle = 0, posIn = true, aeroIn = false })
+	local W = C.W
+	C.hold("paccel", true)
+	C.claim()
+	local p0, f0, v0, s0 = { W.pos[1], W.pos[2], W.pos[3] }, W.f0, W.speed, C.stat()
+	C.run(60)
+	local d = { W.pos[1] - p0[1], W.pos[2] - p0[2], W.pos[3] - p0[3] }
+	check("S1 加速 1 秒: 航向上多走 200 格", near(dot(d, f0) - v0, 200, 1), d2(dot(d, f0) - v0))
+	check("S2 表里的速度没变 (只挪了位置)", near(W.speed, v0, 1e-9))
+	check("S3 位置键 + CFrame 各写了 60 次", C.stat().wrP - s0.wrP == 120)
+	C.run(120)
+	check("S4 头行的实速 ≈ 500 (300 + 200; 头行那个数是平滑过的)", math.abs(C.stat().vNow - 500) < 1, tostring(C.stat().vNow))
+	local C2 = newCase({ throttle = 0, posIn = true, aeroIn = false })
+	C2.hold("pdecel", true)
+	C2.claim()
+	local q0, g0, u0 = { C2.W.pos[1], C2.W.pos[2], C2.W.pos[3] }, C2.W.f0, C2.W.speed
+	C2.run(60)
+	local e = { C2.W.pos[1] - q0[1], C2.W.pos[2] - q0[2], C2.W.pos[3] - q0[3] }
+	check("S5 减速 1 秒: 航向上少走 200 格", near(dot(e, g0) - u0, -200, 1), d2(dot(e, g0) - u0))
+	local C3 = newCase({ throttle = 0, posIn = true, aeroIn = false })
+	C3.S.pthrust = 3000
+	C3.hold("pdecel", true)
+	C3.claim()
+	local r0, h0, w0 = { C3.W.pos[1], C3.W.pos[2], C3.W.pos[3] }, C3.W.f0, C3.W.speed
+	C3.run(60)
+	local f = { C3.W.pos[1] - r0[1], C3.W.pos[2] - r0[2], C3.W.pos[3] - r0[3] }
+	check("S6 力度再大也只减掉九成: 飞机还往前飞, 不倒着走", near(dot(f, h0), w0 * 0.1, 1), d2(dot(f, h0)))
+	local C4 = newCase({ throttle = 0, posIn = "cf", cfOnly = true, aeroIn = false }) -- 位置只存在 CFrame 里
+	C4.hold("paccel", true)
+	C4.claim()
+	local a0, k0, m0, s4 = { C4.W.pos[1], C4.W.pos[2], C4.W.pos[3] }, C4.W.f0, C4.W.speed, C4.stat()
+	C4.run(60)
+	local g = { C4.W.pos[1] - a0[1], C4.W.pos[2] - a0[2], C4.W.pos[3] - a0[3] }
+	check("S7 位置只存在 CFrame 里: 照样挪, 一次只挪一份 (60 次)", near(dot(g, k0) - m0, 200, 1) and C4.stat().wrP - s4.wrP == 60 and C4.hasIn(C4.lines(), "位置=CFrame:rotation"), `多走 {d2(dot(g, k0) - m0)} 移 {C4.stat().wrP - s4.wrP}`)
+	local C5 = newCase({ throttle = 0, posIn = true, noVel = true, aeroIn = false }) -- 表里没有速度: 方向拿存档的
+	C5.hold("paccel", true)
+	C5.claim()
+	local b0, n0, o0, s5 = { C5.W.pos[1], C5.W.pos[2], C5.W.pos[3] }, C5.W.f0, C5.W.speed, C5.stat()
+	C5.run(60)
+	local h = { C5.W.pos[1] - b0[1], C5.W.pos[2] - b0[2], C5.W.pos[3] - b0[3] }
+	check("S8 表里没有速度: 拿存档的速度方向挪, 不写速度", near(dot(h, n0) - o0, 200, 1) and C5.stat().wrV - s5.wrV == 0, d2(dot(h, n0) - o0))
 end
 
 print(string.format("flight self-test: %d ok, %d FAIL", okN, failN))
