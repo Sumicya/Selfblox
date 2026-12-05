@@ -15,7 +15,7 @@
 
 -- 约定:  一个功能 = 一个顶层函数 + 清单里一行 feature{}; 原生属性优先; 语法基线是 Luau (字符串插值 / 复合赋值 / if 表达式), Lua 5.4 解析不了。
 
-local VERSION = "26.12.4.7.136" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
+local VERSION = "26.12.5.1.137" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -2481,6 +2481,166 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 		end
 		if F.pfuel then fuelTick() end
 	end
+	local guardLines -- 飞机不损坏: 往 dump 里追加状态和备注 (下面那个函数里赋值)
+	local function installGuard() -- ── 飞机不损坏: 拦住 Damage 模块里「往零件上记损坏」的函数; 我的飞机零件不参与命中查询 (射线 / 范围查询打不到它) ──
+		-- 136 真机 dump: 界面有 DamageCallout (Part / What = HIT / BROKEN OFF / DESTROYED) 和 DamageCard (零件: 温度 °C / 上限 °C); 被打坏后是客户端自己发 Weapons "downed" 和 PlaneNet.Crashed —— 损坏在客户端算, 服务器只转发别人的开火和燃烧状态。
+		-- ① RS 里的 Damage 模块: 名字带「让零件坏掉」意思的函数 (hit / damage / burn / blast …) 开着时不调; 有 hookfunction 连函数本体一起换 (别的模块先存下来的引用也算数), 否则只换模块表里的字段 (子表、工厂返回的对象、对象元表 __index 里的方法也算)。
+		--    放行的: 查询 / 初始化 / 每帧维护 / 给界面看的这类名字; 第一个参数是别人飞机零件的 (别人的飞机照样冒烟掉件)。
+		-- ② 我的飞机零件 CanQuery=false: 射线和范围查询打不到它。只在存档说在天上时改, 落地 / 进机库还原 (建造时点选零件靠它)。
+		-- 不拦的: 名字带 crash / wreck / touch 的 (游戏自己的坠毁流程, 拦了会卡在「已判坠毁但没变残骸」) —— 撞地还是会坠毁。装了哪些函数、拦下 / 放行了哪些调用, 记在 dump 的「飞机不损坏」那几行里。
+		-- (单独一个函数: 飞机段这一个块里的局部变量已顶到 Luau 的 200 个上限, 再加就编不过)
+		local gHooks, gNotes, gSeen, gSeenP, gBlocked, gPassed, gParts, gAt, gTryAt, gTry, gWrapped = {}, {}, {}, {}, 0, 0, setmetatable({}, { __mode = "k" }), -1e9, -1e9, 0, setmetatable({}, { __mode = "k" })
+		ownTbl[gHooks], ownTbl[gNotes], ownTbl[gSeen], ownTbl[gSeenP], ownTbl[gWrapped] = true, true, true, true, true
+		local function gNote(s) if #gNotes < 40 then gNotes[#gNotes + 1] = s end end
+		local function args(...) -- 前 4 个参数的类型: 备注里看游戏是怎么调它的
+			local t, n = {}, select("#", ...)
+			for i = 1, math.min(n, 4) do t[i] = typeof((select(i, ...))) end
+			return table.concat(t, ",")
+		end
+		local function hookOK() -- 执行器的 hookfunction 装完能不能拿到「原函数」: 拿不到就不能用 (壳里调回去会调到自己)
+			if type(hookfunction) ~= "function" then return false end
+			local a, b = function() return 1 end, function() return 2 end
+			local ok, o = pcall(hookfunction, a, b)
+			return ok and type(o) == "function" and select(2, pcall(o)) == 1
+		end
+		local HIT = { "hit", "damage", "hurt", "break", "destroy", "burn", "blast", "explode", "strike", "ignite", "detach", "sever", "overheat", "scorch", "smash", "shatter", "rupture", "inflict", "collide", "impact", "detonate" } -- 名字里带这些就算「让零件坏掉」
+		local SAFE = { "report", "summary", "card", "callout", "feed", "percent", "ratio", "share", "text", "label", "format", "color", "icon", "sound", "hud", "log", "count", "total", "info" } -- 带这些的是给界面看的, 拦了界面会炸
+		local function has(list, n, from) for _, p in ipairs(list) do if n:find(p, from or 1, true) then return true end end end
+		local function starts(list, n) for _, p in ipairs(list) do if n:sub(1, #p) == p then return true end end end
+		local function mutates(n) -- 「让零件坏掉」的意思? (Lua 模式没有「或」, 一项一项找)
+			n = n:lower()
+			if starts({ "get", "is", "has", "find", "read", "count", "list", "each", "can", "should" }, n) or has(SAFE, n) then return false end
+			return has(HIT, n) or (n:sub(1, 2) == "on" and has(HIT, n, 3)) or (starts({ "add", "set", "apply", "put", "push", "raise", "bump" }, n) and has({ "heat", "temp" }, n))
+		end
+		local function clo(f) return newcclosure and newcclosure(f) or f end
+		local function mine(a) -- 第一个参数是不是我飞机上的东西 (认不出是谁的: 宁可多拦)
+			if typeof(a) ~= "Instance" then return true end
+			for _, p in ipairs(planes) do
+				local m = p.model
+				if typeof(m) == "Instance" then
+					local ok, d = pcall(a.IsDescendantOf, a, m)
+					if ok and d then return p.mine == true end
+				end
+			end
+			return true
+		end
+		local function wrap(t, depth, hk, names) -- 表里的函数换成带开关的壳 (子表 / 元表 __index 也换; 工厂返回的表由 call 接着换)
+			if gWrapped[t] then return end
+			gWrapped[t] = true
+			local mt = getmetatable(t)
+			local ix = mt and rawget(mt, "__index")
+			if type(ix) == "table" and ix ~= t then wrap(ix, depth + 1, hk, names) end
+			for k, f in pairs(t) do
+				if type(f) == "function" then
+					local n = tostring(k)
+					local fac = starts({ "new", "create", "make", "for", "attach", "bind", "build" }, n:lower()) -- 工厂: 建状态用的, 一律放行
+					local hit = not fac and mutates(n)
+					names[#names + 1] = n
+					local o, hk2 = nil, hk
+					local function call(...) -- 工厂函数: 返回的表也装上钩子
+						local rs = table.pack(o(...))
+						if typeof(rs[1]) == "table" then wrap(rs[1], 1, hk, names) end
+						return table.unpack(rs, 1, rs.n)
+					end
+					local h = clo(function(...)
+						if F.pguard then
+							if not hit or not mine((...)) then
+								gPassed += 1
+								if not gSeenP[n] then gSeenP[n] = true; gNote(`放行 {n}({args(...)})`) end
+							else
+								gBlocked += 1
+								if not gSeen[n] then gSeen[n] = true; gNote(`拦下 {n}({args(...)})`) end
+								return
+							end
+						end
+						if fac then return call(...) end
+						return o(...)
+					end)
+					if hk2 then
+						local ok, b = pcall(hookfunction, f, h)
+						if ok and type(b) == "function" then o = b else o, hk2 = f, false end
+					else o = f end
+					t[k] = h
+					local e = { t = t, k = k, f = f, o = o, hk = hk2, n = n }
+					ownTbl[e] = true
+					gHooks[#gHooks + 1] = e
+				elseif type(f) == "table" and depth < 2 then wrap(f, depth + 1, hk, names) end
+			end
+		end
+		local function install()
+			local ms = RS:FindFirstChild("Damage", true)
+			if not (ms and ms:IsA("ModuleScript")) then return false, "RS 里找不到 Damage 模块" end
+			local ok, M = pcall(require, ms)
+			if not ok or type(M) ~= "table" then return false, `require 不了 Damage 模块 ({tostring(M)})` end
+			local names, hk = {}, hookOK()
+			table.clear(gSeen); table.clear(gSeenP); table.clear(gWrapped)
+			wrap(M, 1, hk, names)
+			gNote(`{ms:GetFullName()}: {hk and "hookfunction + 表字段" or "只换表字段"}; {#gHooks} 个函数: {table.concat(names, ", "):sub(1, 300)}`)
+			pcall(function() -- 上值名字: 看它内部的状态叫什么 (有的环境没 debug.getupvalue)
+				for i = 1, math.min(#gHooks, 24) do
+					local e, ups, j = gHooks[i], {}, 1
+					while debug.getupvalue and j < 9 do
+						local n = debug.getupvalue(e.f, j)
+						if not n then break end
+						if n ~= "" then ups[#ups + 1] = n end
+						j += 1
+					end
+					gNote(`  {e.n} @行{debug.info and debug.info(e.f, "l") or 0} 上值 {table.concat(ups, ","):sub(1, 100)}`)
+				end
+			end)
+			return true
+		end
+		local function setGuard(v)
+			if v then
+				gTry = 0
+				local ok, a, b = pcall(install)
+				toast(`飞机不损坏: {ok and a and ("已拦 " .. #gHooks .. " 个函数") or (tostring(ok and b or a) .. " (2 秒后自动重试)")}`)
+				return true
+			end
+			for _, e in ipairs(gHooks) do
+				e.t[e.k] = e.f
+				if e.hk then pcall(hookfunction, e.f, e.o) end
+			end
+			if #gHooks > 0 then gNote(`关: {#gHooks} 个钩子已换回原函数`) end
+			table.clear(gHooks); table.clear(gWrapped)
+			for d in pairs(gParts) do if d.Parent then d.CanQuery = true end end
+			table.clear(gParts)
+			return true
+		end
+		feature{ kind = "tick", tick = function()
+			if not F.pguard then return end
+			local now = os.clock()
+			if #gHooks == 0 and gTry < 5 and now - gTryAt > 2 then -- 模块当时还没加载好: 2 秒后再试, 5 次都不行就算了
+				gTryAt, gTry = now, gTry + 1
+				local ok, a, b = pcall(install)
+				if ok and a then toast(`飞机不损坏: 已拦 {#gHooks} 个函数`) elseif gTry >= 5 then gNote(`5 次都没装上钩子 ({tostring(ok and b or a)}), 不再重试`) end
+			end
+			if now - gAt < 0.5 then return end
+			gAt = now
+			if snap and snap.airborne ~= false then
+				pcall(function() -- 飞机刚被销毁 / 换掉时这里会抛错, 不能让它把这一帧别的活儿带崩
+					for _, p in ipairs(planes) do
+						if p.mine and typeof(p.model) == "Instance" then
+							for _, d in ipairs(p.model:GetDescendants()) do
+								if d:IsA("BasePart") and d.CanQuery then d.CanQuery = false; gParts[d] = true end
+							end
+						end
+					end
+				end)
+			elseif next(gParts) then
+				for d in pairs(gParts) do if d.Parent then d.CanQuery = true end end
+				table.clear(gParts)
+			end
+		end }
+		guardLines = function(L)
+			if not F.pguard and #gNotes == 0 then return end
+			L[#L + 1] = `-- 飞机不损坏: {tostring(F.pguard)} 钩子 {#gHooks} 拦 {gBlocked} 放 {gPassed} 零件 {#gParts}`
+			for i = 1, math.min(#gNotes, 40) do L[#L + 1] = "  " .. gNotes[i] end
+			table.clear(gNotes)
+		end
+		return setGuard
+	end
+	local setGuard = installGuard()
 	local function planeLines(forLog)
 		local pg = me:FindFirstChildOfClass("PlayerGui")
 		local loadingGone = hadLoading and not (pg and pg:FindFirstChild("LoadingScreen"))
@@ -2590,6 +2750,7 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 			table.clear(notes)
 			sumNote = nil
 		end
+		guardLines(L)
 		return L
 	end
 
@@ -2617,6 +2778,7 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 	feature{ kind = "num", key = "proll", def = 90, label = "滚速°/秒" }
 	feature{ key = "presp", label = "响应", num = { "presp", 1.5 }, set = setFlight }
 	feature{ key = "pfuel", def = true, label = "无限油", set = setFlight }
+	feature{ key = "pguard", label = "飞机不损坏", set = setGuard, off = function() setGuard(false) end }
 	feature{ kind = "tick", tick = function(dt) -- 出错就把活表和钉丢掉, 等下一次存档重新认领
 		if not flightOn() then return end
 		local ok, err = pcall(assist, dt)

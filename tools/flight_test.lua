@@ -255,6 +255,77 @@ local function newWorld(o)
 		for i = 1, #noise do W.gcFalse[#W.gcFalse + 1] = noise[i] end
 		W.gcTrue = table.move(W.gcFalse, 1, #W.gcFalse, 1, {}) -- 两份一样: 测去重
 	end
+	-- 飞机不损坏: Damage 模块 (名字像「让零件坏掉」的函数会往 heat 上记; 其余是查询 / 维护 / 给界面看的) + 我的飞机零件
+	local PQ = setmetatable({}, { __mode = "k" })
+	local PMT = { __type = "Instance" }
+	PMT.__index = function(p, k) if k == "CanQuery" then return PQ[p] end; return rawget(p, k) end
+	PMT.__newindex = function(p, k, v)
+		if k == "CanQuery" then
+			if p.Parent == nil then error("零件已经不在了, 不能写它") end
+			PQ[p] = v
+			return
+		end
+		rawset(p, k, v)
+	end
+	local function mkPart(n, parent, q) -- q = false: 游戏自己关掉查询的零件 (装饰件)
+		local p = { Name = n, Parent = parent, IsA = function(_, c) return c == "BasePart" end, IsDescendantOf = function(self, m) return m == self.Parent end }
+		PQ[p] = q ~= false
+		return setmetatable(p, PMT)
+	end
+	W.descCalls, W.ccN = 0, 0 -- GetDescendants 调了几次 / newcclosure 调了几次
+	W.model = setmetatable({ GetDescendants = function() W.descCalls += 1; return W.parts end }, { __type = "Instance" })
+	W.otherModel = setmetatable({ GetDescendants = function() return W.otherParts end }, { __type = "Instance" })
+	W.parts = { mkPart("Fuselage", W.model), mkPart("Wing", W.model), mkPart("Deco", W.model, false), mkPart("Tail", W.model) }
+	W.otherParts = { mkPart("OtherWing", W.otherModel) }
+	W.stray = mkPart("Stray", nil) -- 不在任何飞机模型下面
+	W.broken = setmetatable({ Name = "Broken", IsA = function(_, c) return c == "BasePart" end, IsDescendantOf = function() error("查不了") end }, { __type = "Instance" }) -- 查它属于谁时会炸
+	W.planes = { { mine = false, model = W.otherModel }, { mine = true, model = W.model } } -- 别人的排前面: 「认不出是谁的」不能顺着第一架飞机算
+	W.ds = { heat = 0, upd = 0, owner = 0, cool = 0, n = {} }
+	local function rec(k) W.ds.n[k] = (W.ds.n[k] or 0) + 1 end
+	W.cls = { damage = function(_, amt) rec("cls.damage"); W.ds.heat += amt end, cool = function() rec("cls.cool"); W.ds.cool += 1 end } -- 对象的方法放在元表 __index 里
+	W.dmg = {
+		hit = function(_, amt) rec("hit"); W.ds.heat += amt end,
+		blast = function() rec("blast"); W.ds.heat += 50 end,
+		onCrash = function() rec("onCrash"); W.ds.heat += 999 end,
+		addHeat = function(_, amt) rec("addHeat"); W.ds.heat += amt end,
+		touch = function() rec("touch"); W.ds.heat += 1 end,
+		getHeat = function() rec("getHeat"); return W.ds.heat end,
+		isBroken = function() rec("isBroken"); return W.ds.heat > 100 end,
+		heat = function() rec("heat"); return W.ds.heat end,
+		update = function() rec("update"); W.ds.upd += 1 end,
+		reset = function() rec("reset"); W.ds.heat = 0 end,
+		setOwner = function() rec("setOwner"); W.ds.owner += 1 end,
+		teardown = function() rec("teardown"); W.ds.owner = 0 end,
+		report = function() rec("report"); return { 1, 2 } end,
+		damageReport = function() rec("damageReport"); return { 3, 4 } end,
+		new = function() rec("new"); return { damage = function(_, amt) rec("obj.damage"); W.ds.heat += amt end } end,
+		createDamage = function() rec("createDamage"); return { hit = function(_, amt) rec("obj2.hit"); W.ds.heat += amt end } end,
+		newClass = function() rec("newClass"); return setmetatable({}, { __index = W.cls }) end,
+		forPlane = function() rec("forPlane"); return W.shared end, -- 两次返回同一张表
+		nested = { burn = function() rec("burn"); W.ds.heat += 7 end, cool = function() rec("cool"); W.ds.cool += 1 end },
+	}
+	local function countF(t) -- 模块里 (含子表) 一共几个函数
+		local n = 0
+		for _, v in pairs(t) do if type(v) == "function" then n += 1 elseif type(v) == "table" then n += countF(v) end end
+		return n
+	end
+	W.shared = { damage = function(_, amt) rec("shared.damage"); W.ds.heat += amt end }
+	W.sharedOrig = W.shared.damage
+	W.dmgN = countF(W.dmg)
+	W.dmgScript = { Name = "Damage", IsA = function(_, c) return c == (o.dmgNotModule and "Folder" or "ModuleScript") end, GetFullName = function() return "ReplicatedStorage.PlaneBuilder.Damage" end }
+	W.ups = setmetatable({}, { __mode = "k" }) -- 每个函数的上值名字 (真机的 debug.getupvalue 给的)
+	W.ups[W.dmg.hit], W.ups[W.dmg.blast] = { "heat", "limits" }, { "heat", "parts", "" }
+	W.requireCalls = 0
+	function W.require(ms)
+		W.requireCalls += 1
+		if ms ~= W.dmgScript then error("require 了一个不认识的东西") end
+		if W.requireErr then error("模块还没加载好") end
+		return W.dmg
+	end
+	W.hookCalls = 0
+	if o.hookfunction then -- 假 hookfunction: 只记账, 把「原函数」原样交回去 (真机上会连本体一起换; 这里靠表字段那一条路生效)
+		W.hookfunction = function(f, g) W.hookCalls += 1; if type(g) ~= "function" then W.hookBad = true end; if o.hookNil or (o.hookNilFor and f == W.dmg[o.hookNilFor]) then return nil end; return f end
+	end
 	return W
 end
 
@@ -269,8 +340,9 @@ local WRAP = table.concat({
 	"return function(P)",
 	"local F, S, W, feature, ownTbl, ncAdd, ncDel, toast, fmt, nn, on, me, workspace, RS, warn = P.F, P.S, P.W, P.feature, P.ownTbl, P.ncAdd, P.ncDel, P.toast, P.fmt, P.nn, P.on, P.me, P.workspace, P.RS, P.warn",
 	"local os, getgc, typeof, Vector3, CFrame = P.os, P.getgc, P.typeof, P.Vector3, P.CFrame",
+	"local require, hookfunction, newcclosure, debug = P.require, P.hookfunction, P.newcclosure, P.debug or debug",
 	"local scan, envSummary, uiSummary, gcProbe, envKey, tot, fmtEntry = function() end, function() return {} end, function() return {} end, function() return {} end, function() return '' end, function() return 0 end, function() end",
-	"local CAP, planes, remotes, sent, got, hadLoading, needRescan = 2000, {}, {}, {}, {}, false, false",
+	"local CAP, planes, remotes, sent, got, hadLoading, needRescan = 2000, P.planes or {}, {}, {}, {}, false, false",
 	"local lastEnv, lastEnvS, lastPS, lastUS, lastRemN, lastRescanAt, logScan, logRev, scanVer, scanAt, wsN = {}, '', '', '', 0, 0, 1, 0, 1, '测试', 0",
 	"local setSpy, setWatch, isRemote, wantRemote, attachRemote = function() end, function() end, function() end, function() end, function() end",
 	FLIGHT,
@@ -308,7 +380,10 @@ local function newCase(o)
 		F = F, S = S, W = WUI, feature = feature, ownTbl = setmetatable({}, { __mode = "k" }),
 		ncAdd = function(_, _, fn) handler = fn; return true end, ncDel = function() handler = nil end,
 		toast = function(m) toasts[#toasts + 1] = m end, fmt = fmt, nn = nn, on = function() end,
-		me = { FindFirstChildOfClass = function() return nil end }, workspace = { GetChildren = function() return {} end }, RS = { DescendantAdded = {} },
+		me = { FindFirstChildOfClass = function() return nil end }, workspace = { GetChildren = function() return {} end },
+		RS = { DescendantAdded = {}, FindFirstChild = function(_, name, rec) return (name == "Damage" and rec) and W.dmgScript or nil end },
+		planes = W.planes, require = W.require, hookfunction = W.hookfunction, newcclosure = function(f) W.ccN += 1; return f end,
+		debug = { info = function(_, what) return what == "l" and 42 or nil end, getupvalue = function(f, i) local u = W.ups[f]; return u and u[i] end },
 		warn = function(m) warns[#warns + 1] = m end,
 		os = { clock = function() return W.simT end }, getgc = function(inc) return inc and W.gcTrue or W.gcFalse end,
 		typeof = myTypeof, Vector3 = Vector3, CFrame = CFrame,
@@ -349,6 +424,10 @@ local function newCase(o)
 	end
 	function C.hasIn(L, pat)
 		for _, l in ipairs(L) do if l:find(pat, 1, true) then return true end end
+		return false
+	end
+	function C.hasLine(L, exact) -- 整行一模一样
+		for _, l in ipairs(L) do if l == exact then return true end end
 		return false
 	end
 	function C.has(pat) return C.hasIn(C.lines(), pat) end -- 备注只打一次就清: 要连续查几条就拿 C.stat() 返回的那份行
@@ -906,6 +985,125 @@ do
 	C5.run(60)
 	local h = { C5.W.pos[1] - b0[1], C5.W.pos[2] - b0[2], C5.W.pos[3] - b0[3] }
 	check("S8 表里没有速度: 拿存档的速度方向挪, 不写速度", near(dot(h, n0) - o0, 200, 1) and C5.stat().wrV - s5.wrV == 0, d2(dot(h, n0) - o0))
+end
+
+do
+	print("T 飞机不损坏")
+	local C = newCase()
+	local W, N = C.W, C.W.dmgN
+	C.run(2)
+	W.dmg.hit(W.parts[1], 5) -- 没开: 照常记损坏
+	check("T1 默认关: 不装钩子, 零件照常参与查询, Damage 模块照常记损坏", C.F.pguard == false and W.ds.heat == 5 and W.ds.n.hit == 1 and W.parts[1].CanQuery == true and not C.has("-- 飞机不损坏"), table.concat(C.lines(), " | "):sub(1, 200))
+	C.setToggle("pguard", true)
+	local L = C.lines()
+	check("T2 开: 装上钩子 (模块 + 子表里的函数), 备注列出模块、函数名、上值", C.F.pguard == true and C.hasIn(L, "-- 飞机不损坏: true 钩子 " .. N .. " ") and C.hasIn(L, "ReplicatedStorage.PlaneBuilder.Damage: 只换表字段; " .. N .. " 个函数") and C.hasIn(L, "addHeat") and C.hasIn(L, "burn") and C.hasIn(L, "cool") and C.hasLine(L, "    hit @行42 上值 heat,limits") and C.hasLine(L, "    blast @行42 上值 heat,parts") and W.ccN == N, table.concat(L, " | "):sub(1, 400))
+	local h0 = W.ds.heat
+	W.dmg.hit(W.parts[1], 5); W.dmg.blast(); W.dmg.addHeat(W.parts[1], 3); W.dmg.nested.burn()
+	check("T3 开着: hit / blast / addHeat / 子表里的 burn 都不调, 损坏没记上", W.ds.heat == h0 and W.ds.n.hit == 1 and not (W.ds.n.blast or W.ds.n.addHeat or W.ds.n.burn), tostring(W.ds.heat))
+	local g1, b1, r1, d1 = W.dmg.getHeat(), W.dmg.isBroken(), W.dmg.report(), W.dmg.damageReport()
+	W.dmg.update(); W.dmg.reset(); W.dmg.setOwner(); W.dmg.teardown(); W.dmg.nested.cool(); W.dmg.heat(); W.dmg.onCrash(); W.dmg.touch()
+	check("T4 开着: 查询 / 初始化 / 维护 / 给界面看的 (report / damageReport) / crash / touch 这类名字照常放行 (getHeat / isBroken / heat / update / reset / setOwner / teardown / cool / onCrash / touch)", g1 == h0 and b1 == false and r1[2] == 2 and d1[2] == 4 and W.ds.upd == 1 and W.ds.owner == 0 and W.ds.cool == 1 and W.ds.n.heat == 1 and W.ds.n.onCrash == 1 and W.ds.n.touch == 1 and W.ds.heat == 1000, string.format("%s %s %s %s %s %s %s", tostring(g1), tostring(b1), tostring(r1[2]), tostring(W.ds.upd), tostring(W.ds.owner), tostring(W.ds.cool), tostring(W.ds.heat)))
+	local L2 = C.lines()
+	check("T5 状态行: 拦 4 放 12, 备注记下每个被拦 / 被放行的函数和参数类型", C.hasIn(L2, "拦 4 放 12") and C.hasIn(L2, "拦下 hit(Instance,number)") and C.hasIn(L2, "拦下 blast()") and C.hasIn(L2, "拦下 addHeat(Instance,number)") and C.hasIn(L2, "拦下 burn()") and C.hasIn(L2, "放行 onCrash()") and C.hasIn(L2, "放行 touch()") and C.hasIn(L2, "放行 report()") and C.hasIn(L2, "放行 nested.cool") == false, table.concat(L2, " | "):sub(1, 500))
+	C.save() -- 存档说在天上
+	C.run(40) -- 0.67 秒: 0.5 秒那一档该跑过了
+	check("T6 在天上: 我的零件 CanQuery=false, 别人的零件不动; 0.5 秒才查一次 (40 帧里 GetDescendants 2 次)", W.parts[1].CanQuery == false and W.parts[2].CanQuery == false and W.otherParts[1].CanQuery == true and W.descCalls == 2 and W.parts[3].CanQuery == false and W.parts[4].CanQuery == false, tostring(W.descCalls))
+	W.parts[2].Parent = nil -- 游戏把机翼拆了 / 换了一架飞机: 这块零件已经不在了
+	W.airborne = false
+	C.save()
+	C.run(40)
+	check("T7 落地 / 进机库: 零件还原 (建造时还要点选); 游戏自己关掉查询的零件不碰; 已经不在的零件不去写它 (写了会报错)", W.parts[1].CanQuery == true and W.parts[2].CanQuery == false and W.parts[3].CanQuery == false and W.parts[4].CanQuery == true and #C.warns == 0)
+	W.airborne = true
+	C.save()
+	C.run(40)
+	local off0, h8 = W.parts[1].CanQuery, W.ds.heat
+	W.parts[4].Parent = nil -- 开关还开着的时候尾翼没了
+	C.setToggle("pguard", false)
+	W.dmg.hit(W.parts[1], 5); W.dmg.nested.burn()
+	C.run(40)
+	check("T8 关: 表字段换回去, 损坏照常记; 零件的 CanQuery 立刻还原, 之后也不再改", off0 == false and W.ds.heat == h8 + 12 and W.ds.n.hit == 2 and W.parts[1].CanQuery == true and W.parts[2].CanQuery == false and W.parts[3].CanQuery == false and W.parts[4].CanQuery == false and C.hasIn(C.lines(), "关: " .. N .. " 个钩子已换回原函数"), string.format("%s %s %s", tostring(off0), tostring(W.ds.heat), tostring(W.parts[1].CanQuery)))
+	local h9 = W.ds.heat
+	C.setToggle("pguard", true)
+	W.dmg.hit(W.parts[1], 5)
+	check("T9 再开: 重新装上, 不套两层", W.ds.heat == h9 and W.ds.n.hit == 2 and C.has("钩子 " .. N .. " "), tostring(W.ds.heat) .. " | " .. table.concat(C.lines(), " | "):sub(1, 120))
+	check("T10 全程无警告", #C.warns == 0, table.concat(C.warns, " / "))
+	local h18 = W.ds.heat
+	W.dmg.hit(W.otherParts[1], 5)
+	check("T18 第一个参数是别人飞机的零件: 放行 (别人的飞机照样冒烟掉件)", W.ds.heat == h18 + 5 and W.ds.n.hit == 3, tostring(W.ds.heat))
+	local h19 = W.ds.heat
+	W.dmg.hit(W.stray, 5); W.dmg.hit(W.broken, 5); W.dmg.hit(nil, 5); W.dmg.hit(7, 5)
+	check("T19 认不出是谁的零件 / 查它属于谁时出错 / 第一个参数不是零件: 宁可多拦, 而且不炸", W.ds.heat == h19 and W.ds.n.hit == 3 and #C.warns == 0, tostring(W.ds.heat))
+	local h20 = W.ds.heat
+	local obj = W.dmg.new()
+	obj.damage(W.parts[1], 9)
+	check("T20 工厂函数 new() 返回的对象: 返回的表也装上钩子, damage 不调", W.ds.heat == h20 and W.ds.n.new == 1 and not W.ds.n["obj.damage"] and C.has("钩子 " .. (N + 1) .. " "), tostring(W.ds.heat) .. " | " .. table.concat(C.lines(), " | "):sub(1, 120))
+	local o2 = W.dmg.newClass()
+	o2.damage(W.parts[1], 9)
+	o2.cool()
+	check("T21 对象的方法在元表 __index 里: 也装上钩子 (damage 不调, cool 放行)", W.ds.heat == h20 and W.ds.n.newClass == 1 and not W.ds.n["cls.damage"] and W.ds.n["cls.cool"] == 1 and C.has("钩子 " .. (N + 3) .. " "), tostring(W.ds.heat) .. " | " .. table.concat(C.lines(), " | "):sub(1, 120))
+	local st = W.dmg.createDamage() -- 工厂名字里带 damage: 照样放行, 返回的表装钩子
+	st.hit(W.parts[1], 9)
+	check("T24 工厂名字里带 damage (createDamage): 工厂本身放行 (不拦, 不然换一架飞机就没损坏状态了), 返回的对象照样拦", W.ds.heat == h20 and W.ds.n.createDamage == 1 and not W.ds.n["obj2.hit"] and C.has("钩子 " .. (N + 4) .. " "), tostring(W.ds.heat) .. " | " .. table.concat(C.lines(), " | "):sub(1, 120))
+	local sh1, sh2 = W.dmg.forPlane(), W.dmg.forPlane()
+	sh1.damage(W.parts[1], 9); sh2.damage(W.parts[1], 9)
+	check("T25 工厂两次返回同一张表: 只装一次钩子 (不套两层), 照样拦", W.ds.heat == h20 and W.ds.n.forPlane == 2 and not W.ds.n["shared.damage"] and C.has("钩子 " .. (N + 5) .. " "), tostring(W.ds.heat) .. " | " .. table.concat(C.lines(), " | "):sub(1, 120))
+	C.setToggle("pguard", false)
+	obj.damage(W.parts[1], 9); o2.damage(W.parts[1], 4); st.hit(W.parts[1], 6); W.shared.damage(W.parts[1], 9)
+	check("T22 关: 工厂对象上的钩子也换回去 (同一张表上的也是原函数)", W.ds.heat == h20 + 28 and W.ds.n["obj.damage"] == 1 and W.ds.n["cls.damage"] == 1 and W.ds.n["obj2.hit"] == 1 and W.ds.n["shared.damage"] == 1 and rawequal(W.shared.damage, W.sharedOrig), tostring(W.ds.heat))
+	C.setToggle("pguard", true)
+	local o3, sh3 = W.dmg.new(), W.dmg.forPlane()
+	o3.damage(W.parts[1], 9); sh3.damage(W.parts[1], 9)
+	check("T23 再开: 工厂对象重新装上 (上次装过的表不算数)", W.ds.heat == h20 + 28 and W.ds.n["obj.damage"] == 1 and W.ds.n["shared.damage"] == 1, tostring(W.ds.heat) .. " " .. tostring(W.ds.n["obj.damage"]))
+
+	local C2 = newCase({ hookfunction = true })
+	local N2 = C2.W.dmgN
+	C2.setToggle("pguard", true)
+	local hk0 = C2.W.hookCalls
+	C2.W.dmg.hit(C2.W.parts[1], 5)
+	check("T11 有 hookfunction: 连函数本体一起换 (N+1 次: 试一次 + N 个函数), 照样拦", C2.W.ds.heat == 0 and hk0 == N2 + 1 and C2.hasIn(C2.lines(), "hookfunction + 表字段"), "hook " .. hk0 .. " heat " .. C2.W.ds.heat)
+	C2.setToggle("pguard", false)
+	C2.W.dmg.hit(C2.W.parts[1], 5)
+	check("T12 关: hookfunction 换回原函数 (N 次), 表字段也换回", C2.W.ds.heat == 5 and C2.W.hookCalls == N2 + 1 + N2, "hook " .. C2.W.hookCalls .. " heat " .. C2.W.ds.heat)
+
+	local C3 = newCase({ hookfunction = true, hookNil = true })
+	C3.setToggle("pguard", true)
+	C3.W.dmg.hit(C3.W.parts[1], 5)
+	check("T13 hookfunction 没交回原函数: 不敢用 (会自己调自己), 只换表字段, 照样拦", C3.W.ds.heat == 0 and C3.hasIn(C3.lines(), "只换表字段") and C3.W.hookCalls == 1, "hook " .. C3.W.hookCalls .. " heat " .. C3.W.ds.heat)
+
+	local C8 = newCase({ hookfunction = true, hookNilFor = "blast" })
+	C8.setToggle("pguard", true)
+	C8.W.dmg.hit(C8.W.parts[1], 5); C8.W.dmg.blast()
+	local ok27, err27 = pcall(function() C8.setToggle("pguard", false); C8.W.dmg.blast(); C8.W.dmg.hit(C8.W.parts[1], 5) end)
+	check("T27 hookfunction 只对一个函数没交回原函数: 那个函数退回「只换表字段」, 照样拦, 关了照样还原 (还原时不拿 nil 去调 hookfunction)", C8.W.ds.heat == 55 and ok27 and #C8.warns == 0 and not C8.W.hookBad, tostring(C8.W.ds.heat) .. " " .. tostring(err27))
+
+	local C4 = newCase()
+	local W4, ms4 = C4.W, C4.W.dmgScript
+	W4.dmgScript = nil
+	C4.setToggle("pguard", true)
+	check("T14 模块还没加载: 开关留着, 提示 2 秒后重试, 不炸", C4.F.pguard == true and #C4.warns == 0 and C4.toasts[#C4.toasts]:find("2 秒后自动重试", 1, true) ~= nil, C4.toasts[#C4.toasts] or "")
+	C4.run(30) -- 0.5 秒: 还没到 2 秒, 不该再试
+	W4.dmgScript = ms4
+	C4.run(130) -- 2.17 秒
+	check("T15 2 秒后模块在了: 自动装上, 有提示, 之后照拦", W4.ds.heat == 0 and W4.requireCalls == 1 and C4.has("钩子 " .. W4.dmgN .. " ") and C4.toasts[#C4.toasts]:find("已拦 " .. W4.dmgN .. " 个函数", 1, true) ~= nil, "require " .. W4.requireCalls .. " | " .. table.concat(C4.lines(), " | "):sub(1, 200))
+
+	local C5 = newCase()
+	C5.W.requireErr = true
+	C5.setToggle("pguard", true)
+	C5.run(700) -- 11.7 秒: 够 5 次重试
+	local n5 = C5.W.requireCalls
+	C5.run(300)
+	local L5 = C5.lines()
+	check("T16 require 一直失败: 一共试 6 次 (开关里 1 次 + 每 2 秒 5 次) 就停, 备注写明", n5 == 6 and C5.W.requireCalls == 6 and C5.hasIn(L5, "5 次都没装上钩子") and #C5.warns == 0, "require " .. n5 .. "/" .. C5.W.requireCalls .. " | " .. table.concat(L5, " | "):sub(1, 200))
+
+	local C6 = newCase()
+	C6.W.dmg = 5 -- 模块返回的不是表
+	C6.setToggle("pguard", true)
+	C6.run(500)
+	check("T17 模块返回的不是表: 当作没装上, 不炸, 开关留着 (8.3 秒里试了 6 次: 开关里 / 下一帧 / 每 2 秒 4 次)", C6.F.pguard == true and #C6.warns == 0 and C6.W.requireCalls == 6 and C6.toasts[1]:find("require 不了 Damage 模块 (5)", 1, true) ~= nil, "require " .. C6.W.requireCalls .. " | " .. table.concat(C6.toasts, " / "):sub(1, 160))
+
+	local C7 = newCase({ dmgNotModule = true })
+	C7.setToggle("pguard", true)
+	check("T26 RS 里叫 Damage 的不是 ModuleScript: 当作没装上, 不 require, 不炸, 开关留着", C7.F.pguard == true and #C7.warns == 0 and C7.W.requireCalls == 0 and C7.toasts[1]:find("RS 里找不到 Damage 模块", 1, true) ~= nil, C7.toasts[1] or "")
 end
 
 print(string.format("flight self-test: %d ok, %d FAIL", okN, failN))
