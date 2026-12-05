@@ -14,7 +14,7 @@
 
 -- 约定:  一个功能 = 一个顶层函数 + 清单里一行 feature{}; 原生属性优先; 语法基线是 Luau (字符串插值 / 复合赋值 / if 表达式), Lua 5.4 解析不了。
 
-local VERSION = "26.12.5.2.139" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
+local VERSION = "26.12.5.2.140" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -2809,18 +2809,30 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 	feature{ kind = "dump", key = "plane", dump = planeLines }
 
 	local function installWeapons() -- ═════════ 武: 无限导弹 / 无限子弹 / 无限炸弹 / 无限武器 ═════════
-		-- 真机日志 (Selfblox_log-6, 26.12.4.3.130): 自己发出去的 Design JSON 里 radials[] 带 kind / size / uid / symmetry, 不带 lostMask; 别人的飞机同名字段带 lostMask (已经打掉的挂点位掩码); 机身段 fuselage.sections[] 里还能带 {"missile":"aim9l","missiles":2}; 补弹接口 PlaneNet.Rearm (参数未知)。
-		-- 133 真机 (selfblox_dump + Selfblox_log-7): 三个开关全开, 设计=已认, 表 1; 10:02 丢了 2 颗炸弹 14 发火箭, 界面上的弹药数 2→1 / 14→4, 写 0 —— 钉住的那张设计表上根本没出现 lostMask。别人的设计里 radials[].lostMask 照旧有 (GigaSigma 的导弹全是 3), 说明「自己这份」的弹药状态不在这张表上, 或者不是 lostMask 这个字段。
-		-- 做法: 开关开着时, 每帧把 GC 里「跟自己发出去的 Design 同一份」的设计表上、对应 kind 的 lostMask 清掉 (没丢 = 不带这个字段), 带 missile 的机身段拉回起飞时的 missiles 并清掉 lostMask; 弹药数和机炮热量在哪张表日志答不了, 不猜着钉: 「探针」把带这些键的表打进日志, 「武器诊断」开一炮前后各拍一张快照, 把变了的表列出来。
-		-- 135: 133 / 134 真机写 0 (钉住的表上没有 lostMask), 诊断两次都没拍到东西 (第一次没开火过期, 第二次 getgc 返回 0 张表)。所以加一条不靠表的: 开关开着 + 游戏存档没说在地面 → 每 3 秒调一次游戏自己的 PlaneNet.Rearm (134 真机见游戏自己就这么调, 0 个参数), 服务器认就是无限; 「补弹」按钮留着, 手动调一次看返回。诊断改成 getgc 给空表就隔 2 秒重拍, getgc 原始条数 / 指纹失败数记进探针输出。
-		local KIND = { missile = "wmissile", gun = "wammo", gunpod = "wammo", rocketpod = "wammo", bomb = "wbomb" } -- 设计表里的 kind → 哪个开关管它 (火箭巢算子弹)
+		-- 真机日志 (Selfblox_log-6, 26.12.4.3.130): 自己发出去的 Design JSON 里 radials[] 带 kind / size / uid / symmetry, 不带 lostMask; 别人的飞机同名字段带 lostMask (已经打掉的挂点 / 舵面位掩码, 不是弹药数); 机身段 fuselage.sections[] 里还能带 {"missile":"aim9l","missiles":2}; 补弹接口 PlaneNet.Rearm (0 个参数)。
+		-- 133 / 134 真机: 三个开关全开, 丢了 2 颗炸弹 14 发火箭, 界面上的弹药数 2→1 / 14→4, 写 0 —— 钉住的那张设计表上根本没出现 lostMask。所以 135 起不猜字段名, 加了一条不靠表的: 开关开着 + 游戏存档没说在地面 → 调游戏自己的 PlaneNet.Rearm。
+		-- 139 真机 (Selfblox_log-9): 三个开关都没开, 只开了武器诊断 —— A 拍到 149958 张表 (带武器字样 3791 张), B 扫到 60945/150000 没扫完, 所以日志里没有「变了哪些表」。
+		--    这份日志倒是把方向弄清楚了: (1) "rearmed", <UserId>, true 是服务器广播「谁补弹了」(收, 不是发); 自己开火发的是 "trigger" / "launch" / "burst", 不带 id。
+		--    (2) 界面上的弹药数在 PlaneFlightFan.Area.Picker.Item_<kind>:<size>.Count (炸弹 4→3, 火箭 14→12→10, 开一炮就变)。 (3) 自己的 Design JSON 里只有挂点, 没有弹药数。
+		-- 140 起: 开火那一刻顺着调用栈翻游戏函数的上值找弹药计数 (见下面「140」那段); 界面数字当裁判 + 重放游戏自己的 "rearmed" 处理函数; B 快照只查便宜指纹变了 / 新出现 / 键多又带武器字样的表, 几秒出结果。
+		local KIND = { missile = "wmissile", missiles = "wmissile", gun = "wammo", guns = "wammo", gunpod = "wammo", rocketpod = "wammo", rockets = "wammo", rocket = "wammo", bomb = "wbomb", bombs = "wbomb" } -- 设计表里的 kind → 哪个开关管它 (火箭巢算子弹; 复数形式真机没见过, 备着)
 		local SUB = { "wmissile", "wammo", "wbomb" } -- 三个分开关; 总开关 wall = 三个都开
 		local KEYS = { "ammo", "rounds", "magazine", "clip", "shots", "heat", "overheat", "missiles", "bombs" } -- 探针认「弹药数字可能在这张表里」
 		local own, pinned, notes = nil, {}, {} -- 自己发出去的 Design 解码结果 / GC 里认成同一份的表 / 探针输出
+		local side = {} -- 钩子顺手记的 (Rearm 调用)
+		local uiItems, uiMax, uiAt, uiWatched = {}, {}, -1e9, setmetatable({}, { __mode = "k" }) -- 界面上的武器项 "kind:size" → Count 标签 / 见过的最大数 / 上次扫界面 / 已经挂了信号的标签
+		local learn = setmetatable({}, { __mode = "k" }) -- 表 / 函数 → { [键] = 记录 { o, k, up, last, max, seen, hits, need, sw, path, t, noisy, pinned, dead, fails } }; 弱键: 游戏把表换掉 / 回收了, 记录自己就没了
+		local pinSet = setmetatable({}, { __mode = "k" }) -- 认准的弹药计数: 表 / 函数 → { [键] = 记录 }
+		local pins = {} -- 认准的弹药计数 (最多 64 个), pinStores 每帧拉回最大值
+		local fireN, learnN, pinN, pinFail = 0, 0, 0, 0 -- 学过几次开火 / 手上的记录数 / 拉回过几次 / 写不进去的次数
+		local lastFireAt, shortSince = -1e9, nil -- 上次开火 (学了一次) 的时刻 / 界面数字从哪一刻起一直低于见过的最大值
+		local replayAt, replayN, replayOK, replayOff = -1e9, 0, nil, false -- 重放游戏自己的 "rearmed" 处理: 上次时刻 / 次数 / 有没有生效 / 试了几次没反应就停
+		ownTbl[side], ownTbl[pins] = true, true
 		local dirty, lastScan, scanN, wr, acc, hooked = true, -1e9, 0, 0, 0, false
 		local rearmAt, rearmN, rearmRes, rearmSeen = -1e9, 0, "", 0 -- 自动补弹: 上次调的时刻 / 调了几次 / 上次返回 / 钩子里见过几次 Rearm
 		local diagTry = -1e9 -- 上次开始拍 A 的时刻 (空表 / 第二张没拍到时隔 2 秒重拍)
 		local beginA, beginB, stepDiag -- 登记拍第一张 / 拍第二张 / 诊断状态机每帧走一步 (下面才赋值; 钩子 / tick / 开关里先引用)
+		local learnWalk, pinStores, replayRearm, hudWatch, learnSweep -- 开火那一刻学一次 / 每帧拉回 / 重放游戏的补弹处理 / 给界面数字挂信号 / 每半秒把记录过一遍 (下面才赋值; 钩子 / tick / 开关里先引用)
 		local air -- 游戏存飞行存档时带的 airborne (CargoRemote:InvokeServer("flight","save",…)); nil = 还没见过存档 / 已清。真机 dump 里飞机的座位没有乘员, 所以不拿座位判断在不在飞机上
 		ownTbl[pinned], ownTbl[notes] = true, true
 		local FIRE = { bomb = true, rockets = true, rocket = true, launch = true, missile = true, trigger = true, gun = true, guns = true, torpedo = true, rail = true } -- 自己开火时 Weapons:FireServer 的首参 (武器诊断用)
@@ -2829,44 +2841,337 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 		local job = nil -- 正在拍的快照: kind "A"/"B", ph "collect"/"scan"/"diff", list 表名单, i / j 游标, v 指纹, n / hot / fail / err / raw / tries / got / bad / why, t0, wd / mine, verb, rows / quiet / newN / goneN / ex
 		local diagGen = 0 -- 每次开关诊断 +1: 排队的「0.4 秒后拍第二张」过期就作废
 		local function note(s) if #notes < 320 then notes[#notes + 1] = s end end
+		local function sideNote(s) if #side < 60 then side[#side + 1] = s end end
+		-- 界面上的弹药数: PlaneFlightFan.Area.Picker.Item_<kind>:<size>.Count (139 真机: 炸弹 4→3、火箭 14→12→10, 开一炮界面就跟着变)
+		local function uiScan() -- 在 PlayerGui 里找这些武器项 (整个界面扫一遍, 只在没找到 / 隔了一阵子时做)
+				local pg = me and me:FindFirstChildOfClass("PlayerGui")
+				if not pg then return end
+				uiAt = os.clock()
+				local ok, ds = pcall(pg.GetDescendants, pg)
+				if not ok or type(ds) ~= "table" then return end
+				local found = {}
+				for _, d in ipairs(ds) do
+						local ok1, nm = pcall(function() return d.Name end)
+						if ok1 and type(nm) == "string" and nm:sub(1, 5) == "Item_" then
+								local ok2, c = pcall(d.FindFirstChild, d, "Count")
+								if ok2 and c then
+										local ok3, isL = pcall(c.IsA, c, "TextLabel")
+										if ok3 and isL then found[nm:sub(6)] = c end
+								end
+						end
+				end
+				table.clear(uiItems) -- 界面重开 / 换飞机时标签会换一批: 整个重建, 旧的作废
+				for k, c in pairs(found) do uiItems[k] = c end
+		end
+		local function uiCounts(scan) -- 读界面上的弹药数: { "bomb:an_m64" = 3, … }; 顺便记下见过的最大数。scan: 读不到 / 隔了一分钟就重扫一遍界面
+				local function read()
+						local out = {}
+						for k, c in pairs(uiItems) do
+								local ok, s = pcall(function() return c.Text end)
+								local v = ok and tonumber(s) or nil
+							if v then out[k] = v; if not uiMax[k] or v > uiMax[k] then uiMax[k] = v end end
+						end
+						return out
+				end
+				local out = read()
+				if scan then
+						local now = os.clock()
+						if (next(out) == nil and now - uiAt > (next(uiItems) == nil and 20 or 5)) or now - uiAt > 60 then
+								uiScan()
+								out = read()
+						end
+				end
+				return out
+		end
+		local function uiText() -- 状态行 / dump 用: "bomb:an_m64=3 missile:aim9b=4"
+			local c, ks, p = uiCounts(false), {}, {}
+			for k in pairs(c) do ks[#ks + 1] = k end
+			table.sort(ks)
+			for _, k in ipairs(ks) do p[#p + 1] = `{k}={c[k]}` end
+			return table.concat(p, " ")
+		end
 
-		local function hook() -- 记下自己发出去的 Design (起飞那一刻): 之后靠它认 GC 里同一份的表
-			if hooked then return true end
-			hooked = ncAdd("weap", { FireServer = true, InvokeServer = true }, function(self, m, ...)
-				if self.Name == "Design" then
-					local ok, d = pcall(Http.JSONDecode, Http, (...))
-					if ok and type(d) == "table" and type(rawget(d, "radials")) == "table" then own = d; ownTbl[d] = true; dirty = true end
-				elseif self.Name == "Weapons" and m == "FireServer" then
-					local v = (...)
-					if type(v) == "string" and (FIRE[v] or not NOFIRE[v]) and not shotVerb then -- 诊断开着: 这一炮之后再拍一张 (没见过的首参也当开火, 免得导弹的动词猜错)
-						if snapA and not job then
-							shotVerb = v
-							local g = diagGen
-							task.delay(0.4, function()
-								if g ~= diagGen then return end -- 这期间开关被关过 / 重开过: 这一炮不算
-								local ok, err = pcall(beginB, v)
-								if not ok then warn(`[Selfblox] 武器诊断: {tostring(err)}`) end
-							end)
-						elseif job and job.kind == "A" and not job.warned then -- A 还在扫: 这一炮不算 (有些表是开火之后才扫到的, 差出来不可信)
-							job.warned = true
-							toast("武器诊断: 还在扫描, 扫完再开一炮")
+		-- ── 140: 弹药数在哪张表里, 不再猜字段名。139 真机日志: 自己发出去的 Design JSON 里只有挂点 (kind / size / uid / symmetry), 没有弹药数;
+		--    服务器广播的 "rearmed", <UserId>, true 是「谁补弹了」(收, 不是发); 自己开火发出去的是 "trigger" / "launch" / "burst" (不带 id)。
+		--    所以: 开火那一刻顺着调用栈找到游戏自己的函数, 翻它的上值 (表、函数的上值, 最多 4 层), 记下每个非负整数; 两次开火之间「掉下来」的整数
+		--    就是弹药计数 —— 名字像 count / ammo / left… 的掉一次就认, 其余的要掉两次 (还得跟界面上同类武器见过的最大数对得上);
+		--    平时自己会变的 (计时器 / 帧数 / 油量) 每半秒对一遍, 「没开火却变了」就永不录用。认准的每帧拉回见过的最大值。
+		--    界面上的弹药数 (PlaneFlightFan.Area.Picker.Item_<kind>:<size>.Count) 还当裁判: 数字掉了 2 秒还没回来, 就把游戏自己的 "rearmed"
+		--    处理函数按 (me.UserId, true) 重放一遍 (getconnections); 两条路都不通, 才每 5 秒调一次服务器的 PlaneNet.Rearm。
+		local LEARN_SW = { launch = "wmissile", missile = "wmissile", bomb = "wbomb", torpedo = "wbomb", rockets = "wammo", rocket = "wammo", burst = "wammo", gun = "wammo", guns = "wammo", rail = "wammo" } -- 开火动词 → 哪个开关管它
+		local AMMO_NAMES = { count = true, counts = true, ammo = true, left = true, remaining = true, rounds = true, shots = true, missiles = true, bombs = true, rockets = true, stores = true, charges = true, magazine = true, clip = true, stock = true, qty = true, quantity = true, num = true, loaded = true, capacity = true, avail = true, available = true } -- 名字像弹药数的: 掉一次就认
+		local NOT_AMMO = { heat = true, temperature = true, temp = true, clock = true, time = true, tick = true, fuel = true, hp = true, health = true, damage = true, speed = true, velocity = true, vel = true, pos = true, position = true, x = true, y = true, z = true, vx = true, vy = true, vz = true, wx = true, wy = true, wz = true, throttle = true, altitude = true, height = true, mass = true, alpha = true, beta = true, mach = true, gload = true, frame = true, frames = true, seed = true, id = true, uid = true, index = true, idx = true, slot = true, group = true, stage = true, phase = true, age = true, delay = true, cooldown = true, countdown = true, wait = true, timer = true, next = true, last = true, since = true, ["until"] = true, at = true, t = true, dt = true, r = true, g = true, level = true, rank = true, money = true, cash = true, price = true, cost = true, score = true, xp = true, kills = true, deaths = true, ping = true, fps = true, shotsfired = true, fired = true, spent = true, used = true } -- 名字像别的东西的: 不记
+		local ownWords, ownWordsFor = {}, nil -- 自己这架飞机的武器名 (aim9b / an_m64 / lau68 / mg151 …) 和挂点种类: 路径里带它的也算「像弹药数」
+		local function nameKind(p) -- 叶子自己的名字 (路径最后一段): true = 像弹药数 (掉一次就认) / false = 像别的东西 (不记) / nil = 说不上来 (掉两次、且最大值跟界面上同类武器对得上才认)
+				-- 上值表的名字 (stores / mounts / misc…) 不算: 同一张表里跟着掉一次的别的计数 (salvo、冷却…) 会混进来
+				if ownWordsFor ~= own then
+						table.clear(ownWords)
+						for _, r in ipairs(rawget(own or {}, "radials") or {}) do
+								if type(r) == "table" then
+										for _, k in ipairs({ "kind", "size" }) do local x = rawget(r, k); if type(x) == "string" then ownWords[x:lower()] = true end end
+								end
+						end
+						ownWordsFor = own
+				end
+				local leaf = p:match("([^%.]+)$") or p
+				if leaf:sub(1, 1) == "#" then return nil end -- 数组下标: 说不上来
+				local l = leaf:lower()
+				if NOT_AMMO[l] then return false end
+				if AMMO_NAMES[l] or ownWords[l] then return true end
+				local s = leaf:gsub("(%l)(%u)", "%1_%2"):gsub("(%u)(%u%l)", "%1_%2") -- bombCount / ammo_left / missilesLeft… 拆成词再认一遍
+				local good
+				for w in s:gmatch("%a+") do
+						w = w:lower()
+						if NOT_AMMO[w] then return false end
+						if AMMO_NAMES[w] or ownWords[w] then good = true end
+				end
+				return good
+		end
+		local function upGet() return (debug and debug.getupvalue) or getupvalue end
+		local function upSet() return (debug and debug.setupvalue) or setupvalue end
+		local function hudOK(r) -- 名字说不上来的叶子: 最大值得跟界面上某个同类武器见过的最大数一样才录用 (界面上没有武器项时没得比, 照样录用)
+				if next(uiItems) == nil then return true end
+				for key, mx in pairs(uiMax) do
+						if KIND[key:match("^([^:]+)") or ""] == r.sw and mx == r.max then return true end
+				end
+				return false
+		end
+		local function pin(r) -- 认准了: 进名单 (最多 64 个)
+				if r.pinned or r.dead or #pins >= 64 then return end
+				r.pinned = true
+				local m = pinSet[r.o]
+				if not m then m = {}; pinSet[r.o] = m end
+				m[r.k] = r
+				pins[#pins + 1] = r
+		end
+		local function unpin(r) -- 不认了: 摘掉 (记录留着, learnSweep 顺手清)
+				if not r.pinned then return end
+				r.pinned, r.dead = false, true
+				local m = pinSet[r.o]
+				if m then m[r.k] = nil end
+		end
+		local function slot(o, k, v, p, up, sw, touched, fresh) -- 记一个整数叶子: 第一次见只建档, 之后跟上次比
+				local m = learn[o]
+				if not m then m = {}; learn[o] = m end
+				local r = m[k]
+				if not r then
+						if learnN >= 4000 or fresh[1] >= 800 or v ~= math.floor(v) or v < 0 or v > 1e6 or nameKind(p) == false then return end -- 只记非负整数; 名字像别的东西的不记
+						learnN += 1; fresh[1] += 1
+						m[k] = { o = o, k = k, up = up, last = v, max = v, seen = v, hits = 0, need = nameKind(p) and 1 or 2, sw = nil, path = p, t = os.clock(), noisy = false, pinned = false, dead = false, fails = 0 }
+						return
+				end
+				if r.dead then return end
+				local last = r.last
+				r.last, r.seen = v, v
+				if v == last then return end
+				touched[#touched + 1] = { r = r, prev = last }
+				if r.noisy then return end
+				if v > last then -- 往上涨: 不是弹药计数 (或者是刚补满): 重新学
+						if v > r.max then r.max = v end
+						r.hits = 0; unpin(r)
+						return
+				end
+				if last - v > 64 or r.max - v > 64 or v < 0 then -- 掉太多: 不像弹药数
+						r.hits = 0; unpin(r)
+						return
+				end
+				r.hits += 1
+				if sw then r.sw = sw end
+				if r.hits >= r.need and r.sw and F[r.sw] and (r.need == 1 or hudOK(r)) then pin(r) end
+		end
+		learnWalk = function(sw) -- 开火 / 界面数字变了的那一刻: 顺着调用栈翻游戏函数的上值, 把整数叶子过一遍
+				local getup, info = upGet(), debug and debug.info
+				if not (getup and info) then return end
+				fireN += 1
+				lastFireAt = os.clock()
+				local okS, mySrc = pcall(info, 1, "s")
+				if not okS then mySrc = nil end
+				local seenT, seenF, touched, fresh, nodes, fnN = {}, {}, {}, { 0 }, 0, 0
+				local walkT, walkF
+				walkT = function(tb, path, d)
+						if seenT[tb] or nodes >= 500 then return end
+						seenT[tb] = true; nodes += 1
+						local n, k = 0, nil
+						while n < 64 do
+								local ok, nk, v = pcall(next, tb, k)
+								if not ok or nk == nil then break end
+								k = nk; n += 1
+								local tk, tv = type(k), type(v)
+								local p = path .. "." .. (tk == "string" and k or (tk == "number" and "#" .. k or "?"))
+								if tv == "number" then slot(tb, k, v, p, false, sw, touched, fresh)
+								elseif tv == "table" and d < 4 then walkT(v, p, d + 1)
+								elseif tv == "function" and d < 2 then walkF(v, p, d + 1) end
+						end
+				end
+				walkF = function(f, path, d)
+						if seenF[f] or fnN >= 40 then return end
+						seenF[f] = true; fnN += 1
+						local i = 1
+						while true do
+								local ok, name, v = pcall(getup, f, i)
+								if not ok or name == nil then break end
+								local p = path .. "^" .. (type(name) == "string" and name or "?")
+								local tv = type(v)
+								if tv == "number" then slot(f, i, v, p, true, sw, touched, fresh)
+								elseif tv == "table" then walkT(v, p, d + 1)
+								elseif tv == "function" and d < 2 then walkF(v, p, d + 1) end
+								i += 1
+						end
+				end
+				for lvl = 2, 14 do
+						local ok1, f = pcall(info, lvl, "f")
+						local ok2, src = pcall(info, lvl, "s")
+						if not ok1 or not ok2 then break end
+						if type(f) ~= "function" then
+								if src == nil then break end -- 栈到底了
+						elseif mySrc == nil or src ~= mySrc then walkF(f, "栈" .. lvl, 0) end
+				end
+				if #touched == 0 then return end
+				-- 界面当参照: 这一下之前界面上的数字 (还没刷新) 就是「满」的数: 叶子掉之前的值跟它对得上, 最大值就按界面上见过的最大数算
+				local c = uiCounts(false)
+				for _, e in ipairs(touched) do
+						local r = e.r
+						if r.sw and not r.noisy and not r.dead then
+								for key, v in pairs(c) do
+										if KIND[key:match("^([^:]+)") or ""] == r.sw and v == e.prev and uiMax[key] and uiMax[key] > r.max then r.max = uiMax[key] end
+								end
+						end
+				end
+		end
+		pinStores = function() -- 每帧: 认准的弹药计数拉回见过的最大值 (只管开关开着的)
+				local getup, setup = upGet(), upSet()
+				if not getup then return end
+				for i = #pins, 1, -1 do
+						local r = pins[i]
+						if r.dead then table.remove(pins, i) else
+								if F[r.sw] and (not r.up or setup) then
+										local ok, nm, cur
+										if r.up then ok, nm, cur = pcall(getup, r.o, r.k) else ok, cur = pcall(rawget, r.o, r.k) end
+										if not ok or type(cur) ~= "number" then r.dead = true; unpin(r)
+										elseif cur < r.max and cur >= 0 and r.max - cur <= 64 then
+												local ok2
+												if r.up then ok2 = pcall(setup, r.o, r.k, r.max) else ok2 = pcall(rawset, r.o, r.k, r.max) end
+											if ok2 then pinN += 1; r.last, r.seen, r.fails = r.max, r.max, 0
+												else pinFail += 1; r.fails += 1; if r.fails > 30 then r.dead = true; unpin(r) end end
+										end
+								end
+						end
+				end
+		end
+		learnSweep = function(now) -- 每半秒把记录过一遍: 没开火却自己变了的 (计时器 / 帧数 / 油量) 永不录用; 够格又没钉的钉上; 记录太多就清掉没用的
+				local getup = upGet()
+				if not getup then return end
+				local quiet, n = now - lastFireAt > 0.6, 0
+				for o, m in pairs(learn) do
+						for k, r in pairs(m) do
+								if r.dead then m[k] = nil else
+										n += 1
+										local ok, nm, cur
+											if r.up then ok, nm, cur = pcall(getup, o, k) else ok, cur = pcall(rawget, o, k) end
+										if not ok or type(cur) ~= "number" then r.dead = true; unpin(r)
+										else
+											if cur ~= r.seen then
+												if quiet then r.noisy = true; r.hits = 0; unpin(r) end
+											r.seen = cur
+										end
+										if not r.noisy and not r.pinned and r.sw and F[r.sw] and r.hits >= r.need and (r.need == 1 or hudOK(r)) then pin(r) end
+										end
+								end
+						end
+				end
+				learnN = n -- 弱键表里的记录会被回收悄悄带走: 每次对账重新数一遍
+				if n > 1500 then -- 记录太多: 没钉、没掉过、10 秒没动过的清掉, 给新表腾地方
+						for o, m in pairs(learn) do
+								for k, r in pairs(m) do
+										if not r.pinned and r.hits == 0 and now - r.t > 10 then m[k] = nil end
+								end
+						end
+				end
+		end
+		hudWatch = function() -- 给界面上的 Count 标签挂「数字变了」的信号: 游戏改数字那一下也有调用栈, 顺着它再学一遍 (开火函数里摸不到弹药表时靠它)
+				for key, c in pairs(uiItems) do
+						if not uiWatched[c] then
+								local ok, sig = pcall(c.GetPropertyChangedSignal, c, "Text")
+								if ok and sig then
+										local ok2 = pcall(sig.Connect, sig, function()
+											if not (F.wmissile or F.wammo or F.wbomb) then return end
+											local sw = KIND[key:match("^([^:]+)") or ""]
+											if sw and F[sw] then pcall(learnWalk, sw) end
+										end)
+										if ok2 then uiWatched[c] = true end
 						end
 					end
-				elseif self.Name == "Rearm" then -- 游戏自己 (或 补弹 按钮 / 自动补弹) 调了一次: 参数记下来 (自动补弹 3 秒一次, 只记头 3 条和每 40 条一条)
-					rearmSeen += 1
-					if rearmSeen <= 3 or rearmSeen % 40 == 0 then
-						local a = table.pack(...)
-						note(`Rearm 调用: {m} {a.n} 个参数 {fmt(a[1], 0, 60)} {fmt(a[2], 0, 60)} (第 {rearmSeen} 次)`)
-					end
-				elseif self.Name == "CargoRemote" then -- 游戏存飞行存档: 顺手记下 airborne (自动补弹不在地面才调; 飞行页的钩子要按了飞行按钮才装, 这里自己记)
-					local a, b, c = ...
-					if a == "flight" then
-						if b == "save" and type(c) == "table" and type(rawget(c, "state")) == "table" then air = rawget(rawget(c, "state"), "airborne")
-						elseif b == "clear" or b == "resume" then air = nil end
-					end
 				end
-			end)
-			return hooked
+		end
+		replayRearm = function() -- 把游戏自己的 "rearmed" 处理函数按 (me.UserId, true) 重放一遍: 服务器广播「谁补弹了」时, 客户端跑的就是它
+				local pn = RS:FindFirstChild("PlaneNet")
+				local w = pn and pn:FindFirstChild("Weapons")
+				local uid = me and me.UserId
+				if not getconnections then replayOff = true; return false end -- 执行器没有 getconnections: 这条路不走, 退到服务器的 Rearm
+				if not (w and uid) then return false end
+				local ok, cs = pcall(getconnections, w.OnClientEvent)
+				if not ok or type(cs) ~= "table" then return false end
+				local before = uiCounts(false)
+				local called = 0
+				for _, c in ipairs(cs) do
+						local f = type(c) == "table" and rawget(c, "Function") or nil
+						if type(f) == "function" and pcall(f, "rearmed", uid, true) then called += 1 end
+				end
+				if called == 0 then return false end
+				replayN += 1
+				task.delay(0.6, function()
+						local rose = false
+						for k, v in pairs(uiCounts(false)) do if (before[k] or 0) < v then rose = true end end
+						if rose then
+								if replayOK ~= true then toast("无限武器: 重放游戏的补弹处理生效了") end
+								replayOK = true
+						else
+								replayOK = false
+							if replayN >= 4 and not replayOff then replayOff = true; toast("无限武器: 重放补弹没反应, 不再重放 (看 weap 明细)") end
+						end
+				end)
+				return true
+		end
+		local function onCall(self, m, ...)
+				if self.Name == "Design" then
+						local ok, d = pcall(Http.JSONDecode, Http, (...))
+						if ok and type(d) == "table" and type(rawget(d, "radials")) == "table" then own = d; ownTbl[d] = true; dirty = true end
+				elseif self.Name == "Weapons" and m == "FireServer" then
+						local v = (...)
+						local sw = type(v) == "string" and LEARN_SW[v]
+						if sw and F[sw] then pcall(learnWalk, sw) end -- 开关开着: 这一炮学一次 (先学, 再管诊断)
+						if type(v) == "string" and (FIRE[v] or not NOFIRE[v]) and not shotVerb then -- 诊断开着: 这一炮之后再拍一张 (没见过的首参也当开火, 免得导弹的动词猜错)
+								if snapA and not job then
+										shotVerb = v
+										local g = diagGen
+										task.delay(0.4, function()
+												if g ~= diagGen then return end -- 这期间开关被关过 / 重开过: 这一炮不算
+											local ok, err = pcall(beginB, v)
+											if not ok then warn(`[Selfblox] 武器诊断: {tostring(err)}`) end
+										end)
+									elseif job and job.kind == "A" and not job.warned then -- A 还在扫: 这一炮不算 (有些表是开火之后才扫到的, 差出来不可信)
+										job.warned = true
+										toast("武器诊断: 还在扫描, 扫完再开一炮")
+								end
+						end
+				elseif self.Name == "Rearm" then -- 游戏自己 (或 补弹 按钮 / 自动补弹) 调了一次: 参数记下来 (自动补弹 5 秒一次, 只记头 3 条和每 40 条一条)
+						rearmSeen += 1
+						if rearmSeen <= 3 or rearmSeen % 40 == 0 then
+								local a = table.pack(...)
+								sideNote(`Rearm 调用: {m} {a.n} 个参数 {fmt(a[1], 0, 60)} {fmt(a[2], 0, 60)} (第 {rearmSeen} 次)`)
+						end
+				elseif self.Name == "CargoRemote" then -- 游戏存飞行存档: 顺手记下 airborne (自动补弹不在地面才调; 飞行页的钩子要按了飞行按钮才装, 这里自己记)
+						local a, b, c = ...
+						if a == "flight" then
+								if b == "save" and type(c) == "table" and type(rawget(c, "state")) == "table" then air = rawget(rawget(c, "state"), "airborne")
+								elseif b == "clear" or b == "resume" then air = nil end
+						end
+				end
+		end
+		local function hook() -- 记下自己发出去的 Design (起飞那一刻): 之后靠它认 GC 里同一份的表
+				if hooked then return true end
+				hooked = ncAdd("weap", { FireServer = true, InvokeServer = true }, onCall)
+				return hooked
 		end
 		local function eachGc(gc, fn) -- getgc 给回来的可能是数组, 可能带洞, 也可能是集合 (表当键、值是 true): 三种都遍历一遍; fn 返回 true = 够了, 不用走完。133 真机 表1↔表0 交替、134 真机第二次诊断 0 张, 多半就是形状变了
 			for k, v in pairs(gc) do
@@ -2908,7 +3213,12 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 				end
 			end
 		end
-		local function status() return `设计={own and "已认" or "未认(起飞一次)"} 表{#pinned} 写{wr} 扫{scanN} 补{rearmN}` .. (not F.wdiag and "" or job and ` 诊断{job.kind} {job.ph == "collect" and "等 getgc" or job.i .. "/" .. (job.ph == "scan" and #job.list or #job.list + #snapA.list)}` or snapA and " 诊断: 等开炮" or " 诊断: 等重拍") end
+		local function status()
+				local d = not F.wdiag and "" or job and ` 诊断{job.kind} {job.ph == "collect" and "等 getgc" or job.i .. "/" .. (job.ph == "cheap" and (job.rawList and #job.rawList or 0) or job.ph == "scan" and #job.list or #job.list + #snapA.list)}` or snapA and " 诊断: 等开炮" or " 诊断: 等重拍"
+				local u = next(uiItems) and ` 界面 {uiText()}` or ""
+				local rp = replayN > 0 and ` 重放{replayN}{replayOK and "✓" or (replayOff and "×" or "?")}` or ""
+				return `设计={own and "已认" or "未认(起飞一次)"} 表{#pinned} 写{wr} 扫{scanN} 补{rearmN} 开火{fireN} 钉{#pins} 拉回{pinN}{pinFail > 0 and (" 写不进" .. pinFail) or ""}` .. rp .. d .. u
+		end
 		local function autoRearm() -- 开关开着 + 游戏没说在地面: 调一次游戏自己的 PlaneNet.Rearm (134 真机见游戏自己就这么调, 0 个参数) —— 弹药数在哪张表日志答不了, 服务器认这个
 			local pn = RS:FindFirstChild("PlaneNet")
 			local r = pn and pn:FindFirstChild("Rearm")
@@ -2920,18 +3230,37 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 			end)
 		end
 		local function tick(dt)
-			local now = os.clock()
-			if F.wdiag then stepDiag(now) end -- 诊断分帧跑: 每帧只扫几毫秒, 不卡游戏 (135 真机一开诊断就卡死)
-			if not (F.wmissile or F.wammo or F.wbomb) then return end
-			if (dirty or now - lastScan > 8) and now - lastScan > 2.5 then
-				dirty, lastScan = false, now; scanN += 1
-				local ok, err = pcall(scan)
-				if not ok then warn(`[Selfblox] 武器扫描: {tostring(err)}`) end
-			end
-			apply()
-			if not F.wdiag and now - rearmAt >= 3 and air ~= false then rearmAt = now; autoRearm() end -- 诊断开着不补: 免得 A / B 两张快照之间混进一次补弹; 没见过存档 (air=nil) 当作在天上
-			acc += dt
-			if acc >= 0.5 then acc = 0; say("weap_status", status()) end
+				local now = os.clock()
+				if F.wdiag then stepDiag(now) end -- 诊断分帧跑: 每帧只扫几毫秒, 不卡游戏 (135 真机一开诊断就卡死)
+				local want = F.wmissile or F.wammo or F.wbomb
+				if not want then
+						if F.wdiag then acc += dt; if acc >= 0.5 then acc = 0; say("weap_status", status()) end end
+						return
+				end
+				if (dirty or now - lastScan > 8) and now - lastScan > 2.5 then
+						dirty, lastScan = false, now; scanN += 1
+						local ok, err = pcall(scan)
+						if not ok then warn(`[Selfblox] 武器扫描: {tostring(err)}`) end
+				end
+				apply()
+				pcall(pinStores)
+				acc += dt
+				if acc >= 0.5 then
+						acc = 0
+						pcall(learnSweep, now)
+						pcall(hudWatch)
+						-- 界面当裁判: 开关开着的武器, 界面数字低于见过的最大值、连着 2 秒没回来 → 重放游戏自己的 "rearmed" 处理 (6 秒一次)
+						local short = false
+						for k, v in pairs(uiCounts(true)) do
+								local sw = KIND[k:match("^([^:]+)") or ""]
+								if sw and F[sw] and uiMax[k] and v < uiMax[k] then short = true end
+						end
+						shortSince = short and (shortSince or now) or nil
+						if shortSince and now - shortSince > 2 and now - replayAt > 6 and not replayOff then replayAt = now; pcall(replayRearm) end
+						-- 两条路都不通 (没认准弹药计数, 或者界面数字还是没回来) 才每 5 秒调一次服务器的 PlaneNet.Rearm; 诊断开着不补: 免得 A / B 两张快照之间混进一次补弹
+						if not F.wdiag and not replayOK and (short or #pins == 0) and now - rearmAt >= 5 and air ~= false then rearmAt = now; autoRearm() end
+						say("weap_status", status())
+				end
 		end
 		local function probe() -- 弹药数字在哪张表里日志答不了: 把 GC 里带这些键的表各打一行 (键=值), 最多 40 行
 			table.clear(notes)
@@ -3022,33 +3351,58 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 		local gcAt = -1e9 -- 上一次调 getgc 的时刻: 任意两次至少隔 2 秒 (135 真机每 2 秒连调 3 次, 游戏一直卡)
 		local function newJob(kind, verb) -- 一张快照分三步: collect (调一次 getgc, 收下表名单) → scan (分帧算指纹) → diff (只有 B: 分帧跟 A 比)
 			local wd, mine = words()
-			local j = { kind = kind, ph = "collect", verb = verb, list = nil, i = 1, j = 1, v = {}, n = 0, hot = 0, fail = 0, err = nil, raw = 0, tries = 0, got = false, bad = false, why = nil, t0 = gcAt, wd = wd, mine = mine, rows = {}, quiet = 0, newN = 0, goneN = 0, ex = {} }
-			ownTbl[j], ownTbl[j.v], ownTbl[j.rows], ownTbl[j.ex], ownTbl[wd], ownTbl[mine] = true, true, true, true, true, true -- 自己家的表: 不进快照, 也不出现在差里
+			local j = { kind = kind, ph = "collect", verb = verb, list = nil, i = 1, j = 1, v = {}, n = 0, hot = 0, fail = 0, err = nil, raw = 0, tries = 0, got = false, bad = false, why = nil, t0 = gcAt, wd = wd, mine = mine, rows = {}, quiet = 0, newN = 0, goneN = 0, ex = {}, fp = {}, rawList = nil, all = kind == "B" and {} or nil }
+			ownTbl[j], ownTbl[j.v], ownTbl[j.rows], ownTbl[j.ex], ownTbl[j.fp], ownTbl[wd], ownTbl[mine] = true, true, true, true, true, true -- 自己家的表: 不进快照, 也不出现在差里
+			if j.all then ownTbl[j.all] = true end
 			return j
 		end
-		local function collect(j) -- 调一次 getgc, 把表名单收进数组 (数组 / 带洞 / 集合三种形状都收); 空表 = false
-			gcAt = os.clock()
-			local ok, g = pcall(getgc, j.tries % 2 == 0) -- true / false 轮着试: 执行器对参数约定不统一
-			j.tries += 1
-			if not ok or type(g) ~= "table" then
-				if not ok then j.bad = true end
-				j.why = j.why or tostring(g)
-				return false
-			end
-			j.got = true
-			local list, n = {}, 0
-			for k, v in pairs(g) do
-				local o = type(v) == "table" and v or (type(k) == "table" and k or nil)
-				if o then
-					n += 1
-					if #list < SNAP_MAX then list[#list + 1] = o end
+		local function hotIn(A, o) local s = rawget(A.v, o); return s ~= nil and s:sub(1, 1) == "!" end -- A 快照里这张表带武器字样
+		local function cheap(o, d, st) -- 便宜指纹: 最多走 256 条、3 层, 键名 / 值搅成一个数 (不拼字符串, 跟遍历顺序无关); 走不完返回 nil (键多的表遍历顺序一变就说不清)
+				d = d or 0 -- 顶层是 nil: 拿 nil 跟 3 比会炸
+				st = st or { n = 0, h = 0 }
+				for k, v in pairs(o) do
+						st.n += 1
+						if st.n > 256 then return nil end
+						local tk, tv = type(k), type(v)
+						local a = tk == "number" and k or (tk == "string" and (#k * 131 + (k:byte(1) or 0) + (k:byte(-1) or 0) * 7) or 0)
+						local b = 0
+						if tv == "number" then b = v
+						elseif tv == "string" then b = #v * 131 + (v:byte(1) or 0) + (v:byte(-1) or 0) * 7
+						elseif tv == "boolean" then b = v and 1 or 2
+						elseif tv == "table" and d < 3 then
+								if cheap(v, d + 1, st) == nil then return nil end -- 子表的条目直接搅进同一个累加器
+						end
+						st.h = (st.h + (a % 1000003) * 1000003 + (b % 1000003)) % 2147483647
 				end
-			end
-			j.raw = n
-			if n == 0 then return false end
-			j.list = list
-			ownTbl[list] = true
-			return true
+				return st.h
+		end
+		local function collect(j) -- 调一次 getgc, 把表名单收进数组 (数组 / 带洞 / 集合三种形状都收); 空表 = false
+				-- A: 全收, 指纹阶段顺手记下每张表的便宜指纹。B (139 真机扫到 60945/150000 没扫完): 先全收, 再分帧过一遍便宜指纹, 只留下「便宜指纹跟 A 不一样 / A 之后新出现 /
+				-- 指纹说不清又带武器字样」的表, 几十张就扫完。
+				gcAt = os.clock()
+				local ok, g = pcall(getgc, j.tries % 2 == 0) -- true / false 轮着试: 执行器对参数约定不统一
+				j.tries += 1
+				if not ok or type(g) ~= "table" then
+						if not ok then j.bad = true end
+						j.why = j.why or tostring(g)
+						return false
+				end
+				j.got = true
+				local list, n, A = {}, 0, j.kind == "B" and snapA or nil
+				for k, v in pairs(g) do
+						local o = type(v) == "table" and v or (type(k) == "table" and k or nil)
+						if o then
+								n += 1
+								if #list < SNAP_MAX then list[#list + 1] = o end
+								if A then j.all[o] = true end -- 这次 getgc 里出现过的表 (B 只查一部分, 「消失」要靠它)
+						end
+				end
+				j.raw = n
+				if n == 0 then return false end
+				if A then j.rawList, j.list = list, {} else j.list = list end
+				ownTbl[list] = true
+				if A then ownTbl[j.list] = true end
+				return true
 		end
 		local function attrSnap() -- 自己飞机每个部件的属性 (弹药也可能挂在部件上); 返回 (路径.属性 = 值, 条数)
 			local m, n = {}, 0
@@ -3139,7 +3493,7 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 			table.sort(rows, function(x, y) return x.sc > y.sc end)
 			local out = {}
 			out[1] = `诊断 A: GC 表 {A.n} 张 (getgc 给 {A.raw} 个; 指纹失败 {A.fail} 个), 带武器字样 {A.hot} 张`
-			out[2] = `诊断 B: 开火 {j.verb} 后变了 {#rows + j.quiet} 张表 (按可疑程度列前 30; 另有 {j.quiet} 张只是不带武器字样的小数在变, 没列); 新增 {j.newN} 张, 消失 {j.goneN} 张`
+				out[2] = `诊断 B: 开火 {j.verb} 后变了 {#rows + j.quiet} 张表 (只查了便宜指纹变了 / 新出现 / 指纹说不清又带武器字样的 {j.n} 张; 按可疑程度列前 30; 另有 {j.quiet} 张只是不带武器字样的小数在变, 没列); 新增 {j.newN} 张, 消失 {j.goneN} 张`
 			for i = 1, math.min(#rows, 30) do
 				local r = rows[i]
 				out[#out + 1] = ` 变[{i}] {r.hot and "带武器字样 " or ""}分{r.sc}`
@@ -3163,6 +3517,7 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 		beginB = function(verb) if snapA and not job then job = newJob("B", verb) end end
 		stepDiag = function(now) -- 诊断状态机: 每帧走一步
 			local j = job
+			if j and j.kind == "B" and not snapA then job = nil; return end -- 快照 A 没了 (开关重开 / 过期): 这一张不算
 			if not j then
 				if not snapA and now - diagTry > 2 then beginA() end -- 开着但没拍到 (空表 / 第二张没拍到): 隔 2 秒重拍 A
 				return
@@ -3170,7 +3525,7 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 			if j.ph == "collect" then
 				if now - j.t0 < 2 then return end -- getgc 很贵: 两次至少隔 2 秒 (135 真机: 每 2 秒连调 3 次, 游戏一直卡)
 				if collect(j) then
-					j.ph, j.t0 = "scan", os.clock()
+					j.ph, j.t0, j.i = j.kind == "B" and "cheap" or "scan", os.clock(), 1
 				elseif j.bad or j.tries >= 4 then
 					job = nil
 					if j.kind == "A" then -- getgc 不可用 / 连着 4 次空表: 别重试了, 开关弹回关
@@ -3192,7 +3547,25 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 			end
 			local t0, c = os.clock(), 0
 			local function spent() c += 1; return c >= PER_TICK or (c % 16 == 0 and os.clock() - t0 > BUDGET) end
-			if j.ph == "scan" then -- 分帧算指纹
+				if j.ph == "cheap" then -- B: 分帧过一遍便宜指纹 (一帧最多 4000 张 / 8 毫秒), 只留下可能变了的表
+						local raw, A, i, c2 = j.rawList or j.list or {}, snapA, j.i, 0
+						while i <= #raw do
+								local o = raw[i]
+								i += 1
+								if not ownTbl[o] then
+										local ok, c = pcall(cheap, o)
+										if not ok then c = nil end
+										local a = A and A.fp[o]
+										if (c ~= nil and a ~= nil and c ~= a) or (a == nil and c ~= nil) or (c == nil and A and hotIn(A, o)) then j.list[#j.list + 1] = o end
+								end
+									c2 += 1
+									if c2 >= 4000 or (c2 % 64 == 0 and os.clock() - t0 > 0.008) then break end
+						end
+						j.i = i
+						if i > #raw then j.ph, j.i = "scan", 1 end
+						return
+				end
+				if j.ph == "scan" then -- 分帧算指纹
 				local list, v, wd, mine, i = j.list, j.v, j.wd, j.mine, j.i
 				while i <= #list do
 					local o = list[i]
@@ -3206,6 +3579,10 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 						else
 							j.fail += 1
 							if not j.err then j.err = tostring(s) end
+						end
+						if j.kind == "A" then -- 便宜指纹顺手记下 (B 靠它挑表)
+							local ok2, c = pcall(cheap, o)
+							if ok2 then j.fp[o] = c end
 						end
 					end
 					if spent() then break end
@@ -3232,15 +3609,16 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 			end
 			j.i = i
 			if i > #j.list then
-				local al, k = A.list, j.j
+				local al, k, k2 = A.list, j.j, 0
 				while k <= #al do
 					local o = al[k]
 					k += 1
-					if A.v[o] and not j.v[o] then
-						j.goneN += 1 -- A 里有、B 里没了的表
+								if A.v[o] and not j.all[o] then
+										j.goneN += 1 -- A 里有、这次 getgc 里没了的表
 						if A.v[o]:sub(1, 1) == "!" and #j.ex < 16 then j.ex[#j.ex + 1] = `消失 {hotLine(A.v[o])}` end
 					end
-					if spent() then break end
+									k2 += 1
+									if k2 >= 20000 then break end
 				end
 				j.j = k
 				if k > #al then finishB(j) end
@@ -3253,6 +3631,7 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 		end
 		local function onSub(v) -- 分开关: 钩子装上 (记自己发出去的 Design), 再让总开关跟着亮/灭
 			if v and not hook() then toast("执行器没有 hookmetamethod"); return false end
+				if v then pcall(hudWatch) end -- 界面上的弹药数字: 挂上信号, 数字变了也学一次
 			dirty = true
 			sync()
 			return true
@@ -3293,8 +3672,13 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 		feature{ kind = "text", key = "weap_status", label = "挂武器的飞机起飞后开开关; 没反应就去 志 页开 武器诊断 开一炮, 再点 诊断打包", init = hook, off = function() ncDel("weap") end }
 		feature{ kind = "dump", key = "weap", dump = function()
 			local L = { `-- 武器: 导弹={tostring(F.wmissile)} 子弹={tostring(F.wammo)} 炸弹={tostring(F.wbomb)} {status()} 自动补弹上次返回={rearmRes}` }
-			for _, x in ipairs(notes) do L[#L + 1] = "  探针 " .. x end
-			return L
+				for _, x in ipairs(notes) do L[#L + 1] = "  探针 " .. x end
+				for _, x in ipairs(side) do L[#L + 1] = "  钩子 " .. x end
+				for i, r in ipairs(pins) do
+						if not r.dead then L[#L + 1] = `  钉[{#pins - i + 1}] {r.sw} {r.path} = {tostring(r.last)} (最大 {r.max}, 掉过 {r.hits} 次{r.up and ", 上值" or ""}{r.noisy and ", 自己会变" or ""})` end
+				end
+				if learnN > 0 and #pins == 0 then L[#L + 1] = `  学: 手上有 {learnN} 个整数记录, 还没有认准的弹药计数 (开一炮看看)` end
+				return L
 		end }
 		feature{ kind = "tick", tick = tick }
 		weapStatus = function() -- 飞机页状态行追加: 开关都没开也没扫过就什么都不加
