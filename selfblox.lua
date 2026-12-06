@@ -16,7 +16,7 @@
 -- 结构:  九页各自包在 (function() ... end)(); 里。Luau 一个函数里同时在作用域内的局部变量最多 200 个, 超了整份脚本编译失败、loadstring 返回 nil (140 就是这么没菜单的);
 --        包起来后主块只占一百出头, 每一页自己也有八九十个的余量。新加代码别往主块顶格塞 local; 提交前跑 tools/compilecheck.py (-O0/-O1/-O2 三档都要编得过)。
 
-local VERSION = "26.12.6.1.141" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
+local VERSION = "26.12.6.2.142" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -2817,6 +2817,8 @@ end)();
 		--    这份日志倒是把方向弄清楚了: (1) "rearmed", <UserId>, true 是服务器广播「谁补弹了」(收, 不是发); 自己开火发的是 "trigger" / "launch" / "burst", 不带 id。
 		--    (2) 界面上的弹药数在 PlaneFlightFan.Area.Picker.Item_<kind>:<size>.Count (炸弹 4→3, 火箭 14→12→10, 开一炮就变)。 (3) 自己的 Design JSON 里只有挂点, 没有弹药数。
 		-- 140 起: 开火那一刻顺着调用栈翻游戏函数的上值找弹药计数 (见下面「140」那段); 界面数字当裁判 + 重放游戏自己的 "rearmed" 处理函数; B 快照只查便宜指纹变了 / 新出现 / 键多又带武器字样的表, 几秒出结果。
+		-- 142 起: 再加一条「按形状找」—— 141 真机 (selfblox_dump-4) 开了 2 发导弹 + 2 次机炮, 上面这套没认出弹药计数 (钉 0); 武器诊断 B 拍到了游戏自己的弹药表:
+		--    导弹 { left, most, name, next }、机炮 { firing, most, name, left }、炸弹 { bay, level, position, shown, kind, stack, slot }, 都是开火之后才出现的表, 不在开火函数的上值里。
 		local KIND = { missile = "wmissile", missiles = "wmissile", gun = "wammo", guns = "wammo", gunpod = "wammo", rocketpod = "wammo", rockets = "wammo", rocket = "wammo", bomb = "wbomb", bombs = "wbomb" } -- 设计表里的 kind → 哪个开关管它 (火箭巢算子弹; 复数形式真机没见过, 备着)
 		local SUB = { "wmissile", "wammo", "wbomb" } -- 三个分开关; 总开关 wall = 三个都开
 		local KEYS = { "ammo", "rounds", "magazine", "clip", "shots", "heat", "overheat", "missiles", "bombs" } -- 探针认「弹药数字可能在这张表里」
@@ -2835,6 +2837,11 @@ end)();
 		local diagTry = -1e9 -- 上次开始拍 A 的时刻 (空表 / 第二张没拍到时隔 2 秒重拍)
 		local beginA, beginB, stepDiag -- 登记拍第一张 / 拍第二张 / 诊断状态机每帧走一步 (下面才赋值; 钩子 / tick / 开关里先引用)
 		local learnWalk, pinStores, replayRearm, hudWatch, learnSweep -- 开火那一刻学一次 / 每帧拉回 / 重放游戏的补弹处理 / 给界面数字挂信号 / 每半秒把记录过一遍 (下面才赋值; 钩子 / tick / 开关里先引用)
+		local shapeStep -- 142: 每帧: 分帧扫 GC 找形状对的弹药表 → 平时记着值 → 我们刚开过炮的窗口里掉下来的钉住 → 拉回 (下面才赋值)
+		local cand, shapeJob, shotWin, shotAt = setmetatable({}, { __mode = "k" }), nil, nil, -1e9 -- 142: 形状候选 (表 → 记录, 弱键: 游戏把表换掉记录自己就没了) / 正在分帧过的 GC 名单 / 刚开过一炮的窗口 { till, sw, verb } / 上次开火时刻
+		local shapeN, shapePin, shapePull, shapeFail = 0, 0, 0, 0 -- 142: 候选表数 / 钉住的 / 拉回过几次 / 写不进去的次数
+		local rearmDead = 0 -- 142: 自动补弹连着几次返回 nil / wanted=0 (服务器没给补): 3 次之后改成 60 秒一次
+		ownTbl[cand] = true
 		local air -- 游戏存飞行存档时带的 airborne (CargoRemote:InvokeServer("flight","save",…)); nil = 还没见过存档 / 已清。真机 dump 里飞机的座位没有乘员, 所以不拿座位判断在不在飞机上
 		ownTbl[pinned], ownTbl[notes] = true, true
 		local FIRE = { bomb = true, rockets = true, rocket = true, launch = true, missile = true, trigger = true, gun = true, guns = true, torpedo = true, rail = true } -- 自己开火时 Weapons:FireServer 的首参 (武器诊断用)
@@ -3090,6 +3097,98 @@ end)();
 						end
 				end
 		end
+		-- ── 142: 按形状找弹药表。141 真机 (selfblox_dump-4): 上面那套「顺着调用栈翻上值」没认出弹药计数 (2 发导弹 + 2 次机炮, 钉 0);
+		--    武器诊断 B 拍到了游戏自己的弹药表 —— 导弹 { left = 2, most = 2, name = "AIM-9B", next = true }、机炮 { firing = false, most = 2000, name = "20MM", left = 1656 }、
+		--    炸弹 { bay = 3, level = 1, position = …, shown = …, kind = "an_m64", stack = 5, slot = 4 } —— 都是开火之后才出现的表, 不在开火函数的上值里, 上面那套摸不到。
+		--    做法: 跟着设计表那次 getgc (8 秒一遍) 把 GC 名单分帧过一遍 (一帧几千张), 形状对的表收成候选、平时记着值;
+		--    只有「我们自己刚开了一炮的 0.4 秒里掉下来」的候选才钉 (别人的飞机 / 自己会变的表不会正好在这个窗口里跟着掉); 钉住的每帧拉回 most (没有 most 的拉回见过的最大值);
+		--    钉住之后还在窗口外自己往下掉的 (冷却条 / 计时器) 记一次过, 两次就永不录用。
+		local SHAPE_WIN, SHAPE_STEP, SHAPE_BUDGET, SHAPE_MAX, SHAPE_DROP = 0.4, 6000, 0.004, 4000, 4096 -- 开炮后多久之内掉下来才算数 (秒) / 一帧最多过这么多张表 / 这么多秒 / 候选最多这么多张 / 一次最多掉多少还算弹药
+		local SHAPE_SW = { trigger = "wammo" } -- trigger (按住 / 松开机炮) 也算开了一炮, 按机炮算
+		local function shapeCheck(o) -- 这张表是不是弹药表: 是 → (计数字段, 容量字段或 nil, 名字); 不是 → nil
+			if ownTbl[o] or (table.isfrozen and table.isfrozen(o)) then return end
+			local l, m = rawget(o, "left"), rawget(o, "most")
+			if type(l) == "number" and type(m) == "number" and l >= 0 and m >= l and m >= 1 and m <= 1e7 and l == math.floor(l) and m == math.floor(m) then
+				local nm = rawget(o, "name")
+				if type(nm) == "string" and #nm > 0 and #nm <= 40 then return "left", "most", nm end
+			end
+			local s = rawget(o, "stack")
+			if type(s) == "number" and s >= 0 and s <= 1e7 and s == math.floor(s) then
+				local kd = rawget(o, "kind")
+				if type(kd) == "string" and #kd > 0 and #kd <= 40 and (rawget(o, "slot") ~= nil or rawget(o, "bay") ~= nil or rawget(o, "level") ~= nil) then return "stack", nil, kd end
+			end
+		end
+		local function shapeRows() -- 形状候选现在长什么样 (dump / 诊断报告里带上: 开火前后对一下)
+			local list, n = {}, 0
+			for o, r in pairs(cand) do
+				n += 1
+				list[n] = { k = r.name .. " " .. r.key, o = o, r = r }
+			end
+			table.sort(list, function(x, y) return x.k < y.k end)
+			local out = { `形状表 {n} 张` }
+			for i = 1, math.min(n, 40) do
+				local x = list[i]
+				local r = x.r
+				out[#out + 1] = `  形状[{i}] {x.k}={tostring(rawget(x.o, r.key))}{r.cap and (" " .. r.cap .. "=" .. tostring(rawget(x.o, r.cap))) or ""} (目标 {tostring(r.target)}, 掉过 {r.hits} 次{r.drop and (" 最近 -" .. r.drop .. " @" .. tostring(r.verb)) or ""}{r.pinned and (" 钉 " .. r.sw) or ""}{r.bad and " 永不录用" or ""})`
+			end
+			if n > 40 then out[#out + 1] = `  …另 {n - 40} 张` end
+			return out
+		end
+		shapeStep = function(now) -- 每帧: 分帧扫 → 比对 → 拉回
+			local win = shotWin
+			if win and now > win.till then shotWin, win = nil, nil end
+			local j = shapeJob
+			if j then
+				local t0, c = os.clock(), 0
+				while j.i <= j.n do
+					local o = j.list[j.i]
+					j.i += 1; c += 1
+					if not cand[o] then
+						local key, cap, name = shapeCheck(o)
+						if key then
+							local v = rawget(o, key)
+							local r = { key = key, cap = cap, name = name, last = v, max = v, target = cap and rawget(o, cap) or v, sw = nil, pinned = false, hits = 0, fails = 0, strikes = 0, bad = false, drop = nil, verb = nil }
+							cand[o] = r
+							if cap and win and v < r.target and r.target - v <= SHAPE_DROP then -- 开火那一刻才建的表: 建出来就比 most 少 → 算掉了一次
+								r.hits, r.drop, r.verb = 1, r.target - v, win.verb
+								if win.sw and F[win.sw] then r.pinned, r.sw = true, win.sw; shapePin += 1 end
+							end
+						end
+					end
+					if c >= SHAPE_STEP or (c % 64 == 0 and os.clock() - t0 > SHAPE_BUDGET) then break end
+				end
+				if j.i > j.n or shapeN >= SHAPE_MAX then shapeJob = nil end
+			end
+			local n = 0
+			for o, r in pairs(cand) do
+				local v = rawget(o, r.key)
+				if type(v) ~= "number" or v < 0 or v ~= math.floor(v) then -- 游戏把表换掉了 / 字段没了: 摘掉
+					if r.pinned then shapePin -= 1 end
+					cand[o] = nil
+				else
+					n += 1
+					if r.cap then local m = rawget(o, r.cap); if type(m) == "number" and m >= v and m <= 1e7 then r.target = m end end
+					if v > r.max then r.max = v; if not r.cap then r.target = v end end
+					if v ~= r.last then
+						if v < r.last and win and r.last - v <= SHAPE_DROP then -- 掉在刚开过炮的窗口里: 认成我们的弹药
+							r.hits += 1; r.drop, r.verb = r.last - v, win.verb
+							if not r.pinned and not r.bad and win.sw and F[win.sw] and r.hits >= (r.cap and 1 or 2) then r.pinned, r.sw = true, win.sw; shapePin += 1 end
+							if r.pinned and not r.cap then r.target = r.max end
+						elseif v < r.last and r.pinned then -- 钉住了还在窗口外自己往下掉: 冷却条 / 计时器, 不是弹药
+							r.strikes += 1
+							if r.strikes >= 2 then r.bad = true end
+							r.pinned = false; shapePin -= 1
+						end
+						r.last = v
+					end
+					if r.pinned and F[r.sw] and v < r.target then
+						if pcall(rawset, o, r.key, r.target) then shapePull += 1; r.last, r.fails = r.target, 0
+						else shapeFail += 1; r.fails += 1; if r.fails > 30 then r.pinned = false; shapePin -= 1; r.bad = true end end
+					end
+				end
+			end
+			shapeN = n
+		end
 		hudWatch = function() -- 给界面上的 Count 标签挂「数字变了」的信号: 游戏改数字那一下也有调用栈, 顺着它再学一遍 (开火函数里摸不到弹药表时靠它)
 				for key, c in pairs(uiItems) do
 						if not uiWatched[c] then
@@ -3142,6 +3241,8 @@ end)();
 						local v = (...)
 						local sw = type(v) == "string" and LEARN_SW[v]
 						if sw and F[sw] then pcall(learnWalk, sw) end -- 开关开着: 这一炮学一次 (先学, 再管诊断)
+						local ssw = sw or SHAPE_SW[v] -- 142: trigger (按住 / 松开机炮) 也算开了一炮
+						if type(v) == "string" and (FIRE[v] or not NOFIRE[v]) and ((ssw and F[ssw]) or F.wdiag) then shotWin = { till = os.clock() + SHAPE_WIN, sw = ssw, verb = v }; shotAt = os.clock() end
 						if type(v) == "string" and (FIRE[v] or not NOFIRE[v]) and not shotVerb then -- 诊断开着: 这一炮之后再拍一张 (没见过的首参也当开火, 免得导弹的动词猜错)
 								if snapA and not job then
 										shotVerb = v
@@ -3189,15 +3290,18 @@ end)();
 			end
 			return true
 		end
-		local function scan() -- GC 里找跟自己同一份的设计表 (游戏真正在读的那张); getgc 很贵, 8 秒一遍就够
+		local function scan() -- GC 里找跟自己同一份的设计表 (游戏真正在读的那张) + 把这份名单交给形状扫描分帧过 (142); getgc 很贵, 8 秒一遍就够
 			table.clear(pinned)
 			if not (own and getgc) then return end
 			local ok, gc = pcall(getgc, true)
 			if not ok or type(gc) ~= "table" then return end
 			local mine = rawget(own, "radials")
+			local list, n = {}, 0
 			eachGc(gc, function(o)
+				n += 1; list[n] = o
 				if not ownTbl[o] and not (table.isfrozen and table.isfrozen(o)) and same(rawget(o, "radials"), mine) then pinned[#pinned + 1] = o end
 			end)
+			shapeJob = { list = list, i = 1, n = n }
 		end
 		local function apply() -- 每帧: 钉住的表拉回「什么都没丢」
 			for _, t in ipairs(pinned) do
@@ -3219,7 +3323,7 @@ end)();
 				local d = not F.wdiag and "" or job and ` 诊断{job.kind} {job.ph == "collect" and "等 getgc" or job.i .. "/" .. (job.ph == "cheap" and (job.rawList and #job.rawList or 0) or job.ph == "scan" and #job.list or #job.list + #snapA.list)}` or snapA and " 诊断: 等开炮" or " 诊断: 等重拍"
 				local u = next(uiItems) and ` 界面 {uiText()}` or ""
 				local rp = replayN > 0 and ` 重放{replayN}{replayOK and "✓" or (replayOff and "×" or "?")}` or ""
-				return `设计={own and "已认" or "未认(起飞一次)"} 表{#pinned} 写{wr} 扫{scanN} 补{rearmN} 开火{fireN} 钉{#pins} 拉回{pinN}{pinFail > 0 and (" 写不进" .. pinFail) or ""}` .. rp .. d .. u
+				return `设计={own and "已认" or "未认(起飞一次)"} 表{#pinned} 写{wr} 扫{scanN} 补{rearmN} 开火{fireN} 钉{#pins} 拉回{pinN}{pinFail > 0 and (" 写不进" .. pinFail) or ""}` .. ` 形{shapeN} 形钉{shapePin} 形拉{shapePull}{shapeFail > 0 and (" 形写不进" .. shapeFail) or ""}` .. rp .. d .. u
 		end
 		local function autoRearm() -- 开关开着 + 游戏没说在地面: 调一次游戏自己的 PlaneNet.Rearm (134 真机见游戏自己就这么调, 0 个参数) —— 弹药数在哪张表日志答不了, 服务器认这个
 			local pn = RS:FindFirstChild("PlaneNet")
@@ -3229,11 +3333,12 @@ end)();
 			task.spawn(function()
 				local ok, res = pcall(function() return r:InvokeServer() end)
 				rearmRes = ok and fmt(res, 0, 80) or tostring(res)
+				if not ok or type(res) ~= "table" or res.wanted == 0 then rearmDead += 1; if rearmDead == 3 then toast("无限武器: 服务器补弹没反应 (wanted=0 / nil), 改成 60 秒一次") end else rearmDead = 0 end
 			end)
 		end
 		local function tick(dt)
 				local now = os.clock()
-				if F.wdiag then stepDiag(now) end -- 诊断分帧跑: 每帧只扫几毫秒, 不卡游戏 (135 真机一开诊断就卡死)
+				if F.wdiag then stepDiag(now); pcall(shapeStep, now) end -- 诊断分帧跑: 每帧只扫几毫秒, 不卡游戏 (135 真机一开诊断就卡死); 形状扫描顺手一起走 (142)
 				local want = F.wmissile or F.wammo or F.wbomb
 				if not want then
 						if F.wdiag then acc += dt; if acc >= 0.5 then acc = 0; say("weap_status", status()) end end
@@ -3246,6 +3351,8 @@ end)();
 				end
 				apply()
 				pcall(pinStores)
+				pcall(shapeStep, now) -- 142: 形状候选: 分帧扫 / 比对 / 拉回
+				if shapeN == 0 and now - shotAt > 1 and now - shotAt < 3 then dirty = true end -- 142: 开了炮手上还没有形状候选: 弹药表多半是开火那一刻才建的, 催一次重扫
 				acc += dt
 				if acc >= 0.5 then
 						acc = 0
@@ -3259,8 +3366,8 @@ end)();
 						end
 						shortSince = short and (shortSince or now) or nil
 						if shortSince and now - shortSince > 2 and now - replayAt > 6 and not replayOff then replayAt = now; pcall(replayRearm) end
-						-- 两条路都不通 (没认准弹药计数, 或者界面数字还是没回来) 才每 5 秒调一次服务器的 PlaneNet.Rearm; 诊断开着不补: 免得 A / B 两张快照之间混进一次补弹
-						if not F.wdiag and not replayOK and (short or #pins == 0) and now - rearmAt >= 5 and air ~= false then rearmAt = now; autoRearm() end
+						-- 两条路都不通 (没认准弹药计数, 或者界面数字还是没回来) 才每 5 秒调一次服务器的 PlaneNet.Rearm (142: 形状那边钉住了也不补; 服务器连着 3 次没给补 (nil / wanted=0) 就改成 60 秒一次); 诊断开着不补: 免得 A / B 两张快照之间混进一次补弹
+						if not F.wdiag and not replayOK and (short or (#pins == 0 and shapePin == 0)) and now - rearmAt >= (rearmDead >= 3 and 60 or 5) and air ~= false then rearmAt = now; autoRearm() end
 						say("weap_status", status())
 				end
 		end
@@ -3403,6 +3510,7 @@ end)();
 				if n == 0 then return false end
 				if A then j.rawList, j.list = list, {} else j.list = list end
 				ownTbl[list] = true
+				if not shapeJob then shapeJob = { list = list, i = 1, n = #list } end -- 142: 顺手让形状扫描也过一遍这份名单
 				if A then ownTbl[j.list] = true end
 				return true
 		end
@@ -3485,6 +3593,7 @@ end)();
 			table.clear(notes)
 			note(`诊断 A: GC 表 {j.n} 张 (getgc 给 {j.raw} 个, 试 {j.tries} 次; 指纹失败 {j.fail} 个{j.err and (": " .. j.err) or ""}), 带武器字样 {#hotA} 张; 飞机属性 {nAttr} 条。还没开火: 先列带武器字样的表 (短的在前, 前 25 张)`)
 			for i = 1, math.min(#hotA, 25) do note(hotLine(hotA[i])) end
+			for _, x in ipairs(shapeRows()) do note(x) end -- 142: 形状表开火前长什么样
 			toast(`武器诊断: 拍到 {j.n} 张表 — 开一炮 (炸弹 / 火箭 / 导弹 / 机炮), 再点 诊断打包`)
 			armExpiry()
 		end
@@ -3509,6 +3618,7 @@ end)();
 			out[#out + 1] = `飞机属性变了 {na} 条`
 			out[#out + 1] = `── A 快照里带武器字样的表 ({#hotA} 张, 短的在前, 前 25 张) ──`
 			for i = 1, math.min(#hotA, 25) do out[#out + 1] = hotLine(hotA[i]) end
+			for _, x in ipairs(shapeRows()) do out[#out + 1] = x end -- 142: 形状表开火后长什么样 (跟 A 那份对一下)
 			table.clear(notes)
 			for i = 1, math.min(#out, 320) do note(out[i]) end
 			F.wdiag = false
@@ -3679,6 +3789,7 @@ end)();
 				for i, r in ipairs(pins) do
 						if not r.dead then L[#L + 1] = `  钉[{#pins - i + 1}] {r.sw} {r.path} = {tostring(r.last)} (最大 {r.max}, 掉过 {r.hits} 次{r.up and ", 上值" or ""}{r.noisy and ", 自己会变" or ""})` end
 				end
+				for _, x in ipairs(shapeRows()) do L[#L + 1] = "  " .. x end
 				if learnN > 0 and #pins == 0 then L[#L + 1] = `  学: 手上有 {learnN} 个整数记录, 还没有认准的弹药计数 (开一炮看看)` end
 				return L
 		end }
