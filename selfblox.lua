@@ -13,8 +13,10 @@
 -- 核对:  用到的类 / 属性 / 事件 / 方法 / 枚举 / 服务都拿官方 API dump 对过一遍 (tools/apiscan.py)。取不存在的属性本身就会抛错 —— 131 / 132 就是加载期取了 UserInputService.KeyboardInputBegan, 整份脚本没加载。
 
 -- 约定:  一个功能 = 一个顶层函数 + 清单里一行 feature{}; 原生属性优先; 语法基线是 Luau (字符串插值 / 复合赋值 / if 表达式), Lua 5.4 解析不了。
+-- 结构:  九页各自包在 (function() ... end)(); 里。Luau 一个函数里同时在作用域内的局部变量最多 200 个, 超了整份脚本编译失败、loadstring 返回 nil (140 就是这么没菜单的);
+--        包起来后主块只占一百出头, 每一页自己也有八九十个的余量。新加代码别往主块顶格塞 local; 提交前跑 tools/compilecheck.py (-O0/-O1/-O2 三档都要编得过)。
 
-local VERSION = "26.12.5.2.140" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
+local VERSION = "26.12.6.1.141" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -304,7 +306,7 @@ local KIND = {
 }
 local NOUI = { tick = true, dump = true }
 
-do -- ═════════ 动: 角色 (速度 / 飞行 / 高跳 / 旋转 / 无限跳 / 穿墙 / 夜视 / 秒互动) ═════════
+(function() -- ═════════ 动: 角色 (速度 / 飞行 / 高跳 / 旋转 / 无限跳 / 穿墙 / 夜视 / 秒互动) ═════════
 	local STICK_DEAD = 0.05 -- 摇杆死区: 滤掉触屏松手尾抖, 又保住轻推灵敏度
 	local moving, nvT, stopT, lastMd = false, 0, 0, Vector3.zero
 	local pushN, tickN = 0, 0 -- 诊断: cframe 真推了几帧 / doSpeed 跑了几帧
@@ -669,9 +671,9 @@ do -- ═════════ 动: 角色 (速度 / 飞行 / 高跳 / 旋转
 		-- 录明细时按 PlaceId+滑块有无去重: 避免切换商店/建造子面板就反复重写 1.3 万行 650KB 全清单 (手点诊断打包仍全吐)
 		return L, (if forLog then `{game.PlaceId}:{next(uiFound) ~= nil}` else nil)
 	end }
-end
+end)();
 
-do -- ═════════ 枪: 无限子弹 / 子弹穿墙 / 重扫字段 ═════════
+(function() -- ═════════ 枪: 无限子弹 / 子弹穿墙 / 重扫字段 ═════════
 	local AK = { "ammo", "clip", "magazine", "cartridge" } -- 弹药字段名 hint (不匹配伤害/射速等调参字段)
 	local AK_BAD = { "noammo", "no_ammo", "needammo", "ammocost", "ammoprice", "ammosound", "ammoicon", "ammotext", "ammolabel", "ammotype", "ammomodel", "ammogui", "ammoui" } -- 排除非弹药数量字段 (实测 26.11.21 扫到过 NoAmmo=80)
 	local vals = setmetatable({}, { __mode = "k" }) -- NumberValue/IntValue -> 原值
@@ -859,9 +861,9 @@ do -- ═════════ 枪: 无限子弹 / 子弹穿墙 / 重扫字�
 	feature{ kind = "text", key = "gun_status", label = "拿上武器 → 开无限子弹; 没效果就去 志 页点 探针报告" }
 	feature{ kind = "dump", key = "gun", dump = gunLines }
 	feature{ kind = "tick", tick = gunTick }
-end
+end)();
 
-do -- ═════════ 车: 载具 (坐着 = 控制座位所在装配体; 没坐 = 准星"换车"锁定 / 自动绑最近的空座位) ═════════
+(function() -- ═════════ 车: 载具 (坐着 = 控制座位所在装配体; 没坐 = 准星"换车"锁定 / 自动绑最近的空座位) ═════════
 	S.turncap, S.hornkey, S.carmaxstuds, S.carswap = opt("turncap", 1), opt("hornkey", "H"), opt("carmaxstuds", 150), opt("carswap", true) -- 只读配置 (没有面板控件): maxstuds = 装配体外径超过这个数就不当成车
 	local picked, pickSeat, pickPath, autoPick, curSeat, curMax, att, vf, lv, clipCar, lastCar, lastAnch
 	local target, statT, autoT, swapT, brakeArmed = 0, 0, 0, 0, false
@@ -1315,9 +1317,9 @@ do -- ═════════ 车: 载具 (坐着 = 控制座位所在装配
 	feature{ kind = "text", key = "car_status", label = "上车即控; 没车就对准它按 换车" }
 	feature{ kind = "dump", key = "car", dump = carLines }
 	feature{ kind = "tick", tick = carTick, init = wheelInit, off = carStop }
-end
+end)();
 
-do -- ═════════ 漂: 人物推进 (开着就一直沿车头方向推, 不需要油门/刹车) ═════════
+(function() -- ═════════ 漂: 人物推进 (开着就一直沿车头方向推, 不需要油门/刹车) ═════════
 	local att, vf
 	local function driftTick()
 		local c = me.Character
@@ -1341,9 +1343,9 @@ do -- ═════════ 漂: 人物推进 (开着就一直沿车头方
 	end }
 	feature{ kind = "num", key = "dacc", def = 5, label = "加速" }
 	feature{ key = "drift", save = "drift", def = true, label = "推进", tick = driftTick, off = driftOff }
-end
+end)();
 
-do -- ═════════ 显: 数据条 / 速度箭头 / 玩家 ESP (原生 Highlight + BillboardGui) ═════════
+(function() -- ═════════ 显: 数据条 / 速度箭头 / 玩家 ESP (原生 Highlight + BillboardGui) ═════════
 	local bar, arrow, arrowTxt
 	local esp, frames, fps, tick = {}, 0, 0, os.clock()
 	local function espAdd(pl)
@@ -1408,9 +1410,9 @@ do -- ═════════ 显: 数据条 / 速度箭头 / 玩家 ESP (�
 	feature{ key = "stats", save = "stats", def = true, label = "数据条" }
 	feature{ key = "arrow", save = "arrow", def = true, label = "速度箭头" }
 	feature{ key = "esp", save = "esp", def = true, label = "玩家 ESP", w = 1 }
-end
+end)();
 
-do -- ═════════ 志: 统一长时录制 / 25MB 自动切片 / 诊断打包 / 各页的录制控件 ═════════
+(function() -- ═════════ 志: 统一长时录制 / 25MB 自动切片 / 诊断打包 / 各页的录制控件 ═════════
 	local SLICE_KB = 24000 -- 24000 KiB = 24,576,000 B, 严格低于 25MB 上传上限
 	local count, written, sliceIdx, inited, lastCfg, lastDump = 0, 0, 0, false, nil, {}
 	local function readLog()
@@ -1526,9 +1528,9 @@ do -- ═════════ 志: 统一长时录制 / 25MB 自动切片 / 
 	feature{ key = "wdiag", label = "武器诊断 (开一炮, 看差在哪)", w = 1, set = function(v) return logFns.setWdiag(v) end }
 	feature{ kind = "btn", label = "探针", fn = function() logFns.probe() end }
 	feature{ kind = "btn", label = "探针报告", fn = function() if dumpNow then dumpNow() end end }
-end
+end)();
 
-do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / 机体结构 / UI 实时读数 / GC 气动表; 录制控件在志页) ═════════
+(function() -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / 机体结构 / UI 实时读数 / GC 气动表; 录制控件在志页) ═════════
 	local WING_REMOTES = { "planenet", "plane", "blueprint", "cargo", "runner", "weapon", "raid", "war", "boss", "crash", "rearm", "qops", "admin", "playerstats" }
 	local WING_PARTS = { "wing", "tailplane", "fin", "canard", "cockpit", "fuselage", "intake", "engine", "fuel", "pylon", "cone", "coupler", "aileron", "rudder", "elevator", "flap", "propeller", "rotor", "stabilizer" }
 	local GC_KEYS = { "thrust", "stall", "lift", "drag", "canard", "airspeed", "aoa", "gforce", "wing", "flap", "aileron", "elevator", "rudder", "fuel", "planenet", "blueprint", "rearm", "climb", "mach", "ryanj", "mass", "centre", "center", "tailarea", "tiptwist", "sweep", "span", "taper", "flaptravel", "incidence", "tailplane", "airbrake", "altitude", "tanks", "controls", "wings", "chord", "dihedral", "engine", "throttle", "balance", "maxthrust", "isp", "bypass", "afterburner", "drythrust", "wetthrust", "fuelburn", "airdensity", "cd0", "clmax", "stallangle", "wingarea", "aspectratio", "loadfactor", "maxg", "maxspeed", "gimbal", "vector" }
@@ -3687,9 +3689,9 @@ do -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / �
 		end
 	end -- ═════════ 武 完 ═════════
 	installWeapons()
-end
+end)();
 
-do -- ═════════ 抓: 抓部件 + 抓界面 (物件名一个都不认) ═════════
+(function() -- ═════════ 抓: 抓部件 + 抓界面 (物件名一个都不认) ═════════
 	-- 真机 26.10.16.6.96 (地图=Ugc): 能卖的东西是未锚定部件且带 SellReadyAt + SellToken 两个属性, 地图装饰件同样未锚定但没有属性 ⟹ 分界线是「有没有属性」, 不是名字; 半径 40 内 84 个、300 内 936 个。
 	-- 所以: 抓取分三档 (散 / 属 / 全), 锚定的直接搬 CFrame; 界面单独一段只列可点的。dead = 「速度写进去了但读回来没吃」的件数; pp/btns 为 nil = 还没清过点。
 	local st = { n = 0, pulled = 0, moved = 0, dead = 0, clicked = 0, btns = nil, pp = nil }
@@ -3987,9 +3989,9 @@ do -- ═════════ 抓: 抓部件 + 抓界面 (物件名一个都
 	end }
 	feature{ kind = "dump", key = "grab", dump = grabLines }
 	feature{ kind = "text", key = "grab_status", label = "散=未锚定 属=带属性 全=连锚定搬" }
-end
+end)();
 
-do -- ═════════ 弹: 子弹追踪 (自己刚打出去的弹丸, 每帧朝目标拐一点; 参数全在页里) ═════════
+(function() -- ═════════ 弹: 子弹追踪 (自己刚打出去的弹丸, 每帧朝目标拐一点; 参数全在页里) ═════════
 	-- 认弹丸不认名字 (各家游戏的弹丸叫 Bullet / Projectile / 随机 GUID / 空名字都有): 能认的只有「这几帧刚出现在 workspace、没锚定、速度够快、离自己不远」, 人物身上的零件不算。
 	-- 拐弯只改方向、不改大小: 命中判定多半看速度或靠 Touched, 速度改小就落地或者根本不触发。
 	local cand, live = {}, {} -- 这一帧新出现的零件 / 正在追的 { p = 零件, lv = LinearVelocity 约束, born = 认下来的时刻 }
@@ -4115,7 +4117,7 @@ do -- ═════════ 弹: 子弹追踪 (自己刚打出去的弹丸
 	feature{ kind = "num", key = "blead", def = 0.5, label = "提前量" }   -- 0 = 打目标当前位置, 1 = 全按飞行时间预判
 	feature{ kind = "text", key = "aim_status", label = "开着「追踪」打一发再看这行; 射线武器没有实弹, 认不到弹丸" }
 	feature{ kind = "dump", key = "aim", dump = aimLines }
-end
+end)();
 
 -- ───────── 启动: 按清单建页 / 控件 / 每帧连接; 一个功能装不上不拖累别的 (记下来, 页里写一行) ─────────
 local only = opt("only", nil) -- _G.SB.only = {"moc","sibs"} 只装一部分
