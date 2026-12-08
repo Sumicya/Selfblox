@@ -307,9 +307,11 @@ local function newWorld(o)
 			item.frame = { ClassName = "Frame", Name = "Item_" .. it.key, FindFirstChild = function(_, nm) if nm == "Count" then return item.count end end }
 			W.items[#W.items + 1] = item
 	end
+	W.hud = { ClassName = "TextLabel", Name = "Weapons", Parent = { Name = "PlaneFlightHud" }, Text = "RAIJU 2  MK84 2  LAU68 14", IsA = function(self, cls) return self.ClassName == cls end } -- 143: 141 真机 dump-4 里整个界面只有这一行写着弹药数
 	W.gui = { GetDescendants = function()
 			local out = {}
 			for _, item in ipairs(W.items) do out[#out + 1] = item.frame; out[#out + 1] = item.count end
+			out[#out + 1] = W.hud
 			return out
 	end }
 	function W.setCount(item, v) -- 游戏改界面上的数字: 标签一改, 挂着的信号就响
@@ -318,6 +320,7 @@ local function newWorld(o)
 	end
 	function W.refreshHud() -- 游戏按自己的弹药表刷一遍界面
 			for _, item in ipairs(W.items) do W.setCount(item, W.live[item.key:match("^([^:]+)")]) end
+			W.hud.Text = `RAIJU {W.live.missile}  MK84 {W.live.bomb}  LAU68 {W.live.rockets}` -- 143: 文字行跟着变
 	end
 	function W.shoot(verb, cnt) -- 假游戏开一炮: 先把弹药数减掉, 再发包, 最后刷界面 (真机顺序)
 			cnt = cnt or 1
@@ -344,9 +347,10 @@ local function newWorld(o)
 		W.shTimer.left -= 1 -- 142: 冷却条每帧自己掉 1
 	end
 	W.weapRem.OnClientEvent = { name = "OnClientEvent" }
+	W.full = { bomb = 2, missile = 2, rockets = 14 } -- 满弹数 (rearmed 处理把弹药拉回这里; 个别用例改它)
 	W.onRearmed = o.noRearm and function() end or function(verb, id, ok) -- 游戏自己的 "rearmed" 处理函数: 把自己的弹药拉满
 			if verb == "rearmed" and id == W.me.UserId and ok then
-					W.live.bomb, W.live.missile, W.live.rockets = 2, 2, 14
+					W.live.bomb, W.live.missile, W.live.rockets = W.full.bomb, W.full.missile, W.full.rockets
 					W.refreshHud()
 			end
 	end
@@ -518,7 +522,7 @@ do
 	end
 	check("A1 不单独开页: 武器段的控件都落在飞机页 (plane) 上, 搬走的两个 (探针 / 武器诊断) 在志页 (log)", allOnPlane and nLog == 2 and C.feat("weap_title", "text") ~= nil, nLog)
 	check("A2 四个开关默认关", F.wmissile == false and F.wammo == false and F.wbomb == false and F.wall == false)
-	check("A3 dump weap + tick + 文字行 + 补弹按钮 (探针 搬去志页)", C.feat("weap", "dump") ~= nil and C.feat(nil, "tick") ~= nil and C.feat("weap_status", "text") ~= nil and nBtn == 1, nBtn)
+	check("A3 dump weap + tick + 文字行 + 两个按钮 (补弹 / 重放补弹; 探针 搬去志页)", C.feat("weap", "dump") ~= nil and C.feat(nil, "tick") ~= nil and C.feat("weap_status", "text") ~= nil and nBtn == 2, nBtn)
 	check("A4 四个开关都不存盘", C.feat("wmissile").save == nil and C.feat("wammo").save == nil and C.feat("wbomb").save == nil and C.feat("wall").save == nil)
 	check("A5 启动就装上名字调用钩子 (init)", W.getHandler() ~= nil)
 	C.run(5)
@@ -1194,6 +1198,87 @@ do -- 开火那一刻才建的弹药表: 建出来就比 most 少, 扫到的时�
 	C.fire(W.designRem, W.json, nil, nil) -- 游戏又发了一次 Design: 催一次重扫
 	C.tick()
 	check("M19 开火那一刻才建的表: 扫到时窗口还开着, 建出来就比 most 少 → 算掉了一次, 钉住拉回 2", fresh.left == 2 and C.has("weap", "AIM-9B left=2 most=2 (目标 2, 掉过 1 次 最近 -1 @launch 钉 wmissile)"), fresh.left .. " | " .. all(C):sub(1, 600))
+end
+
+print("── N 143: 自己武器名的表掉一次就钉 / 开火后补拍 GC 名单 / PlaneFlightHud 文字行当第二个裁判 / 手动重放")
+do -- 名字是自己挂的武器 (设计表里的 size / kind): 掉一次就钉, 不用等第二次
+	local C = newCase()
+	local W = C.W
+	C.fire(W.designRem, W.json, nil, nil)
+	C.setToggle("wammo", true)
+	C.setToggle("wbomb", true)
+	C.run(60)
+	local mine = { left = 14, most = 14, name = "LAU-68" } -- 自己挂的火箭巢 (设计表里 size = lau68)
+	local mineBomb = { kind = "mk84", stack = 4, slot = 2 } -- 自己挂的炸弹 (没有 most)
+	W.tables[#W.tables + 1] = mine
+	W.tables[#W.tables + 1] = mineBomb
+	C.fire(W.designRem, W.json, nil, nil) -- 催一次重扫
+	C.run(60 * 3)
+	check("N1 名字是自己挂的武器: 候选里记下 (掉过 0 次)", C.has("weap", "LAU-68 left=14 most=14") and C.has("weap", "mk84 stack=4"), all(C):sub(1, 900))
+	mine.left -= 2 -- 14 → 12: 第一次掉就钉
+	C.fire(W.weapRem, "rockets", 1, 0, 0, 0)
+	C.tick()
+	check("N2 掉一次就钉住, 当帧拉回 14", mine.left == 14 and C.has("weap", "LAU-68 left=14 most=14 (目标 14, 掉过 1 次 最近 -2 @rockets 钉 wammo)"), tostring(mine.left) .. " | " .. all(C):sub(1, 900))
+	mineBomb.stack -= 1 -- 4 → 3: 没有 most, 自己的名字 → 掉一次也钉
+	C.fire(W.weapRem, "bomb", 1, 0, 0, 0)
+	C.tick()
+	check("N3 没有 most 的炸弹表: 自己的名字掉一次也钉 (拉回见过的最大 4)", mineBomb.stack == 4 and C.has("weap", "mk84 stack=4 (目标 4, 掉过 1 次 最近 -1 @bomb 钉 wbomb)"), tostring(mineBomb.stack) .. " | " .. all(C):sub(1, 900))
+end
+do -- 开火那一刻才建的弹药表: 补拍一份新名单赶在窗口里扫到
+	local C = newCase()
+	local W = C.W
+	C.fire(W.designRem, W.json, nil, nil)
+	C.setToggle("wmissile", true)
+	C.run(150) -- 2.5 秒: 0.02 秒时扫过一遍, 离上次扫描 2 秒 (整遍重扫要 2.5 秒, 这次轮不到它)
+	local gc0 = W.gcCalls
+	local fresh = { left = 1, most = 2, name = "AIM-9B", next = true } -- 开火那一刻游戏才建出来的表
+	W.tables[#W.tables + 1] = fresh
+	C.fire(W.weapRem, "launch", 1, 0, 0, 0) -- 开火: 窗口打开
+	C.run(20) -- 0.33 秒: 还在窗口里
+	check("N4 开火后补拍了一份新名单 (getgc 多调 1 次, 扫2)", W.gcCalls == gc0 + 1 and C.has("weap", "扫2"), "getgc " .. (W.gcCalls - gc0) .. " | " .. all(C):sub(1, 300))
+	check("N5 新名单里的新表: 建出来就比 most 少 → 算掉了一次, 钉住拉回 2", fresh.left == 2 and C.has("weap", "AIM-9B left=2 most=2 (目标 2, 掉过 1 次 最近 -1 @launch 钉 wmissile)"), tostring(fresh.left) .. " | " .. all(C):sub(1, 700))
+	C.run(60 * 5)
+	check("N6 没再开炮: 5 秒里没有再拍", W.gcCalls == gc0 + 1, tostring(W.gcCalls - gc0))
+end
+do -- PlaneFlightHud/Weapons 那一行文字当第二个裁判 (真机 dump-4: 没有 PlaneFlightFan / Item_*.Count)
+	local C = newCase({ noUp = true })
+	local W = C.W
+	W.items = {} -- 没有 Item_*; 上值里也摸不到弹药表
+	W.full.bomb = 5
+	W.live.bomb = 5; W.refreshHud()
+	C.fire(W.designRem, W.json, nil, nil)
+	C.setToggle("wbomb", true)
+	C.run(60)
+	W.live.bomb = 3; W.refreshHud() -- 炸弹 5 → 3: 那一行跟着变
+	C.run(60 * 4)
+	check("N7 文字行里的数字掉了 2 秒没回来 → 重放游戏的 rearmed 处理, 那一行回来", W.live.bomb == 5 and C.has("weap", "重放1✓") and C.has("weap", "MK84#1=5/5(wbomb)") and C.has("weap", "界面行: RAIJU 2  MK84 5  LAU68 14"), all(C):sub(1, 800))
+	local C2 = newCase({ noUp = true })
+	local W2 = C2.W
+	W2.items = {}
+	W2.full.bomb = 5
+	W2.live.bomb = 5; W2.refreshHud()
+	C2.fire(W2.designRem, W2.json, nil, nil)
+	C2.setToggle("wmissile", true) -- 只开导弹
+	C2.run(60)
+	W2.live.bomb = 3; W2.refreshHud()
+	C2.run(60 * 4)
+	check("N8 只开导弹: 炸弹那一行的数字掉了不管 (不重放)", W2.live.bomb == 3 and not C2.has("weap", "重放") and #C2.warns == 0, tostring(W2.live.bomb) .. " | " .. all(C2):sub(1, 300))
+end
+do -- 手动「重放补弹」按钮
+	local C = newCase()
+	local W = C.W
+	local btn
+	for _, e in ipairs(C.FEATS) do if e.kind == "btn" and e.label == "重放补弹" then btn = e end end
+	C.run(60) -- 先跑一秒: 让它把界面上的武器项扫进来 (按钮按下去之后要拿界面数字比「回来了没有」)
+	W.live.bomb = 0; W.refreshHud()
+	btn.fn()
+	C.run(60)
+	check("N9 按钮: 立刻重放, toast 报调了几个处理函数、数字回没回来", btn ~= nil and W.live.bomb == 2 and C.lastToast():find("重放补弹: 调了 1 个处理函数, 数字回来了", 1, true) ~= nil and C.has("weap", "重放1✓"), C.lastToast())
+	local C2 = newCase({ noConn = true })
+	local btn2
+	for _, e in ipairs(C2.FEATS) do if e.kind == "btn" and e.label == "重放补弹" then btn2 = e end end
+	btn2.fn()
+	check("N10 没有 getconnections: 按钮提示重放不了, 不炸", btn2 ~= nil and C2.lastToast():find("重放不了", 1, true) ~= nil and #C2.warns == 0, C2.lastToast())
 end
 
 print(`weap self-test: {NOK} ok, {NFAIL} FAIL`)
