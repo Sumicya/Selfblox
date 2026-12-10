@@ -16,7 +16,7 @@
 -- 结构:  九页各自包在 (function() ... end)(); 里。Luau 一个函数里同时在作用域内的局部变量最多 200 个, 超了整份脚本编译失败、loadstring 返回 nil (140 就是这么没菜单的);
 --        包起来后主块只占一百出头, 每一页自己也有八九十个的余量。新加代码别往主块顶格塞 local; 提交前跑 tools/compilecheck.py (-O0/-O1/-O2 三档都要编得过)。
 
-local VERSION = "26.12.10.1.144" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
+local VERSION = "26.12.10.2.145" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -425,7 +425,7 @@ local NOUI = { tick = true, dump = true }
 	-- ── 游戏自己的输入物件探针 ─────────────────────────────────────────────
 	-- 这游戏有自己的跳跃/趴下滑竿, 控制不走 Roblox 那套, 两个官方源又都排除了, 所以要认游戏自己的控件: 每秒认「Position 变过」的子物件当滑块 (26.10.15.6.89 实测没认出: 右半屏 6 个 ImageIcon 只有坐标能分, 是横排图标)。
 	local uiFound, uiSeen, uiInv, uiInvN, uiSent, uiSig, uiDone, uiT = {}, {}, "", 0, nil, "", false, -1e9
-	local uiFull = {} -- 没截断的那份: 日志行有字节护栏, 诊断打包里没有
+	local uiFull = {} -- 没截断的那份: 日志行有字节护栏, 写报告里没有
 	local function halfW() return ((vp and vp.X) or 800) / 2 end
 	-- 滑块相对底座几何中心的偏移, 归一到 -1..1。不认「静止位置」: 那得等松手才知道, 而松手正是分不清的时候
 	local function knobVal(base, knob)
@@ -488,7 +488,7 @@ local NOUI = { tick = true, dump = true }
 		end
 		uiInvN = #inv
 		uiFull = inv
-		uiInv = table.concat(parts, " ") .. (cut > 0 and `…还有 {cut} 个没列(超16KB, 全清单在「诊断打包」里)` or "")
+		uiInv = table.concat(parts, " ") .. (cut > 0 and `…还有 {cut} 个没列(超16KB, 全清单在「写报告」里)` or "")
 		uiDone = true
 	end
 	local function uiTxt()
@@ -665,10 +665,10 @@ local NOUI = { tick = true, dump = true }
 	feature{ kind = "tick", off = function() if att then att:Destroy(); att = nil end end } -- 只在卸载时: 飞行 / 旋转共用的 Attachment
 	feature{ kind = "dump", key = "ui", dump = function(forLog)
 		-- 日志行 16KB 护栏砍掉的那部分在这里补全: 3699 个物件砍掉 3381 个, 等于没列。
-		if #uiFull == 0 then return { "还没扫过界面 (先让「动」页跑一轮再点诊断打包)" }, (if forLog then "empty" else nil) end
+		if #uiFull == 0 then return { "还没扫过界面 (先让「动」页跑一轮再点写报告)" }, (if forLog then "empty" else nil) end
 		local L = { `-- 界面物件全清单 {#uiFull} 个 (一个不筛、一个不砍, 按字符串排)` }
 		for _, x in ipairs(uiFull) do L[#L + 1] = "  " .. x end
-		-- 录明细时按 PlaceId+滑块有无去重: 避免切换商店/建造子面板就反复重写 1.3 万行 650KB 全清单 (手点诊断打包仍全吐)
+		-- 录明细时按 PlaceId+滑块有无去重: 避免切换商店/建造子面板就反复重写 1.3 万行 650KB 全清单 (手点写报告仍全吐)
 		return L, (if forLog then `{game.PlaceId}:{next(uiFound) ~= nil}` else nil)
 	end }
 end)();
@@ -858,7 +858,7 @@ end)();
 		local ok, err = pcall(function() scan(true); refill() end)
 		toast(if ok then `字段 {stat.fields}` else `扫描失败: {tostring(err)}`)
 	end }
-	feature{ kind = "text", key = "gun_status", label = "拿上武器 → 开无限子弹; 没效果就去 志 页点 探针报告" }
+	feature{ kind = "text", key = "gun_status", label = "拿上武器 → 开无限子弹; 没效果就去 志 页点 写报告" }
 	feature{ kind = "dump", key = "gun", dump = gunLines }
 	feature{ kind = "tick", tick = gunTick }
 end)();
@@ -1209,9 +1209,9 @@ end)();
 	local function carLines()
 		local p, s, cached = part()
 		if not p and lastCar then p, s, cached = lastCar.p, lastCar.s, true end -- 打包时没车也能带出最近一辆的结构
-		if not p then return { "没有载具 (先用 换车 锁定或坐上去, 再点诊断打包)" } end
+		if not p then return { "没有载具 (先用 换车 锁定或坐上去, 再点写报告)" } end
 		if cached and not (p:IsDescendantOf(workspace)) then
-			return { `最近一辆: {tostring(lastCar.path)}`, "  已经不在 workspace 里了(被游戏销毁/回收) → 结构拿不到, 只能在车还在的时候点诊断打包" }
+			return { `最近一辆: {tostring(lastCar.path)}`, "  已经不在 workspace 里了(被游戏销毁/回收) → 结构拿不到, 只能在车还在的时候点写报告" }
 		end
 		local m = cached and lastCar.m or model()
 		local L = {
@@ -1412,7 +1412,7 @@ end)();
 	feature{ key = "esp", save = "esp", def = true, label = "玩家 ESP", w = 1 }
 end)();
 
-(function() -- ═════════ 志: 统一长时录制 / 25MB 自动切片 / 诊断打包 / 各页的录制控件 ═════════
+(function() -- ═════════ 志: 统一长时录制 / 25MB 自动切片 / 写报告 / 各页的录制控件 ═════════
 	local SLICE_KB = 24000 -- 24000 KiB = 24,576,000 B, 严格低于 25MB 上传上限
 	local count, written, sliceIdx, inited, lastCfg, lastDump = 0, 0, 0, false, nil, {}
 	local function readLog()
@@ -1507,7 +1507,8 @@ end)();
 	end
 	feature{ kind = "page", id = "log", tab = "志" }
 	feature{ kind = "text", key = "log_status", label = `开 录制 后持续追加 {LOGFILE} (默认24MB自动切片)` }
-	feature{ kind = "btn", label = "诊断打包 (快照→剪贴板)", w = 1, fn = function() if dumpNow then dumpNow() end end }
+	-- 145: 报告只留这一个按钮 (原来三个按钮都调同一个 dumpNow: 写 selfblox_dump.txt + 复制剪贴板)
+	feature{ kind = "btn", label = "写报告", w = 1, fn = function() logFns.scan(); if dumpNow then dumpNow() end end }
 	feature{ kind = "num", key = "logint", def = 2, label = "间隔s" }
 	feature{ kind = "num", key = "logmax", def = 0, label = "上限KB(0自动)" }
 	feature{ key = "rec", save = "rec", label = "录制", loop = logTick, every = function() return math.max(0.2, nn(S.logint)) end,
@@ -1517,17 +1518,15 @@ end)();
 	-- 录制相关的控件全在这一页: 下面这些原来在 机 / 枪 页, 函数还在各自的块里, 通过 logFns 调
 	feature{ kind = "text", key = "log_plane_title", label = "── 机: Remote 收发录制 ──" }
 	feature{ kind = "btn", label = "重扫", fn = function() logFns.scan() end }
-	feature{ kind = "btn", label = "写报告", fn = function() logFns.scan(); if dumpNow then dumpNow() end end }
 	feature{ key = "spy", save = "pspy", def = true, label = "发侦听", set = function(v) return logFns.setSpy(v) end, off = function() ncDel("plane") end }
 	feature{ key = "watch", save = "pwatch", def = true, label = "收侦听", set = function(v) return logFns.setWatch(v) end, off = function() logFns.setWatch(false) end }
 	feature{ key = "pall", save = "pall", def = true, label = "全录", set = function() logFns.scan() end }
 	feature{ key = "pgc", save = "pgc", def = true, label = "抓GC表" }
 	feature{ key = "autoscan", label = "自动 5s", loop = function() logFns.scan() end, every = 5 }
 	feature{ kind = "btn", label = "清空记录", fn = function() logFns.clear() end }
-	feature{ kind = "text", key = "log_probe_title", label = "── 武 / 枪: 武器诊断 · 探针 · 探针报告 ──" }
+	feature{ kind = "text", key = "log_probe_title", label = "── 武 / 枪: 武器诊断 · 探针 ──" }
 	feature{ key = "wdiag", label = "武器诊断 (开一炮, 看差在哪)", w = 1, set = function(v) return logFns.setWdiag(v) end }
 	feature{ kind = "btn", label = "探针", fn = function() logFns.probe() end }
-	feature{ kind = "btn", label = "探针报告", fn = function() if dumpNow then dumpNow() end end }
 end)();
 
 (function() -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / 机体结构 / UI 实时读数 / GC 气动表; 录制控件在志页) ═════════
@@ -3938,7 +3937,7 @@ end)();
 			note(`诊断 A: GC 表 {j.n} 张 (getgc 给 {j.raw} 个, 试 {j.tries} 次; 指纹失败 {j.fail} 个{j.err and (": " .. j.err) or ""}), 带武器字样 {#hotA} 张; 飞机属性 {nAttr} 条。还没开火: 先列带武器字样的表 (短的在前, 前 25 张)`)
 			for i = 1, math.min(#hotA, 25) do note(hotLine(hotA[i])) end
 			for _, x in ipairs(shapeRows()) do note(x) end -- 142: 形状表开火前长什么样
-			toast(`武器诊断: 拍到 {j.n} 张表 — 开一炮 (炸弹 / 火箭 / 导弹 / 机炮), 再点 诊断打包`)
+			toast(`武器诊断: 拍到 {j.n} 张表 — 开一炮 (炸弹 / 火箭 / 导弹 / 机炮), 再点 写报告`)
 			armExpiry()
 		end
 		local function finishB(j) -- B 扫完 + 比完: 出报告, 开关弹回关
@@ -3967,7 +3966,7 @@ end)();
 			for i = 1, math.min(#out, 320) do note(out[i]) end
 			F.wdiag = false
 			if W.wdiag then W.wdiag(false, true) end
-			toast(`武器诊断: 开火 {j.verb} 前后变了 {#rows + j.quiet} 张表 → 点 诊断打包 看 weap`)
+			toast(`武器诊断: 开火 {j.verb} 前后变了 {#rows + j.quiet} 张表 → 点 写报告 看 weap`)
 		end
 		beginA = function() job = newJob("A"); diagTry = os.clock() end -- 只登记: getgc 放到下一帧的 tick 里调, 不卡开关
 		beginB = function(verb) if snapA and not job then job = newJob("B", verb) end end
@@ -4112,12 +4111,12 @@ end)();
 			toast("武器诊断: 开始扫描 GC (分帧扫, 不卡)…")
 			return true
 		end
-		logFns.probe = function() probe(); toast(`探针 {#notes} 行 → 本页开「录明细」看 weap, 或点「诊断打包」`) end
+		logFns.probe = function() probe(); toast(`探针 {#notes} 行 → 本页开「录明细」看 weap, 或点「写报告」`) end
 		feature{ kind = "btn", label = "补弹", fn = function() -- 144: 只剩这一个补弹按钮 (原来是「补弹」「重放补弹」两个): 先重放游戏自己的补弹处理 (客户端, 立刻), 再问一次服务器
 			replayRearm(true)
 			rearmNow(true)
 		end }
-		feature{ kind = "text", key = "weap_status", label = "挂武器的飞机起飞后开开关; 没反应就去 志 页开 武器诊断 开一炮, 再点 诊断打包", init = hook, off = function() ncDel("weap") end }
+		feature{ kind = "text", key = "weap_status", label = "挂武器的飞机起飞后开开关; 没反应就去 志 页开 武器诊断 开一炮, 再点 写报告", init = hook, off = function() ncDel("weap") end }
 		feature{ kind = "dump", key = "weap", dump = function()
 			local L = { `-- 武器: 导弹={tostring(F.wmissile)} 子弹={tostring(F.wammo)} 炸弹={tostring(F.wbomb)} {status()} 自动补弹上次返回={rearmRes}` }
 				for _, x in ipairs(notes) do L[#L + 1] = "  探针 " .. x end
@@ -4338,7 +4337,7 @@ end)();
 	local function grabLines(forLog) -- 现场清单: 不筛、不猜、不设名额, 按距离从近到远排, 截断只砍最远的
 		local r = root()
 		local L = {}
-		if not r then L[#L + 1] = "没有角色 (进游戏再点诊断打包)"; return L end
+		if not r then L[#L + 1] = "没有角色 (进游戏再点写报告)"; return L end
 		L[#L + 1] = string.format("角色位置=(%.0f,%.0f,%.0f) 范围=%s 抓取半径=%s 拉力=%s 扫描半径=%s 按钮名=%s",
 			r.Position.X, r.Position.Y, r.Position.Z, tostring(F.grange), tostring(S.gradius), tostring(S.gspeed), tostring(S.gscan), tostring(S.gkey))
 		local all = inRadius(S.gscan)
