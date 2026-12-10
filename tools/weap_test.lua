@@ -522,7 +522,7 @@ do
 	end
 	check("A1 不单独开页: 武器段的控件都落在飞机页 (plane) 上, 搬走的两个 (探针 / 武器诊断) 在志页 (log)", allOnPlane and nLog == 2 and C.feat("weap_title", "text") ~= nil, nLog)
 	check("A2 四个开关默认关", F.wmissile == false and F.wammo == false and F.wbomb == false and F.wall == false)
-	check("A3 dump weap + tick + 文字行 + 两个按钮 (补弹 / 重放补弹; 探针 搬去志页)", C.feat("weap", "dump") ~= nil and C.feat(nil, "tick") ~= nil and C.feat("weap_status", "text") ~= nil and nBtn == 2, nBtn)
+	check("A3 dump weap + tick + 文字行 + 一个补弹按钮 (144: 「重放补弹」并掉了; 探针 搬去志页)", C.feat("weap", "dump") ~= nil and C.feat(nil, "tick") ~= nil and C.feat("weap_status", "text") ~= nil and nBtn == 1, nBtn)
 	check("A4 四个开关都不存盘", C.feat("wmissile").save == nil and C.feat("wammo").save == nil and C.feat("wbomb").save == nil and C.feat("wall").save == nil)
 	check("A5 启动就装上名字调用钩子 (init)", W.getHandler() ~= nil)
 	C.run(5)
@@ -655,7 +655,7 @@ do
 	check("D6 没有 getgc: 报出来, 不炸", C.has("weap", "探针 getgc 不可用") and #C.warns == 0)
 end
 
-print("── E 补弹按钮")
+print("── E 补弹按钮 (144: 只剩这一个: 先重放游戏自己的补弹处理, 再问一次服务器)")
 do
 	local C = newCase()
 	C.btn("补弹")
@@ -666,6 +666,43 @@ do
 	local C = newCase({ noPlaneNet = true })
 	C.btn("补弹")
 	check("E3 PlaneNet 还没复制过来: 只提示, 不炸", #C.W.rearmRem.calls == 0 and C.lastToast() == "没有 PlaneNet.Rearm" and #C.warns == 0)
+end
+do -- 144: 同一个按钮也重放游戏自己的补弹处理
+	local C = newCase()
+	local W = C.W
+	W.live.bomb = 0; W.refreshHud()
+	C.btn("补弹")
+	check("E4 按一下: 游戏的 rearmed 处理立刻被重放 (炸弹 0 → 2), 服务器也问了一次", W.live.bomb == 2 and #W.rearmRem.calls == 1, `炸弹 {W.live.bomb} 服务器调用 {#W.rearmRem.calls}`)
+	C.run(60)
+	check("E5 0.6 秒后 toast 报重放结果: 补弹: 重放了 1 个处理函数, 数字回来了", C.lastToast():find("补弹: 重放了 1 个处理函数, 数字回来了", 1, true) ~= nil, C.lastToast())
+	check("E6 手动按的不算进自动的「重放几次」: 状态行没有 重放", not C.has("weap", "重放"), table.concat(C.lines("weap"), " | "):sub(1, 300))
+end
+do -- 144: 没有 getconnections: 重放不了, 照样问服务器
+	local C = newCase({ noConn = true })
+	C.btn("补弹")
+	check("E7 没有 getconnections: 不炸, 不提示「重放不了」, 照旧问服务器", #C.W.rearmRem.calls == 1 and #C.warns == 0 and C.lastToast():find("补弹 →", 1, true) ~= nil, C.lastToast())
+end
+do -- 144: 连按几下调不出「重放没反应, 不再重放」
+	local C = newCase({ noUp = true })
+	local W = C.W
+	for _ = 1, 4 do C.btn("补弹"); C.run(60) end -- 弹药本来就是满的: 4 下都「数字没变」
+	check("E8 连按 4 下都没变化: 自动那条路没被关掉 (状态行没有 重放)", not C.has("weap", "重放"), table.concat(C.lines("weap"), " | "):sub(1, 300))
+	C.setToggle("wbomb", true)
+	C.run(60)
+	W.live.bomb = 0; W.refreshHud()
+	C.run(60 * 4)
+	check("E9 之后自动重放照样生效 (重放1✓), 炸弹回满", W.live.bomb == 2 and C.has("weap", "重放1✓"), table.concat(C.lines("weap"), " | "):sub(1, 400))
+end
+do -- 144: 手动按的不数进「服务器没给补」
+	local C = newCase({ noUp = true, noConn = true })
+	local W = C.W
+	for _ = 1, 4 do C.btn("补弹"); C.run(30) end -- 服务器 4 次都只回 true (不是表)
+	local manual = #W.rearmRem.calls
+	C.setToggle("wbomb", true)
+	C.run(60)
+	W.live.bomb = 0; W.refreshHud()
+	C.run(60 * 12)
+	check("E10 手动按过 4 次之后: 自动补弹还是 5 秒一次 (13 秒里再调 3 次)", manual == 4 and #W.rearmRem.calls - manual == 3, `手动 {manual} 自动 {#W.rearmRem.calls - manual}`)
 end
 
 print("── R 自动补弹 (两条路都不通: 没认准弹药计数 / 界面数字没回来 → 每 5 秒调一次游戏自己的 Rearm)")
@@ -1200,7 +1237,7 @@ do -- 开火那一刻才建的弹药表: 建出来就比 most 少, 扫到的时�
 	check("M19 开火那一刻才建的表: 扫到时窗口还开着, 建出来就比 most 少 → 算掉了一次, 钉住拉回 2", fresh.left == 2 and C.has("weap", "AIM-9B left=2 most=2 (目标 2, 掉过 1 次 最近 -1 @launch 钉 wmissile)"), fresh.left .. " | " .. all(C):sub(1, 600))
 end
 
-print("── N 143: 自己武器名的表掉一次就钉 / 开火后补拍 GC 名单 / PlaneFlightHud 文字行当第二个裁判 / 手动重放")
+print("── N 143: 自己武器名的表掉一次就钉 / 开火后补拍 GC 名单 / PlaneFlightHud 文字行当第二个裁判")
 do -- 名字是自己挂的武器 (设计表里的 size / kind): 掉一次就钉, 不用等第二次
 	local C = newCase()
 	local W = C.W
@@ -1263,22 +1300,6 @@ do -- PlaneFlightHud/Weapons 那一行文字当第二个裁判 (真机 dump-4: �
 	W2.live.bomb = 3; W2.refreshHud()
 	C2.run(60 * 4)
 	check("N8 只开导弹: 炸弹那一行的数字掉了不管 (不重放)", W2.live.bomb == 3 and not C2.has("weap", "重放") and #C2.warns == 0, tostring(W2.live.bomb) .. " | " .. all(C2):sub(1, 300))
-end
-do -- 手动「重放补弹」按钮
-	local C = newCase()
-	local W = C.W
-	local btn
-	for _, e in ipairs(C.FEATS) do if e.kind == "btn" and e.label == "重放补弹" then btn = e end end
-	C.run(60) -- 先跑一秒: 让它把界面上的武器项扫进来 (按钮按下去之后要拿界面数字比「回来了没有」)
-	W.live.bomb = 0; W.refreshHud()
-	btn.fn()
-	C.run(60)
-	check("N9 按钮: 立刻重放, toast 报调了几个处理函数、数字回没回来", btn ~= nil and W.live.bomb == 2 and C.lastToast():find("重放补弹: 调了 1 个处理函数, 数字回来了", 1, true) ~= nil and C.has("weap", "重放1✓"), C.lastToast())
-	local C2 = newCase({ noConn = true })
-	local btn2
-	for _, e in ipairs(C2.FEATS) do if e.kind == "btn" and e.label == "重放补弹" then btn2 = e end end
-	btn2.fn()
-	check("N10 没有 getconnections: 按钮提示重放不了, 不炸", btn2 ~= nil and C2.lastToast():find("重放不了", 1, true) ~= nil and #C2.warns == 0, C2.lastToast())
 end
 
 print(`weap self-test: {NOK} ok, {NFAIL} FAIL`)

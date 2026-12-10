@@ -16,7 +16,7 @@
 -- 结构:  九页各自包在 (function() ... end)(); 里。Luau 一个函数里同时在作用域内的局部变量最多 200 个, 超了整份脚本编译失败、loadstring 返回 nil (140 就是这么没菜单的);
 --        包起来后主块只占一百出头, 每一页自己也有八九十个的余量。新加代码别往主块顶格塞 local; 提交前跑 tools/compilecheck.py (-O0/-O1/-O2 三档都要编得过)。
 
-local VERSION = "26.12.8.1.143" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
+local VERSION = "26.12.10.1.144" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -3547,7 +3547,7 @@ end)();
 				if type(f) == "function" and pcall(f, "rearmed", uid, true) then called += 1 end
 			end
 			if called == 0 then return false end
-			replayN += 1
+			if not manual then replayN += 1 end -- 144: 手动按的不算进「试了几次没反应」
 			task.delay(0.6, function()
 				local rose = false
 				for k, v in pairs(uiCounts(false)) do if (before[k] or 0) < v then rose = true end end
@@ -3556,6 +3556,10 @@ end)();
 					local r = cand[o]
 					if r and not r.pinned and (rawget(o, r.key) or 0) > v then rose = true end
 				end
+				if manual then -- 144: 手动按的只报结果, 不动自动那条路的状态 (连按几下调不出「重放没反应, 不再重放」)
+					toast(`补弹: 重放了 {called} 个处理函数, {rose and "数字回来了" or "数字没变"}`)
+					return
+				end
 				if rose then
 					if replayOK ~= true then toast("无限武器: 重放游戏的补弹处理生效了") end
 					replayOK = true
@@ -3563,7 +3567,6 @@ end)();
 					replayOK = false
 					if replayN >= 4 and not replayOff then replayOff = true; toast("无限武器: 重放补弹没反应, 不再重放 (看 weap 明细)") end
 				end
-				if manual then toast(`重放补弹: 调了 {called} 个处理函数, {rose and "数字回来了" or "数字没变"}`) end
 			end)
 			return true
 		end
@@ -3644,16 +3647,22 @@ end)();
 				local rp = replayN > 0 and ` 重放{replayN}{replayOK and "✓" or (replayOff and "×" or "?")}` or ""
 				return `设计={own and "已认" or "未认(起飞一次)"} 表{#pinned} 写{wr} 扫{scanN} 补{rearmN} 开火{fireN} 钉{#pins} 拉回{pinN}{pinFail > 0 and (" 写不进" .. pinFail) or ""}` .. ` 形{shapeN} 形钉{shapePin} 形拉{shapePull}{shapeFail > 0 and (" 形写不进" .. shapeFail) or ""}` .. rp .. d .. u
 		end
-		local function autoRearm() -- 开关开着 + 游戏没说在地面: 调一次游戏自己的 PlaneNet.Rearm (134 真机见游戏自己就这么调, 0 个参数) —— 弹药数在哪张表日志答不了, 服务器认这个
+		local function rearmNow(manual) -- 144: 「补弹」这一步只有这一份: 调游戏自己的 PlaneNet.Rearm (0 个参数)。手动按钮和自动补弹共用 (原来是 autoRearm / rearm 两份一模一样的)
 			local pn = RS:FindFirstChild("PlaneNet")
 			local r = pn and pn:FindFirstChild("Rearm")
-			if not r then return end
+			if not r then if manual then toast("没有 PlaneNet.Rearm") end return false end
 			rearmN += 1
 			task.spawn(function()
 				local ok, res = pcall(function() return r:InvokeServer() end)
 				rearmRes = ok and fmt(res, 0, 80) or tostring(res)
+				if manual then -- 手动按的: 报结果、催一次重扫; 不数进「服务器没给补」—— 本来就满的时候按的, 不该把自动那边挤到 60 秒一次
+					toast(`补弹 → {ok and fmt(res, 0, 200) or tostring(res)}`)
+					dirty = true
+					return
+				end
 				if not ok or type(res) ~= "table" or res.wanted == 0 then rearmDead += 1; if rearmDead == 3 then toast("无限武器: 服务器补弹没反应 (wanted=0 / nil), 改成 60 秒一次") end else rearmDead = 0 end
 			end)
+			return true
 		end
 		local function tick(dt)
 				local now = os.clock()
@@ -3702,7 +3711,7 @@ end)();
 						shortSince = short and (shortSince or now) or nil
 						if shortSince and now - shortSince > 2 and now - replayAt > 6 and not replayOff then replayAt = now; pcall(replayRearm) end
 						-- 两条路都不通 (没认准弹药计数, 或者界面数字还是没回来) 才每 5 秒调一次服务器的 PlaneNet.Rearm (142: 形状那边钉住了也不补; 服务器连着 3 次没给补 (nil / wanted=0) 就改成 60 秒一次); 诊断开着不补: 免得 A / B 两张快照之间混进一次补弹
-						if not F.wdiag and not replayOK and (short or (#pins == 0 and shapePin == 0)) and now - rearmAt >= (rearmDead >= 3 and 60 or 5) and air ~= false then rearmAt = now; autoRearm() end
+						if not F.wdiag and not replayOK and (short or (#pins == 0 and shapePin == 0)) and now - rearmAt >= (rearmDead >= 3 and 60 or 5) and air ~= false then rearmAt = now; rearmNow(false) end
 						say("weap_status", status())
 				end
 		end
@@ -4089,17 +4098,6 @@ end)();
 			sync()
 			return true
 		end
-		local function rearm() -- 手动: 调游戏自己的补弹接口 (参数未知, 只能不带参数试一次)
-			local pn = RS:FindFirstChild("PlaneNet")
-			local r = pn and pn:FindFirstChild("Rearm")
-			if not r then toast("没有 PlaneNet.Rearm"); return end
-			task.spawn(function()
-				local ok, res = pcall(function() return r:InvokeServer() end)
-				toast(`补弹 → {ok and fmt(res, 0, 200) or tostring(res)}`)
-				dirty = true
-			end)
-		end
-
 		feature{ kind = "text", key = "weap_title", label = "── 武器: 挂了武器的飞机起飞后开 ──" }
 		feature{ key = "wmissile", label = "无限导弹", set = onSub }
 		feature{ key = "wammo", label = "无限子弹", set = onSub }
@@ -4115,8 +4113,10 @@ end)();
 			return true
 		end
 		logFns.probe = function() probe(); toast(`探针 {#notes} 行 → 本页开「录明细」看 weap, 或点「诊断打包」`) end
-		feature{ kind = "btn", label = "补弹", fn = rearm }
-		feature{ kind = "btn", label = "重放补弹", fn = function() if not replayRearm(true) then toast("重放不了: 没有 getconnections / PlaneNet.Weapons") end end }
+		feature{ kind = "btn", label = "补弹", fn = function() -- 144: 只剩这一个补弹按钮 (原来是「补弹」「重放补弹」两个): 先重放游戏自己的补弹处理 (客户端, 立刻), 再问一次服务器
+			replayRearm(true)
+			rearmNow(true)
+		end }
 		feature{ kind = "text", key = "weap_status", label = "挂武器的飞机起飞后开开关; 没反应就去 志 页开 武器诊断 开一炮, 再点 诊断打包", init = hook, off = function() ncDel("weap") end }
 		feature{ kind = "dump", key = "weap", dump = function()
 			local L = { `-- 武器: 导弹={tostring(F.wmissile)} 子弹={tostring(F.wammo)} 炸弹={tostring(F.wbomb)} {status()} 自动补弹上次返回={rearmRes}` }
