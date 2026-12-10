@@ -16,7 +16,7 @@
 -- 结构:  九页各自包在 (function() ... end)(); 里。Luau 一个函数里同时在作用域内的局部变量最多 200 个, 超了整份脚本编译失败、loadstring 返回 nil (140 就是这么没菜单的);
 --        包起来后主块只占一百出头, 每一页自己也有八九十个的余量。新加代码别往主块顶格塞 local; 提交前跑 tools/compilecheck.py (-O0/-O1/-O2 三档都要编得过)。
 
-local VERSION = "26.12.10.3.146" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
+local VERSION = "26.12.10.4.147" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -666,8 +666,14 @@ local NOUI = { tick = true, dump = true }
 	feature{ kind = "dump", key = "ui", dump = function(forLog)
 		-- 日志行 16KB 护栏砍掉的那部分在这里补全: 3699 个物件砍掉 3381 个, 等于没列。
 		if #uiFull == 0 then return { "还没扫过界面 (先让「动」页跑一轮再点写报告)" }, (if forLog then "empty" else nil) end
-		local L = { `-- 界面物件全清单 {#uiFull} 个 (一个不筛、一个不砍, 按字符串排)` }
-		for _, x in ipairs(uiFull) do L[#L + 1] = "  " .. x end
+		local L = { `-- 界面物件全清单 {#uiFull} 个 (一个不筛、一个不砍, 按字符串排; 147: 一模一样的合并成一行 ×N)` }
+		local i = 1
+		while i <= #uiFull do
+			local x, j = uiFull[i], i + 1
+			while j <= #uiFull and uiFull[j] == x do j += 1 end
+			L[#L + 1] = "  " .. x .. (j - i > 1 and ` ×{j - i}` or "")
+			i = j
+		end
 		-- 录明细时按 PlaceId+滑块有无去重: 避免切换商店/建造子面板就反复重写 1.3 万行 650KB 全清单 (手点写报告仍全吐)
 		return L, (if forLog then `{game.PlaceId}:{next(uiFound) ~= nil}` else nil)
 	end }
@@ -3046,8 +3052,8 @@ end)();
 		local KIND = { missile = "wmissile", missiles = "wmissile", gun = "wammo", guns = "wammo", gunpod = "wammo", rocketpod = "wammo", rockets = "wammo", rocket = "wammo", bomb = "wbomb", bombs = "wbomb" } -- 设计表里的 kind → 哪个开关管它 (火箭巢算子弹; 复数形式真机没见过, 备着)
 		local SUB = { "wmissile", "wammo", "wbomb" } -- 三个分开关; 总开关 wall = 三个都开
 		local KEYS = { "ammo", "rounds", "magazine", "clip", "shots", "heat", "overheat", "missiles", "bombs" } -- 探针认「弹药数字可能在这张表里」
-		local own, pinned, notes = nil, {}, {} -- 自己发出去的 Design 解码结果 / GC 里认成同一份的表 / 探针输出
-		local side = {} -- 钩子顺手记的 (Rearm 调用)
+		local own, pinned, notes, noteN = nil, {}, {}, {} -- 自己发出去的 Design 解码结果 / GC 里认成同一份的表 / 探针 + 诊断输出 (每种一行; noteN[行] = 探针数到几张表都是这个样)
+		local side, sideN, sideT = {}, {}, {} -- 钩子顺手记的: 每种调用一行; sideN[文本] = 累计几次; sideT[文本] = 末次时刻 (147: 原来每次一行「(第 N 次)」, 每轮 dump 都原样再打一遍, 看着像每轮又调了三遍)
 		local uiItems, uiMax, uiAt, uiWatched = {}, {}, -1e9, setmetatable({}, { __mode = "k" }) -- 界面上的武器项 "kind:size" → Count 标签 / 见过的最大数 / 上次扫界面 / 已经挂了信号的标签
 		local uiLine, lineMax, lineMap = nil, {}, {} -- 143: PlaneFlightHud/Weapons 那一行文字 / 行里每个数字见过的最大值 / 数字前面的词 → 哪个开关管它
 		local learn = setmetatable({}, { __mode = "k" }) -- 表 / 函数 → { [键] = 记录 { o, k, up, last, max, seen, hits, need, sw, path, t, noisy, pinned, dead, fails } }; 弱键: 游戏把表换掉 / 回收了, 记录自己就没了
@@ -3056,9 +3062,9 @@ end)();
 		local fireN, learnN, pinN, pinFail = 0, 0, 0, 0 -- 学过几次开火 / 手上的记录数 / 拉回过几次 / 写不进去的次数
 		local lastFireAt, shortSince = -1e9, nil -- 上次开火 (学了一次) 的时刻 / 界面数字从哪一刻起一直低于见过的最大值
 		local replayAt, replayN, replayOK, replayOff = -1e9, 0, nil, false -- 重放游戏自己的 "rearmed" 处理: 上次时刻 / 次数 / 有没有生效 / 试了几次没反应就停
-		ownTbl[side], ownTbl[pins] = true, true
+		ownTbl[side], ownTbl[sideN], ownTbl[sideT], ownTbl[pins] = true, true, true, true
 		local dirty, lastScan, scanN, wr, acc, hooked = true, -1e9, 0, 0, 0, false
-		local rearmAt, rearmN, rearmRes, rearmSeen = -1e9, 0, "", 0 -- 自动补弹: 上次调的时刻 / 调了几次 / 上次返回 / 钩子里见过几次 Rearm
+		local rearmAt, rearmN, rearmRes = -1e9, 0, "" -- 自动补弹: 上次调的时刻 / 调了几次 / 上次返回
 		local diagTry = -1e9 -- 上次开始拍 A 的时刻 (空表 / 第二张没拍到时隔 2 秒重拍)
 		local beginA, beginB, stepDiag -- 登记拍第一张 / 拍第二张 / 诊断状态机每帧走一步 (下面才赋值; 钩子 / tick / 开关里先引用)
 		local learnWalk, pinStores, replayRearm, hudWatch, learnSweep -- 开火那一刻学一次 / 每帧拉回 / 重放游戏的补弹处理 / 给界面数字挂信号 / 每半秒把记录过一遍 (下面才赋值; 钩子 / tick / 开关里先引用)
@@ -3066,17 +3072,21 @@ end)();
 		local cand, shapeJob, shotWin, shotAt = setmetatable({}, { __mode = "k" }), nil, nil, -1e9 -- 142: 形状候选 (表 → 记录, 弱键: 游戏把表换掉记录自己就没了) / 正在分帧过的 GC 名单 / 刚开过一炮的窗口 { till, sw, verb } / 上次开火时刻
 		local postAt = -1e9 -- 143: 上次「开火后补拍一份 GC 名单」的时刻
 		local shapeN, shapePin, shapePull, shapeFail = 0, 0, 0, 0 -- 142: 候选表数 / 钉住的 / 拉回过几次 / 写不进去的次数
-		local rearmDead = 0 -- 142: 自动补弹连着几次返回 nil / wanted=0 (服务器没给补): 3 次之后改成 60 秒一次
+		local rearmDead, rearmOff, rearmTries = 0, false, 0 -- 自动补弹连着几次没给补 (报错 / 不是表 / ok=false / wanted=0): 连着 3 次就停 (rearmOff); rearmTries: 这一回弹药掉了问了几次, 问满 6 次还没回来也停; 开关动一下才清零
 		ownTbl[cand] = true
 		local air -- 游戏存飞行存档时带的 airborne (CargoRemote:InvokeServer("flight","save",…)); nil = 还没见过存档 / 已清。真机 dump 里飞机的座位没有乘员, 所以不拿座位判断在不在飞机上
-		ownTbl[pinned], ownTbl[notes] = true, true
+		ownTbl[pinned], ownTbl[notes], ownTbl[noteN] = true, true, true
 		local FIRE = { bomb = true, rockets = true, rocket = true, launch = true, missile = true, trigger = true, gun = true, guns = true, torpedo = true, rail = true } -- 自己开火时 Weapons:FireServer 的首参 (武器诊断用)
 		local NOFIRE = { blast = true, rocketHits = true, flares = true, chaff = true, radars = true, radar = true, radarLocks = true, seeker = true, hit = true, hits = true, kill = true, burning = true, sputter = true } -- 这些首参不是开火 (真机日志里见过的: bomb / blast / rockets / rocketHits / flares / trigger)
 		local snapA, attrA, shotVerb, snapAt, armExpiry = nil, nil, nil, 0, nil -- 诊断快照 A / 飞机属性快照 / 已经开的那一炮 / 快照时刻 / 2 分钟过期 (下面才赋值; 钩子里先引用, 所以先声明)
 		local job = nil -- 正在拍的快照: kind "A"/"B", ph "collect"/"scan"/"diff", list 表名单, i / j 游标, v 指纹, n / hot / fail / err / raw / tries / got / bad / why, t0, wd / mine, verb, rows / quiet / newN / goneN / ex
 		local diagGen = 0 -- 每次开关诊断 +1: 排队的「0.4 秒后拍第二张」过期就作废
 		local function note(s) if #notes < 320 then notes[#notes + 1] = s end end
-		local function sideNote(s) if #side < 60 then side[#side + 1] = s end end
+		local function sideNote(s) -- 147: 同一种调用只记一行, 次数和末次时刻另算
+			if not sideN[s] then if #side >= 20 then return end; side[#side + 1] = s end
+			sideN[s] = (sideN[s] or 0) + 1
+			sideT[s] = clock(true)
+		end
 		-- 界面上的弹药数: PlaneFlightFan.Area.Picker.Item_<kind>:<size>.Count (139 真机: 炸弹 4→3、火箭 14→12→10, 开一炮界面就跟着变)
 		local function uiScan() -- 在 PlayerGui 里找这些武器项 (整个界面扫一遍, 只在没找到 / 隔了一阵子时做)
 				local pg = me and me:FindFirstChildOfClass("PlayerGui")
@@ -3534,9 +3544,9 @@ end)();
 			local w = pn and pn:FindFirstChild("Weapons")
 			local uid = me and me.UserId
 			if not getconnections then replayOff = true; return false end -- 执行器没有 getconnections: 这条路不走, 退到服务器的 Rearm
-			if not (w and uid) then return false end
+			if not (w and uid) then replayOff = true; return false end -- 147: 走不了就把这条路关掉 (原来每 6 秒白试一次)
 			local ok, cs = pcall(getconnections, w.OnClientEvent)
-			if not ok or type(cs) ~= "table" then return false end
+			if not ok or type(cs) ~= "table" then replayOff = true; return false end
 			local before = uiCounts(false)
 			local lbefore = lineCounts()
 			local sbefore = {}
@@ -3546,7 +3556,7 @@ end)();
 				local f = type(c) == "table" and rawget(c, "Function") or nil
 				if type(f) == "function" and pcall(f, "rearmed", uid, true) then called += 1 end
 			end
-			if called == 0 then return false end
+			if called == 0 then replayOff = true; return false end
 			replayN += 1
 			task.delay(0.6, function()
 				local rose = false
@@ -3561,7 +3571,7 @@ end)();
 					replayOK = true
 				else
 					replayOK = false
-					if replayN >= 4 and not replayOff then replayOff = true; toast("无限武器: 重放补弹没反应, 不再重放 (看 weap 明细)") end
+					if not replayOff then replayOff = true; toast("无限武器: 重放补弹没反应, 改问服务器 (看 weap 明细)") end -- 147: 试一次没反应就不再试 (原来试 4 次)
 				end
 			end)
 			return true
@@ -3590,12 +3600,9 @@ end)();
 										toast("武器诊断: 还在扫描, 扫完再开一炮")
 								end
 						end
-				elseif self.Name == "Rearm" then -- 游戏自己 (或 补弹 按钮 / 自动补弹) 调了一次: 参数记下来 (自动补弹 5 秒一次, 只记头 3 条和每 40 条一条)
-						rearmSeen += 1
-						if rearmSeen <= 3 or rearmSeen % 40 == 0 then
-								local a = table.pack(...)
-								sideNote(`Rearm 调用: {m} {a.n} 个参数 {fmt(a[1], 0, 60)} {fmt(a[2], 0, 60)} (第 {rearmSeen} 次)`)
-						end
+				elseif self.Name == "Rearm" then -- 游戏自己 (或 补弹 按钮 / 自动补弹) 调了一次: 参数记下来 (147: 每种调用只记一行 + 累计次数 + 末次时刻)
+					local a = table.pack(...)
+					sideNote(`Rearm 调用: {m} {a.n} 个参数 {fmt(a[1], 0, 60)} {fmt(a[2], 0, 60)}`)
 				elseif self.Name == "CargoRemote" then -- 游戏存飞行存档: 顺手记下 airborne (自动补弹不在地面才调; 飞行页的钩子要按了飞行按钮才装, 这里自己记)
 						local a, b, c = ...
 						if a == "flight" then
@@ -3641,7 +3648,7 @@ end)();
 				local d = not F.wdiag and "" or job and ` 诊断{job.kind} {job.ph == "collect" and "等 getgc" or job.i .. "/" .. (job.ph == "cheap" and (job.rawList and #job.rawList or 0) or job.ph == "scan" and #job.list or #job.list + #snapA.list)}` or snapA and " 诊断: 等开炮" or " 诊断: 等重拍"
 				local u = next(uiItems) and ` 界面 {uiText()}` or ""
 				local rp = replayN > 0 and ` 重放{replayN}{replayOK and "✓" or (replayOff and "×" or "?")}` or ""
-				return `设计={own and "已认" or "未认(起飞一次)"} 表{#pinned} 写{wr} 扫{scanN} 补{rearmN} 开火{fireN} 钉{#pins} 拉回{pinN}{pinFail > 0 and (" 写不进" .. pinFail) or ""}` .. ` 形{shapeN} 形钉{shapePin} 形拉{shapePull}{shapeFail > 0 and (" 形写不进" .. shapeFail) or ""}` .. rp .. d .. u
+				return `设计={own and "已认" or "未认(起飞一次)"} 表{#pinned} 写{wr} 扫{scanN} 补{rearmN}{rearmOff and "×" or ""} 开火{fireN} 钉{#pins} 拉回{pinN}{pinFail > 0 and (" 写不进" .. pinFail) or ""}` .. ` 形{shapeN} 形钉{shapePin} 形拉{shapePull}{shapeFail > 0 and (" 形写不进" .. shapeFail) or ""}` .. rp .. d .. u
 		end
 		local function rearmNow(manual) -- 144: 「补弹」这一步只有这一份: 调游戏自己的 PlaneNet.Rearm (0 个参数)。手动按钮和自动补弹共用 (原来是 autoRearm / rearm 两份一模一样的)
 			local pn = RS:FindFirstChild("PlaneNet")
@@ -3651,12 +3658,18 @@ end)();
 			task.spawn(function()
 				local ok, res = pcall(function() return r:InvokeServer() end)
 				rearmRes = ok and fmt(res, 0, 80) or tostring(res)
-				if manual then -- 手动按的: 报结果、催一次重扫; 不数进「服务器没给补」—— 本来就满的时候按的, 不该把自动那边挤到 60 秒一次
+				if manual then -- 手动按的: 报结果、催一次重扫; 不数进「服务器没给补」
 					toast(`补弹 → {ok and fmt(res, 0, 200) or tostring(res)}`)
 					dirty = true
 					return
 				end
-				if not ok or type(res) ~= "table" or res.wanted == 0 then rearmDead += 1; if rearmDead == 3 then toast("无限武器: 服务器补弹没反应 (wanted=0 / nil), 改成 60 秒一次") end else rearmDead = 0 end
+				-- 147: {ok=false} 也是「没给补」(145 真机连着 22 次都是它; 原来只认 wanted=0, 于是每 5 秒问一次问个没完)。连着 3 次没给补就停, 不再重试
+				if not ok or type(res) ~= "table" or res.ok == false or res.wanted == 0 then
+					rearmDead += 1
+					if rearmDead >= 3 then rearmOff = true; toast("无限武器: 服务器补弹 3 次都没给补, 不再问服务器 (关掉再开开关才重试)") end
+				else
+					rearmDead = 0
+				end
 			end)
 			return true
 		end
@@ -3707,25 +3720,30 @@ end)();
 						shortSince = short and (shortSince or now) or nil
 						local replayDue = shortSince and now - shortSince > 2 and now - replayAt > 6 and not replayOff
 						if replayDue then replayAt = now; pcall(replayRearm) end
-						-- 146: 两条路不同时走 —— 这一下要重放就不问服务器; 刚重放过 (0.6 秒后才知道数字回没回来) 也不问。重放没反应 / 走不了才每 5 秒调一次服务器的 PlaneNet.Rearm (142: 形状那边钉住了也不补; 服务器连着 3 次没给补 (nil / wanted=0) 就改成 60 秒一次); 诊断开着不补: 免得 A / B 两张快照之间混进一次补弹
-						if not replayDue and not F.wdiag and not replayOK and now - replayAt > 1 and (short or (#pins == 0 and shapePin == 0)) and now - rearmAt >= (rearmDead >= 3 and 60 or 5) and air ~= false then rearmAt = now; rearmNow(false) end
+						-- 147: 一次只走一条路, 都有上限 —— 数字掉了 2 秒没回来: 先重放一次游戏自己的 "rearmed" 处理; 重放走不了 / 没反应 (0.6 秒后才知道) 才问服务器, 5 秒一次, 连着 3 次没给补就停。什么都不掉就不问 (145 真机: 开关开着什么也没打, 2 分半里问了 22 次, 每次都是 {ok=false})
+						if not short then rearmTries = 0 end -- 数字回来了: 下一回掉了重新数
+						local replaySettled = (replayOff or replayOK == false) and now - replayAt > 1
+						if not replayDue and replaySettled and not F.wdiag and short and not rearmOff and rearmTries < 6 and now - rearmAt >= 5 and air ~= false then rearmAt = now; rearmTries += 1; if rearmTries >= 6 then rearmOff = true; toast("无限武器: 弹药掉了问服务器 6 次还没回来, 不再问 (关掉再开开关才重试)") end; rearmNow(false) end
 						say("weap_status", status())
 				end
 		end
-		local function probe() -- 弹药数字在哪张表里日志答不了: 把 GC 里带这些键的表各打一行 (键=值), 最多 40 行
-			table.clear(notes)
+		local function probe() -- 弹药数字在哪张表里日志答不了: 把 GC 里带这些键的表按「键=值」各打一行, 最多 40 种 (147: 一模一样的合并成一行 ×N —— 145 真机 26 张表都是 rounds=940, 原来刷 26 行)
+			table.clear(notes); table.clear(noteN)
 			if not getgc then notes[1] = "getgc 不可用"; return end
 			local ok, gc = pcall(getgc, true) -- 不能写成 getgc and pcall(...): and 表达式只出一个值, gc 会是 nil
 			if not ok or type(gc) ~= "table" then notes[1] = "getgc 不可用"; return end
 			eachGc(gc, function(o)
-				if #notes >= 40 then return true end -- 够 40 行就停, 不用把 GC 走完
 				if ownTbl[o] or (table.isfrozen and table.isfrozen(o)) then return end
 				local parts = {}
 				for _, k in ipairs(KEYS) do
 					local v = rawget(o, k)
 					if type(v) == "number" then parts[#parts + 1] = `{k}={v}` end
 				end
-				if #parts > 0 then notes[#notes + 1] = table.concat(parts, " ") end
+				if #parts > 0 then
+					local s = table.concat(parts, " ")
+					if not noteN[s] then if #notes >= 40 then return end; notes[#notes + 1] = s end -- 够 40 种就不再收新的 (已经收过的接着数)
+					noteN[s] = (noteN[s] or 0) + 1
+				end
 			end)
 			if #notes == 0 then notes[1] = "没有表带这些键: " .. table.concat(KEYS, " ") end
 		end
@@ -4085,6 +4103,7 @@ end)();
 		local function onSub(v) -- 分开关: 钩子装上 (记自己发出去的 Design), 再让总开关跟着亮/灭
 			if v and not hook() then toast("执行器没有 hookmetamethod"); return false end
 				if v then pcall(hudWatch) end -- 界面上的弹药数字: 挂上信号, 数字变了也学一次
+			rearmDead, rearmOff, rearmTries = 0, false, 0 -- 147: 开关动一下: 重新允许问服务器
 			dirty = true
 			sync()
 			return true
@@ -4114,8 +4133,8 @@ end)();
 		feature{ kind = "text", key = "weap_status", label = "挂武器的飞机起飞后开开关; 没反应就去 志 页开 武器诊断 开一炮, 再点 写报告", init = hook, off = function() ncDel("weap") end }
 		feature{ kind = "dump", key = "weap", dump = function()
 			local L = { `-- 武器: 导弹={tostring(F.wmissile)} 子弹={tostring(F.wammo)} 炸弹={tostring(F.wbomb)} {status()} 自动补弹上次返回={rearmRes}` }
-				for _, x in ipairs(notes) do L[#L + 1] = "  探针 " .. x end
-				for _, x in ipairs(side) do L[#L + 1] = "  钩子 " .. x end
+				for _, x in ipairs(notes) do L[#L + 1] = "  探针 " .. x .. ((noteN[x] or 1) > 1 and ` ×{noteN[x]}` or "") end -- 147: 探针数到几张一样的表就 ×N
+				for _, x in ipairs(side) do L[#L + 1] = `  钩子 {x} ×{sideN[x]} (累计, 末次 {sideT[x]})` end -- 147: 累计几次 + 末次时刻, 不再每行一条「(第 N 次)」
 				for i, r in ipairs(pins) do
 						if not r.dead then L[#L + 1] = `  钉[{#pins - i + 1}] {r.sw} {r.path} = {tostring(r.last)} (最大 {r.max}, 掉过 {r.hits} 次{r.up and ", 上值" or ""}{r.noisy and ", 自己会变" or ""})` end
 				end
