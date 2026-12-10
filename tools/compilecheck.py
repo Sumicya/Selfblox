@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""用 luau-compile 把 selfblox.lua 在 -O0 / -O1 / -O2 各编一遍, 任何一档编不过就退出 1。
+
+为什么: Luau 一个函数里同时在作用域内的局部变量最多 200 个, 超了直接 CompileError; 脚本本身还没跑,
+loadstring 就返回 nil —— 真机上的表现是「直连能访问到脚本, 但没菜单」, 执行器控制台什么都不说。
+新一点的编译器在 -O1 / -O2 会回收已经用完的局部变量, 执行器自带的旧编译器回收得少, 所以三档都要过。
+(-O0 一档最严: 在作用域里的全算。140 就是主块顶到 209 个、-O1/-O2 在新编译器上能过、在旧编译器上编不过。)
+
+用法 (仓库根目录):
+    python3 tools/compilecheck.py [--luau-compile /path/to/luau-compile] [selfblox.lua]
+luau-compile: --luau-compile > 环境变量 LUAU_COMPILE > 和 luau 放在一起的 luau-compile > PATH 里的 luau-compile。
+退出码: 0 = 三档都编得过; 1 = 有编不过的, 或找不到 luau-compile。
+"""
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SRC = os.path.join(ROOT, "selfblox.lua")
+
+
+def find_compiler(arg):
+    if arg:
+        return arg
+    if os.environ.get("LUAU_COMPILE"):
+        return os.environ["LUAU_COMPILE"]
+    luau = shutil.which("luau")
+    if luau:
+        sib = os.path.join(os.path.dirname(luau), "luau-compile")
+        if os.path.isfile(sib):
+            return sib
+    return shutil.which("luau-compile")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("src", nargs="?", default=SRC)
+    ap.add_argument("--luau-compile", default=None)
+    args = ap.parse_args()
+    lc = find_compiler(args.luau_compile)
+    if not lc or not os.path.isfile(lc):
+        sys.exit("找不到 luau-compile: 用 --luau-compile 指定, 或设环境变量 LUAU_COMPILE, 或把它和 luau 放在同一个目录")
+    if not os.path.isfile(args.src):
+        sys.exit("找不到要编的文件: " + args.src)
+
+    bad = 0
+    for level in (0, 1, 2):
+        r = subprocess.run([lc, "-O%d" % level, args.src], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        out = r.stdout.decode("utf-8", "replace")
+        if r.returncode == 0 and "CompileError" not in out and "SyntaxError" not in out:
+            print("ok   -O%d  %s" % (level, os.path.basename(args.src)))
+            continue
+        bad += 1
+        msg = next((l for l in out.splitlines() if "Error" in l), out.strip()[:300] or "luau-compile 退出码 %d" % r.returncode)
+        print("FAIL -O%d  %s" % (level, msg))
+    if bad:
+        print("compilecheck: %d 档编不过" % bad)
+        return 1
+    print("compilecheck: 三档都编得过")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
