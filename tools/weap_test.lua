@@ -655,7 +655,7 @@ do
 	check("D6 没有 getgc: 报出来, 不炸", C.has("weap", "探针 getgc 不可用") and #C.warns == 0)
 end
 
-print("── E 补弹按钮 (144: 只剩这一个: 先重放游戏自己的补弹处理, 再问一次服务器)")
+print("── E 补弹按钮 (146: 只剩这一个, 按一下只问一次服务器; 重放只在自动补弹里)")
 do
 	local C = newCase()
 	C.btn("补弹")
@@ -667,15 +667,14 @@ do
 	C.btn("补弹")
 	check("E3 PlaneNet 还没复制过来: 只提示, 不炸", #C.W.rearmRem.calls == 0 and C.lastToast() == "没有 PlaneNet.Rearm" and #C.warns == 0)
 end
-do -- 144: 同一个按钮也重放游戏自己的补弹处理
+do -- 146: 按钮只问服务器一次, 不再顺手重放一遍 (同一个补弹跑两遍)
 	local C = newCase()
 	local W = C.W
 	W.live.bomb = 0; W.refreshHud()
 	C.btn("补弹")
-	check("E4 按一下: 游戏的 rearmed 处理立刻被重放 (炸弹 0 → 2), 服务器也问了一次", W.live.bomb == 2 and #W.rearmRem.calls == 1, `炸弹 {W.live.bomb} 服务器调用 {#W.rearmRem.calls}`)
+	check("E4 按一下: 只问服务器一次, 游戏自己的 rearmed 处理没被重放 (炸弹还是 0)", W.live.bomb == 0 and #W.rearmRem.calls == 1, `炸弹 {W.live.bomb} 服务器调用 {#W.rearmRem.calls}`)
 	C.run(60)
-	check("E5 0.6 秒后 toast 报重放结果: 补弹: 重放了 1 个处理函数, 数字回来了", C.lastToast():find("补弹: 重放了 1 个处理函数, 数字回来了", 1, true) ~= nil, C.lastToast())
-	check("E6 手动按的不算进自动的「重放几次」: 状态行没有 重放", not C.has("weap", "重放"), table.concat(C.lines("weap"), " | "):sub(1, 300))
+	check("E5 没有重放的 toast, 状态行也没有 重放", C.lastToast():find("重放", 1, true) == nil and not C.has("weap", "重放"), C.lastToast() .. " | " .. table.concat(C.lines("weap"), " | "):sub(1, 200))
 end
 do -- 144: 没有 getconnections: 重放不了, 照样问服务器
 	local C = newCase({ noConn = true })
@@ -1127,6 +1126,18 @@ do -- 没有 getconnections: 不重放, 退到服务器的 Rearm
 			W.live.bomb = 0; W.refreshHud()
 			C.run(60 * 12)
 			check("L16 没有 getconnections: 不炸, 不重放, 照旧调服务器的 Rearm", #C.warns == 0 and not C.has("weap", "重放") and #W.rearmRem.calls >= 2, ("#W.rearmRem.calls " .. #W.rearmRem.calls .. " | ") .. table.concat(C.warns, " | "))
+end
+do -- 146: 重放和问服务器不同时走 (原来同一下里两个都跑: 重放一遍, 服务器再广播一遍)
+			local C = newCase({ noUp = true, noRearm = true })
+			local W = C.W
+			C.setToggle("wbomb", true)
+			C.run(174) -- 2.9 秒: 开关刚开问过一次服务器
+			local base = #W.rearmRem.calls
+			W.live.bomb = 0; W.refreshHud()
+			C.run(150) -- 到 5.4 秒: 掉够 2 秒 → 重放; 这时服务器的 5 秒也到了
+			check("L17 该重放的那一下只重放: 重放后 1 秒内不问服务器", base == 1 and C.has("weap", "重放1") and #W.rearmRem.calls == base, `之前 {base} 现在 {#W.rearmRem.calls} | ` .. all(C):sub(1, 300))
+			C.run(60) -- 到 6.4 秒: 重放没反应 (noRearm), 裁决出来之后才轮到服务器
+			check("L18 重放没反应: 隔了 1 秒 (不是同一下) 才问服务器", #W.rearmRem.calls == base + 1, #W.rearmRem.calls - base)
 end
 do -- 没有 debug.info: 学不了, 也不炸
 			local C = newCase({ noDebug = true })

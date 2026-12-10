@@ -91,7 +91,7 @@ print("── B 接线: 每个控件都调到了它该调的函数")
 do
 	take()
 	feat("重扫").fn(); check("B1 重扫 → scan", take() == "scan")
-	feat("写报告").fn(); check("B2 写报告 → scan + dumpNow", take() == "scan;dumpNow")
+	feat("写报告").fn(); check("B2 写报告 → 只调 dumpNow (146: 飞机那段出报告时自己会扫, 按钮不再先扫一遍)", take() == "dumpNow")
 	feat("清空记录").fn(); check("B3 清空记录 → clear", take() == "clear")
 	feat("探针").fn(); check("B4 探针 → probe", take() == "probe")
 	take()

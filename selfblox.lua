@@ -16,7 +16,7 @@
 -- 结构:  九页各自包在 (function() ... end)(); 里。Luau 一个函数里同时在作用域内的局部变量最多 200 个, 超了整份脚本编译失败、loadstring 返回 nil (140 就是这么没菜单的);
 --        包起来后主块只占一百出头, 每一页自己也有八九十个的余量。新加代码别往主块顶格塞 local; 提交前跑 tools/compilecheck.py (-O0/-O1/-O2 三档都要编得过)。
 
-local VERSION = "26.12.10.2.145" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
+local VERSION = "26.12.10.3.146" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -1508,7 +1508,8 @@ end)();
 	feature{ kind = "page", id = "log", tab = "志" }
 	feature{ kind = "text", key = "log_status", label = `开 录制 后持续追加 {LOGFILE} (默认24MB自动切片)` }
 	-- 145: 报告只留这一个按钮 (原来三个按钮都调同一个 dumpNow: 写 selfblox_dump.txt + 复制剪贴板)
-	feature{ kind = "btn", label = "写报告", w = 1, fn = function() logFns.scan(); if dumpNow then dumpNow() end end }
+	-- 146: 不再先 logFns.scan(): 飞机那段出报告时自己会扫一遍 (planeLines), 原来按一下扫两遍
+	feature{ kind = "btn", label = "写报告", w = 1, fn = function() if dumpNow then dumpNow() end end }
 	feature{ kind = "num", key = "logint", def = 2, label = "间隔s" }
 	feature{ kind = "num", key = "logmax", def = 0, label = "上限KB(0自动)" }
 	feature{ key = "rec", save = "rec", label = "录制", loop = logTick, every = function() return math.max(0.2, nn(S.logint)) end,
@@ -3528,7 +3529,7 @@ end)();
 					end
 				end
 		end
-		replayRearm = function(manual) -- 把游戏自己的 "rearmed" 处理函数按 (me.UserId, true) 重放一遍: 服务器广播「谁补弹了」时, 客户端跑的就是它
+		replayRearm = function() -- 把游戏自己的 "rearmed" 处理函数按 (me.UserId, true) 重放一遍: 服务器广播「谁补弹了」时, 客户端跑的就是它
 			local pn = RS:FindFirstChild("PlaneNet")
 			local w = pn and pn:FindFirstChild("Weapons")
 			local uid = me and me.UserId
@@ -3536,7 +3537,7 @@ end)();
 			if not (w and uid) then return false end
 			local ok, cs = pcall(getconnections, w.OnClientEvent)
 			if not ok or type(cs) ~= "table" then return false end
-			local before = uiCounts(manual == true) -- 手动按的: 界面还没扫过也扫一遍, 免得拿不到「按之前」的数 (开关全关时每半秒那次不扫)
+			local before = uiCounts(false)
 			local lbefore = lineCounts()
 			local sbefore = {}
 			for o, r in pairs(cand) do if not r.pinned then sbefore[o] = rawget(o, r.key) end end
@@ -3546,7 +3547,7 @@ end)();
 				if type(f) == "function" and pcall(f, "rearmed", uid, true) then called += 1 end
 			end
 			if called == 0 then return false end
-			if not manual then replayN += 1 end -- 144: 手动按的不算进「试了几次没反应」
+			replayN += 1
 			task.delay(0.6, function()
 				local rose = false
 				for k, v in pairs(uiCounts(false)) do if (before[k] or 0) < v then rose = true end end
@@ -3554,10 +3555,6 @@ end)();
 				for o, v in pairs(sbefore) do
 					local r = cand[o]
 					if r and not r.pinned and (rawget(o, r.key) or 0) > v then rose = true end
-				end
-				if manual then -- 144: 手动按的只报结果, 不动自动那条路的状态 (连按几下调不出「重放没反应, 不再重放」)
-					toast(`补弹: 重放了 {called} 个处理函数, {rose and "数字回来了" or "数字没变"}`)
-					return
 				end
 				if rose then
 					if replayOK ~= true then toast("无限武器: 重放游戏的补弹处理生效了") end
@@ -3708,9 +3705,10 @@ end)();
 								end
 						end
 						shortSince = short and (shortSince or now) or nil
-						if shortSince and now - shortSince > 2 and now - replayAt > 6 and not replayOff then replayAt = now; pcall(replayRearm) end
-						-- 两条路都不通 (没认准弹药计数, 或者界面数字还是没回来) 才每 5 秒调一次服务器的 PlaneNet.Rearm (142: 形状那边钉住了也不补; 服务器连着 3 次没给补 (nil / wanted=0) 就改成 60 秒一次); 诊断开着不补: 免得 A / B 两张快照之间混进一次补弹
-						if not F.wdiag and not replayOK and (short or (#pins == 0 and shapePin == 0)) and now - rearmAt >= (rearmDead >= 3 and 60 or 5) and air ~= false then rearmAt = now; rearmNow(false) end
+						local replayDue = shortSince and now - shortSince > 2 and now - replayAt > 6 and not replayOff
+						if replayDue then replayAt = now; pcall(replayRearm) end
+						-- 146: 两条路不同时走 —— 这一下要重放就不问服务器; 刚重放过 (0.6 秒后才知道数字回没回来) 也不问。重放没反应 / 走不了才每 5 秒调一次服务器的 PlaneNet.Rearm (142: 形状那边钉住了也不补; 服务器连着 3 次没给补 (nil / wanted=0) 就改成 60 秒一次); 诊断开着不补: 免得 A / B 两张快照之间混进一次补弹
+						if not replayDue and not F.wdiag and not replayOK and now - replayAt > 1 and (short or (#pins == 0 and shapePin == 0)) and now - rearmAt >= (rearmDead >= 3 and 60 or 5) and air ~= false then rearmAt = now; rearmNow(false) end
 						say("weap_status", status())
 				end
 		end
@@ -4112,10 +4110,7 @@ end)();
 			return true
 		end
 		logFns.probe = function() probe(); toast(`探针 {#notes} 行 → 本页开「录明细」看 weap, 或点「写报告」`) end
-		feature{ kind = "btn", label = "补弹", fn = function() -- 144: 只剩这一个补弹按钮 (原来是「补弹」「重放补弹」两个): 先重放游戏自己的补弹处理 (客户端, 立刻), 再问一次服务器
-			replayRearm(true)
-			rearmNow(true)
-		end }
+		feature{ kind = "btn", label = "补弹", fn = function() rearmNow(true) end } -- 146: 按一下只问一次服务器 (144 并进来的「先重放再问服务器」是同一个补弹跑两遍)
 		feature{ kind = "text", key = "weap_status", label = "挂武器的飞机起飞后开开关; 没反应就去 志 页开 武器诊断 开一炮, 再点 写报告", init = hook, off = function() ncDel("weap") end }
 		feature{ kind = "dump", key = "weap", dump = function()
 			local L = { `-- 武器: 导弹={tostring(F.wmissile)} 子弹={tostring(F.wammo)} 炸弹={tostring(F.wbomb)} {status()} 自动补弹上次返回={rearmRes}` }
