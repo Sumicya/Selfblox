@@ -16,7 +16,7 @@
 -- 结构:  九页各自包在 (function() ... end)(); 里。Luau 一个函数里同时在作用域内的局部变量最多 200 个, 超了整份脚本编译失败、loadstring 返回 nil (140 就是这么没菜单的);
 --        包起来后主块只占一百出头, 每一页自己也有八九十个的余量。新加代码别往主块顶格塞 local; 提交前跑 tools/compilecheck.py (-O0/-O1/-O2 三档都要编得过)。
 
-local VERSION = "26.12.11.4.155" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
+local VERSION = "26.12.11.4.157" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8); 157 起 tools/run_*_test.py 会核对这里和 VERSION 文件一致 (156 漏升过, 面板冒充旧版)
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -179,9 +179,9 @@ local function hold(parent, s, fn, w) -- 按住 fn(true) 松开 fn(false)
 	on(UIS.WindowFocusReleased, function() release(nil) end)
 end
 local function num(parent, s, S, k, w, savek) -- 直接绑 S[k], 改完自动存盘; savek 缺省 = k
-	local f = mk("Frame", { Size = w and UDim2.new(w, 0, 1, 0) or UDim2.new(1, 0, 0, ROW), LayoutOrder = ord(), BackgroundColor3 = OFF, BackgroundTransparency = CLEAR, BorderSizePixel = 0 }, parent) -- 一行分两半: 左半标签, 右半输入框, 各自居中
-	if s then ui("TextLabel", f, nil, { Text = s, BackgroundTransparency = 1, Size = UDim2.fromScale(0.5, 1) }) end
-	local tb = mk("TextBox", { Size = UDim2.fromScale((if s then 0.5 else 1), 1), Position = UDim2.fromScale((if s then 0.5 else 0), 0), BackgroundTransparency = 1, Font = FONT, TextSize = 12, TextColor3 = Color3.fromRGB(255, 225, 140), Text = tostring(S[k]), TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center, ClearTextOnFocus = false }, f)
+	local f = mk("Frame", { Size = w and UDim2.new(w, 0, 1, 0) or UDim2.new(1, 0, 0, ROW), LayoutOrder = ord(), BackgroundColor3 = OFF, BackgroundTransparency = CLEAR, BorderSizePixel = 0 }, parent) -- 整行分两格: 左 0.6 标签, 右 0.4 输入框 (157: 标签槽 0.5→0.6, 4+ 汉字不再切)
+	if s then ui("TextLabel", f, nil, { Text = s, BackgroundTransparency = 1, Size = UDim2.fromScale(0.6, 1) }) end
+	local tb = mk("TextBox", { Size = UDim2.fromScale((if s then 0.4 else 1), 1), Position = UDim2.fromScale((if s then 0.6 else 0), 0), BackgroundTransparency = 1, Font = FONT, TextSize = 12, TextColor3 = Color3.fromRGB(255, 225, 140), Text = tostring(S[k]), TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center, ClearTextOnFocus = false }, f)
 	on(tb.FocusLost, function() local v = tonumber(tb.Text); if v and v == v and v ~= math.huge and v ~= -math.huge then S[k] = v; save(savek or k, v) end; tb.Text = tostring(S[k]) end) -- nan/inf 存进配置会让 JSONEncode 抛错, 之后每次改设置都失败
 end
 
@@ -255,6 +255,7 @@ local logFns = {} -- 志页录制控件要调的函数 (重扫 / 发侦听 / 收
 local function say(key, s) local w = W[key]; if w then w.Text = s end end
 local function feature(e)
 	local k = e.kind or "toggle"
+	if k == "hold" and e.key then F[e.key] = false end -- 157: 没按过也显示 false, 诊断里不再冒出 "按住加速=nil"
 	if k == "toggle" or k == "cycle" then
 		local v = e.def
 		if e.save then v = opt(e.save, e.def) end
@@ -296,8 +297,8 @@ local KIND = {
 	num = function(e, p, w) num(p, e.label, S, e.key, w, e.key) end,
 	str = function(e, p, w) -- 文本输入框 (num 只收数字): 存进 S[k], 空串就是没填
 		local f = mk("Frame", { Size = w and UDim2.new(w, 0, 1, 0) or UDim2.new(1, 0, 0, ROW), LayoutOrder = ord(), BackgroundColor3 = OFF, BackgroundTransparency = CLEAR, BorderSizePixel = 0 }, p)
-		ui("TextLabel", f, nil, { Text = e.label, BackgroundTransparency = 1, Size = UDim2.fromScale(0.5, 1) })
-		local tb = mk("TextBox", { Size = UDim2.fromScale(0.5, 1), Position = UDim2.fromScale(0.5, 0), BackgroundTransparency = 1, Font = FONT, TextSize = 12, TextColor3 = Color3.fromRGB(255, 225, 140), Text = tostring(S[e.key] or ""), TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center, ClearTextOnFocus = false }, f)
+		ui("TextLabel", f, nil, { Text = e.label, BackgroundTransparency = 1, Size = UDim2.fromScale(0.6, 1) })
+		local tb = mk("TextBox", { Size = UDim2.fromScale(0.4, 1), Position = UDim2.fromScale(0.6, 0), BackgroundTransparency = 1, Font = FONT, TextSize = 12, TextColor3 = Color3.fromRGB(255, 225, 140), Text = tostring(S[e.key] or ""), TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center, ClearTextOnFocus = false }, f)
 		on(tb.FocusLost, function() S[e.key] = tb.Text; save(e.key, tb.Text) end) -- 文本不做数字校验, 空串照存
 		W[e.key] = tb
 	end,
@@ -1331,13 +1332,19 @@ end)();
 		local c = me.Character
 		local r = c and c:FindFirstChild("Root") or root() -- 漂移游戏的车体叫 Root
 		if not (r and r:IsDescendantOf(workspace)) or r.Anchored then if att then att:Destroy(); att = nil end; return end
+		-- 157 自查 (真机日志「推进=true 质量=inf」): 这钮在飞机里一直在给整架飞机加幽灵推力 (5×质量, 越飞越快, 转弯率随速度掉),
+		--   质量=inf 时力=inf 还会弄坏物理。两道闸: 人形角色身上不推 (漂移游戏的车体是另一个叫 Root 的零件); 质量非有限不推
+		local hum = c and c:FindFirstChildOfClass("Humanoid")
+		if hum and r == hum.RootPart then if att then att:Destroy(); att = nil end; return end
+		local m = r.AssemblyMass
+		if not (type(m) == "number" and m == m and m > 0 and m < 1e6) then if att then att:Destroy(); att = nil end; return end
 		if not att or att.Parent ~= r then
 			if att then att:Destroy() end
 			att = mk("Attachment", { Name = "SB_DRIFT" }, r)
 			vf = mk("VectorForce", { Attachment0 = att, Force = Vector3.zero, RelativeTo = Enum.ActuatorRelativeTo.World, ApplyAtCenterOfMass = true }, att)
 		end
 		local look = flat(r.CFrame.LookVector) or Vector3.zAxis
-		vf.Force = look * (S.dacc * r.AssemblyMass) -- 力按质量给, 换车体不用重调数字
+		vf.Force = look * (S.dacc * m) -- 力按质量给, 换车体不用重调数字
 	end
 	local function driftOff() if att then att:Destroy(); att = nil end end
 	feature{ kind = "page", id = "drift", tab = "漂", info = function()
@@ -1348,7 +1355,7 @@ end)();
 		return string.format("加速=%s 前向速度=%.1f 质量=%.0f 锚=%s", tostring(S.dacc), r.AssemblyLinearVelocity:Dot(look), nn(r.AssemblyMass), tostring(r.Anchored))
 	end }
 	feature{ kind = "num", key = "dacc", def = 5, label = "加速" }
-	feature{ key = "drift", save = "drift", def = true, label = "推进", tick = driftTick, off = driftOff }
+	feature{ key = "drift", save = "drift", def = false, label = "推进", tick = driftTick, off = driftOff } -- 157 默认关: 以前默认开, 玩家根本不知道有股力在推
 end)();
 
 (function() -- ═════════ 显: 数据条 / 速度箭头 / 玩家 ESP (原生 Highlight + BillboardGui) ═════════
@@ -1618,22 +1625,14 @@ end)();
 			return
 		end
 		local what = if first then "首次" else `跟上次比改 {#diff} 处`
-		writeLog(`\n── 页面参数(自动) {os.date("%Y-%m-%d ")}{clock(true)} {what} ──\n` .. (#diff > 0 and (table.concat(diff, "\n") .. "\n") or "") .. table.concat(lines, "\n") .. "\n", false)
-	end
-	feature{ kind = "btn", label = "抓参数", w = 1, fn = function()
-		local d = logFns.ownDesign and logFns.ownDesign()
-		if type(d) ~= "table" then
-			initLog()
-			writeLog(`\n── 页面参数 {os.date("%Y-%m-%d ")}{clock(true)}: 没抓到设计 ──\n先动一下任意滑条 (游戏会把设计发过来), 再按「抓参数」; 按了这段还是这样就把日志发来。\n`, false)
-			say("log_status", "抓参数: 还没抓到设计 (动一下任意滑条, 游戏就会把设计发过来)")
-			return
+		local js = ""
+		if first then -- 157: 抓参数按钮去掉后, 原始 JSON 改在首发时自动附一次 (参数永不漏)
+			local okj, j = pcall(Http.JSONEncode, Http, d)
+			js = "\n原始 JSON (全量, 防漏, 首发一次): " .. (if okj then j else "(JSONEncode 报错)") .. "\n"
 		end
-		local lines = fmtDesign(d)
-		local okj, js = pcall(Http.JSONEncode, Http, d)
-		initLog()
-		writeLog(`\n── 页面参数 {os.date("%Y-%m-%d ")}{clock(true)} 共 {#lines} 行 ──\n` .. table.concat(lines, "\n") .. "\n原始 JSON (全量, 防漏): " .. (if okj then js else "(JSONEncode 报错)") .. "\n", false)
-		say("log_status", `抓参数: {#lines} 行已写进 {LOGFILE}`)
-	end }
+		writeLog(`\n── 页面参数(自动) {os.date("%Y-%m-%d ")}{clock(true)} {what} ──\n` .. (#diff > 0 and (table.concat(diff, "\n") .. "\n") or "") .. table.concat(lines, "\n") .. "\n" .. js, false)
+	end
+	-- 157: 「抓参数」按钮去掉了 (153 起自动抓, 主人原话「不用按按钮」); 要全量+原始 JSON 就翻日志里的「页面参数(自动)」段
 	feature{ kind = "btn", label = "写报告", w = 1, fn = function() if dumpNow then dumpNow() end end }
 	-- 149 抓界面: 按一下把当前整棵界面连文字写进日志 (截图拼不全); 抓完直接把 Selfblox_log.txt 末尾那段发来就行
 	feature{ kind = "btn", label = "抓界面", w = 1, fn = function()
@@ -3191,7 +3190,9 @@ end)();
 			.. (weapStatus and weapStatus() or "")
 	end }
 	feature{ kind = "num", key = "pthrust", def = 200, label = "力度 格/秒" } -- 加速每秒多走多少格 / 减速每秒少走多少格 / 左右移每秒横着走多少格 (上限 3000)
-	feature{ kind = "num", key = "pchan", def = 1, label = "加速通道(1挪位置 2按键油门 3双管)" } -- 156: 1 = v135 老路挪位置 (修了相机表误写); 2 = VIM 真键盘油门键 + 活表油门字段; 3 = 两个都上
+	feature{ kind = "cycle", key = "pchan", save = "pchan", def = 1, cycle = { 1, 2, 3 }, w = 1, -- 156 通道, 157 数字框改循环钮 (长标签在框里放不下)
+		text = { [1] = "加速通道:挪位置", [2] = "加速通道:按键油门", [3] = "加速通道:双管齐下" }, lit = true,
+		set = function(v) S.pchan = v end, init = function() S.pchan = F.pchan or 1 end } -- 156: 1 = v135 老路挪位置 (修了相机表误写); 2 = VIM 真键盘油门键 + 活表油门字段; 3 = 两个都上
 	feature{ kind = "hold", key = "paccel", label = "▲ 加速", h = 36, set = setFlight }
 	feature{ kind = "hold", key = "pdecel", label = "▼ 减速", h = 36, set = setFlight }
 	feature{ kind = "hold", key = "pshiftL", label = "◀ 左移", h = 36, set = setFlight }
@@ -4495,24 +4496,8 @@ end)();
 			return true
 		end
 		logFns.probe = function() probe(); toast(`探针 {#notes} 行 → 本页开「录明细」看 weap, 或点「写报告」`) end
-		logFns.ownDesign = function() -- 152 抓参数: 钩子收下的 Design 优先; 没有就扫 GC 找游戏在读的设计表 (只认唯一候选, 认不准让玩家动滑条)
-			if own then return own end
-			if not getgc then return nil end
-			local ok, gc = pcall(getgc, true)
-			if not ok or type(gc) ~= "table" then return nil end
-			local found, n = nil, 0
-			for k, v in pairs(gc) do
-				local o = if type(v) == "table" then v else (if type(k) == "table" then k else nil)
-				if o and not ownTbl[o] and rawget(o, "wings") and rawget(o, "radials") and rawget(o, "payloadPosition") then
-					n += 1
-					if n > 1 then return nil end
-					found = o
-				end
-			end
-			return found
-		end
 		feature{ kind = "btn", label = "补弹", fn = function() rearmNow(true) end } -- 146: 按一下只问一次服务器 (144 并进来的「先重放再问服务器」是同一个补弹跑两遍)
-		feature{ kind = "text", key = "weap_status", label = "挂武器的飞机起飞后开开关; 没反应就去 志 页开 武器诊断 开一炮, 再点 写报告", init = hook, off = function() ncDel("weap") end }
+		feature{ kind = "text", key = "weap_status", label = "挂武器的飞机起飞后开开关; 没反应就去 志 页开 武器诊断 开一炮, 再点 写报告", init = hook, off = function() ncDel("weap") end } -- 157 查实: 这行是活状态 (武器诊断每半秒刷), 不能删
 		feature{ kind = "dump", key = "weap", dump = function()
 			local L = { `-- 武器: 导弹={tostring(F.wmissile)} 子弹={tostring(F.wammo)} 炸弹={tostring(F.wbomb)} {status()} 自动补弹上次返回={rearmRes}` }
 				for _, x in ipairs(notes) do L[#L + 1] = "  探针 " .. x .. ((noteN[x] or 1) > 1 and ` ×{noteN[x]}` or "") end -- 147: 探针数到几张一样的表就 ×N
@@ -4839,7 +4824,7 @@ end)();
 		end
 	end }
 	feature{ kind = "dump", key = "grab", dump = grabLines }
-	feature{ kind = "text", key = "grab_status", label = "散=未锚定 属=带属性 全=连锚定搬" }
+	-- 157: grab_status 图例行去掉 (范围钮自己的文字就是 散件/带属性/全部)
 end)();
 
 (function() -- ═════════ 弹: 子弹追踪 (自己刚打出去的弹丸, 每帧朝目标拐一点; 参数全在页里) ═════════
@@ -5005,7 +4990,7 @@ local function show(name)
 end
 do
 	local page, pid, cur, used, curH
-	for _, e in ipairs(FEATURES) do
+	for i, e in ipairs(FEATURES) do
 		local k = e.kind or "toggle"
 		if k == "page" then
 			page, pid, cur = nil, e.id, nil
@@ -5016,7 +5001,16 @@ do
 				tabBtns[e.id] = btn(tabs, e.tab, function() show(e.id) end, 1 / #ACTIVE)
 			end
 		elseif page then
-			local parent, w, controlW = page, e.w or ((if k == "text" then 1 else 0.5)), nil
+			-- 157 对齐: 数字/文本框整行 (半行标签槽 46px, 4 个汉字就切); 半行控件看下一位 —— 落单的直接撑满整行, 不留半截空
+			local nxt = FEATURES[i + 1]
+			local pairable = false
+			if nxt then
+				local nk = nxt.kind or "toggle"
+				local nw = nxt.w or (if nk == "text" or nk == "num" or nk == "str" then 1 else 0.5)
+				pairable = not NOUI[nk] and nw < 1 and (nxt.h or ROW) == (e.h or ROW)
+			end
+			local parent, w, controlW = page, e.w or ((if k == "text" or k == "num" or k == "str" then 1 else 0.5)), nil
+			if w < 1 and not pairable then w = 1 end
 			if NOUI[k] then w = 1
 			elseif w < 1 then -- 半行控件两两并一行; 行高变了或装不下就另起一行
 				local h = e.h or ROW

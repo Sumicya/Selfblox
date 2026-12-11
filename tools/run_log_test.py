@@ -7,6 +7,13 @@
 luau 可执行文件: --luau > 环境变量 LUAU > PATH 里的 luau。
 退出码: 0 = 全过 (LOG_OK); 1 = 有失败或 luau 跑不起来。
 """
+# 版本一致: VERSION 文件 == selfblox.lua 里的常量 (156 漏升过, 面板冒充旧版; 157 起每套测试先核对)
+import pathlib as _pl, re as _re
+_vf = _pl.Path("VERSION").read_text().strip()
+_m = _re.search(r'local VERSION = "([^"]+)"', _pl.Path("selfblox.lua").read_text())
+assert _m and _m.group(1) == _vf, f"VERSION 不一致: 文件 {_vf} vs 代码 {_m.group(1) if _m else '?'}"
+
+
 import argparse
 import os
 import re
