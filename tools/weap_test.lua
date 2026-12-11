@@ -13,13 +13,17 @@
 --   · 武器诊断: PlaneNet.Weapons (开火会让几张表跟着变: 弹药数 / 挂点表 / 机炮热量 / 设计表 lostMask, 外加一张只变小数、跟武器无关的表);
 --     task.delay 不立刻跑, 排进队列, 到点 (假时钟 W.t) 之后的下一次 C.tick / C.flush 才跑 (真机上也是开火之后 0.4 秒才拍第二张, 120 秒后快照过期)
 --     诊断分帧: 开关只登记; 下一帧调一次 getgc; 指纹每帧最多 256 张 (slowClock = 慢机器, 按 5 毫秒收工); 两次 getgc 至少隔 2 秒
---   · 自动补弹: 开关开着 + 游戏存档 (CargoRemote:InvokeServer("flight","save",{state={airborne=…}})) 没说在地面 → 每 3 秒调一次 PlaneNet.Rearm (诊断开着时不调)
+--   · 自动补弹 (147 / 148): 弹药掉了 2 秒没回来先重放游戏自己的 rearmed 处理, 没反应才问服务器 PlaneNet.Rearm:InvokeServer() 0 个参数, 5 秒一次;
+--     问满 6 次 / 连着 3 次没给补 (报错 / 不是表 / ok=false / wanted=0) 就停, 关掉再开开关才重试; 游戏存档 (CargoRemote "flight" save/clear) 说在空中 (airborne=true)
+--     就不问 (148 翻过来: 在天 25 次全拒; 147 之前是「游戏说在地面才不问」), 落地 / 没存档照问; 诊断开着时不调
 --   · getgc 抽风: newCase{ gcEmpty = { 2, 3, 4 } } 让第 2 / 3 / 4 次调用返回空表 (真机 134 第二次诊断就是这样); gcSet = 给回来的是集合不是数组; weird = 带布尔键 / 表键的表
 --   · 140: 界面上的武器项 PlaneFlightFan.Area.Picker.Item_<kind>:<size>.Count (W.items / W.refreshHud / W.setCount); 假游戏开一炮 W.shoot(动词, 几发) 先减自己的弹药表 W.live 再发包再刷界面;
 --     开火函数的上值 W.fireUp (noUp = 上值里摸不到弹药表); 游戏的 "rearmed" 处理函数 W.onRearmed + getconnections (noRearm = 重放没反应, noConn = 没有 getconnections, noDebug = 没有 debug.info);
 --     noUp / noRearm / noConn / noDebug 都是「真机上这条路可能走不通」的情形: 走不通时不能炸, 要退到下一条路 (重放 → 服务器的 PlaneNet.Rearm)
 --   · 142: 游戏自己的弹药表 W.shMissile / W.shGun / W.shBomb (left/most、stack; 141 真机 selfblox_dump-4 里武器诊断 B 拍到的三张) + 冷却条 W.shTimer + 别人的 W.shOther; 假游戏开一炮 W.shootShape(动词, 几发);
---     自动补弹退避: 服务器连着 3 次没给补 (返回 nil / wanted=0) → 改成 60 秒一次
+--     自动补弹退避 (147): 服务器连着 3 次没给补 (返回 nil / wanted=0) → 停, 不再改成 60 秒一次慢慢问
+--   · 148: getconnections 不行就按常量表找 Weapons 的处理函数重放 —— newCase{ byConst = true } 给 W.getconstants + W.fnConsts[函数] = 常量表 (同时认识 rearmed 和开火动词的才调, 只认识 rearmed 的是 decoy);
+--     名字是自己挂的武器 (20MM↔mg151 等别名)、又比目标少的形状候选不用等 0.4 秒开火窗口, 30 秒内直接补钉拉回 (行里 (补))
 
 -- ───────── selfblox.lua 里的原样小工具 (fmt) ─────────
 local function myTypeof(v)
@@ -287,6 +291,7 @@ local function newWorld(o)
 			for _, y in pairs(x) do add(y) end
 		end
 		for _, x in ipairs(W.tables) do add(x) end
+		if o.byConst then for f in pairs(W.fnConsts) do t[#t + 1] = f end end -- 148: 常量表扫描要认得函数 (真机 getgc 里函数、表都有)
 		if not o.gcSet then return t end
 		local st = {} -- 有的执行器给回来的是集合不是数组
 		for _, x in ipairs(t) do st[x] = true end
@@ -360,6 +365,9 @@ local function newWorld(o)
 			return { { Function = W.onRearmed }, { Function = function() error("这个处理函数一被重放就炸") end } }
 		end
 	end
+	W.fnConsts = {} -- 148: 函数 → 常量表 (byConst: getconnections 走不通时, 重放靠常量表找 Weapons 的处理函数)
+	W.getconstants = o.byConst and function(f) return W.fnConsts[f] end or nil
+	if o.byConst then W.fnConsts[W.onRearmed] = { "rearmed", "launch", "burst", "trigger" } end
 	if o.noDebug then W.debug = nil else
 		W.debug = {
 			info = function(lvl, what) -- 1 = 段里自己的函数; 2 = 假游戏里调 FireServer 的那个函数; 再往下没了
@@ -385,7 +393,7 @@ local WRAP = table.concat({
 	"return function(P)",
 	"local F, S, W, feature, ownTbl, ncAdd, ncDel, toast, fmt, say, weapStatus, planes, logFns = P.F, P.S, P.W, P.feature, P.ownTbl, P.ncAdd, P.ncDel, P.toast, P.fmt, P.say, nil, P.planes, P.logFns",
 	"local RS, Http, warn, os, getgc, task, typeof, clock = P.RS, P.Http, P.warn, P.os, P.getgc, P.task, P.typeof, P.clock",
-	"local me, debug, getconnections = P.me, P.debug, P.getconnections",
+	"local me, debug, getconnections, getconstants = P.me, P.debug, P.getconnections, P.getconstants",
 	WEAP,
 	"return weapStatus",
 	"end",
@@ -439,6 +447,7 @@ local function newCase(o)
 		me = W.me,
 		debug = W.debug,
 		getconnections = W.getconnections,
+		getconstants = W.getconstants,
 		task = { spawn = function(fn) fn() end, delay = function(d, fn) W.pending[#W.pending + 1] = { at = W.t + d, fn = fn } end },
 	})
 	-- 「探针」和「武器诊断」是录制件: 真脚本里这两个控件注册在志页 (log 块), 武器段里没有; 按同一份函数补注册, 用例照旧点得到
@@ -715,7 +724,7 @@ do -- 144: 手动按的不数进「服务器没给补」; 147: 自动补弹只�
 	check("E11 服务器连着 3 次没给补: 不再问, 状态行 补7×", #W.rearmRem.calls == 7 and C.has("weap", "补7×") and C.lastToast():find("3 次都没给补", 1, true) ~= nil, #W.rearmRem.calls .. " | " .. C.lastToast())
 end
 
-print("── R 自动补弹 (147: 弹药不掉就不问服务器; 掉了先重放游戏自己的处理, 重放没反应才问, 5 秒一次; 问满 6 次 / 服务器连着 3 次没给补就停)")
+print("── R 自动补弹 (147: 弹药不掉就不问服务器; 掉了先重放游戏自己的处理, 重放没反应才问, 5 秒一次; 问满 6 次 / 服务器连着 3 次没给补就停; 148: 游戏说在空中就别问, 落地 / 没存档才问)")
 do
 	local C = newCase({ noRearm = true }) -- 重放没反应 → 轮到服务器
 	local W = C.W
@@ -734,19 +743,19 @@ do
 	check("R5 满 5 秒: 再问一次", #W.rearmRem.calls == 2 and C.has("weap", "补2"), #W.rearmRem.calls)
 	W.cargoRem:InvokeServer("flight", "save", { state = { airborne = false } }) -- 游戏存档: 在地面
 	C.run(600)
-	check("R6 游戏说在地面 (airborne=false): 不问", #W.rearmRem.calls == 2, #W.rearmRem.calls)
+	check("R6 游戏说在地面 (airborne=false): 照问 (148 翻过来: 25 次全 {ok=false} 的是在天上的; 地面给补)", #W.rearmRem.calls == 4 and C.has("weap", "补4"), #W.rearmRem.calls)
 	W.cargoRem:InvokeServer("flight", "save", { state = { airborne = true } }) -- 起飞
-	C.run(60 * 4)
-	check("R7 游戏说在天上: 又问", #W.rearmRem.calls == 3 and C.has("weap", "补3"), #W.rearmRem.calls)
+	C.run(60 * 10)
+	check("R7 游戏说在天上: 一次都不问 (148: 在天 25 次全拒, 白烧 3 次额度还锁死), 状态行 跳(空)", #W.rearmRem.calls == 4 and C.has("weap", "跳(空)"), #W.rearmRem.calls .. " | " .. table.concat(C.lines("weap"), " | "):sub(1, 200))
 	W.cargoRem:InvokeServer("flight", "clear") -- 这一趟结束: 存档清掉
 	C.run(60 * 4)
-	check("R8 存档清掉 (不知道在不在天上): 照问", #W.rearmRem.calls == 4 and C.has("weap", "补4"), #W.rearmRem.calls)
+	check("R8 存档清掉 (不知道在不在天上): 照问", #W.rearmRem.calls == 5 and C.has("weap", "补5"), #W.rearmRem.calls)
 	local k, one = 0, nil
 	for _, l in ipairs(C.lines("weap")) do if tostring(l):find("钩子 ", 1, true) then k += 1; one = tostring(l) end end
-	check("R9 钩子记录: 每种调用只一行, 带累计次数和末次时刻 (147: 原来每次一行「(第 N 次)」, 每轮 dump 都原样再打一遍); dump 头带上次返回", k == 1 and one:find("Rearm 调用: InvokeServer 0 个参数 nil nil ×4 (累计, 末次 ", 1, true) ~= nil and C.has("weap", "自动补弹上次返回={ok=true,wanted=2}"), k .. " 条 | " .. tostring(one))
+	check("R9 钩子记录: 每种调用只一行, 带累计次数和末次时刻 (147: 原来每次一行「(第 N 次)」, 每轮 dump 都原样再打一遍); dump 头带上次返回", k == 1 and one:find("Rearm 调用: InvokeServer 0 个参数 nil nil ×5 (累计, 末次 ", 1, true) ~= nil and C.has("weap", "自动补弹上次返回={ok=true,wanted=2}"), k .. " 条 | " .. tostring(one))
 	C.setToggle("wbomb", false)
 	C.run(600)
-	check("R10 开关全关: 不再问", #W.rearmRem.calls == 4, #W.rearmRem.calls)
+	check("R10 开关全关: 不再问", #W.rearmRem.calls == 5, #W.rearmRem.calls)
 	check("R11 没有 warn", #C.warns == 0, table.concat(C.warns, " | "))
 end
 do
@@ -802,7 +811,7 @@ do
 	C.run(60)
 	W.live.bomb = 0; W.refreshHud()
 	C.run(300)
-	check("R19 总开关也一样: 地面不补 (在天上才补)", #W.rearmRem.calls == 0 and C.has("weap", "补0"), table.concat(C.lines("weap"), " | "):sub(1, 300))
+	check("R19 总开关也一样: 地面照问 (148 翻过来: 在天不问), 弹药掉了才问", #W.rearmRem.calls == 1 and C.has("weap", "补1"), table.concat(C.lines("weap"), " | "):sub(1, 300))
 end
 
 print("── F 健壮性")
@@ -1173,7 +1182,7 @@ do -- 没有 getconnections: 不重放, 退到服务器的 Rearm
 			C.run(60)
 			W.live.bomb = 0; W.refreshHud()
 			C.run(60 * 12)
-			check("L16 没有 getconnections: 不炸, 不重放, 照旧调服务器的 Rearm", #C.warns == 0 and not C.has("weap", "重放") and #W.rearmRem.calls >= 2, ("#W.rearmRem.calls " .. #W.rearmRem.calls .. " | ") .. table.concat(C.warns, " | "))
+			check("L16 没有 getconnections / getconstants: 不炸, 不重放, 状态行写明原因, 照旧调服务器的 Rearm", #C.warns == 0 and not C.has("weap", "重放1") and C.has("weap", "重放×(") and #W.rearmRem.calls >= 2, ("#W.rearmRem.calls " .. #W.rearmRem.calls .. " | ") .. table.concat(C.warns, " | ") .. " | " .. all(C):sub(1, 300))
 end
 do -- 146: 重放和问服务器不同时走 (原来同一下里两个都跑: 重放一遍, 服务器再广播一遍)
 			local C = newCase({ noUp = true, noRearm = true })
@@ -1219,7 +1228,7 @@ do
 	check("M1 扫完: 三张弹药表 + 冷却条 + 别人的一张都收成候选 (小数 / most=0 的不算), 一个都还没钉", C.has("weap", "形5 形钉0") and C.has("weap", "形状[1] 20MM left=2000 most=2000 (目标 2000, 掉过 0 次)") and C.has("weap", "形状[2] AIM-120 left=4 most=4") and C.has("weap", "形状[3] AIM-9B left=2 most=2") and C.has("weap", "形状[4] RELOAD left=600 most=600") and C.has("weap", "形状[5] an_m64 stack=5 (目标 5, 掉过 0 次)") and not C.has("weap", "形状[6]") and not C.has("weap", "EMPTY"), all(C):sub(1, 900))
 	W.shootShape("launch") -- 导弹 2 → 1
 	C.tick()
-	check("M2 导弹: 掉在刚开过炮的窗口里 → 钉住, 当帧拉回 2", W.shMissile.left == 2 and C.has("weap", "形钉1 形拉1") and C.has("weap", "AIM-9B left=2 most=2 (目标 2, 掉过 1 次 最近 -1 @launch 钉 wmissile)"), W.shMissile.left .. " | " .. all(C):sub(1, 700))
+	check("M2 导弹: 掉在刚开过炮的窗口里 → 钉住, 当帧拉回 2 (148: 形钉{现在钉着}/{累计钉过})", W.shMissile.left == 2 and C.has("weap", "形钉1/1 形拉1") and C.has("weap", "AIM-9B left=2 most=2 (目标 2, 掉过 1 次 最近 -1 @launch 钉 wmissile)"), W.shMissile.left .. " | " .. all(C):sub(1, 700))
 	W.shootShape("launch") -- 再打一发: 2 → 1 → 拉回
 	C.tick()
 	check("M3 再打一发: 打完还是满的", W.shMissile.left == 2 and C.has("weap", "掉过 2 次"), W.shMissile.left)
@@ -1342,6 +1351,54 @@ do -- PlaneFlightHud/Weapons 那一行文字当第二个裁判 (真机 dump-4: �
 	W2.live.bomb = 3; W2.refreshHud()
 	C2.run(60 * 4)
 	check("N8 只开导弹: 炸弹那一行的数字掉了不管 (不重放)", W2.live.bomb == 3 and not C2.has("weap", "重放") and #C2.warns == 0, tostring(W2.live.bomb) .. " | " .. all(C2):sub(1, 300))
+end
+
+print("── V 148: 真机 dump-6 / log-11 对症 —— 常量表找处理函数重放 / 窗口外的补钉 / 在空中不问服务器")
+do -- 148: getconnections 走不通: 按常量表找 Weapons 的处理函数重放 (只认识 rearmed 的别的函数不乱调)
+	local C = newCase({ noUp = true, noConn = true, byConst = true })
+	local W = C.W
+	local decoyCalled = false
+	W.fnConsts[function() decoyCalled = true end] = { "rearmed" } -- 只认识 rearmed: 不是 OnClientEvent 的处理函数
+	C.setToggle("wbomb", true)
+	C.run(60)
+	W.live.bomb = 0; W.refreshHud()
+	C.run(60 * 4)
+	check("V1 常量表找到处理函数: 重放生效 (重放1✓), 弹药回满, 不问服务器", W.live.bomb == 2 and C.has("weap", "重放1✓") and #W.rearmRem.calls == 0, tostring(W.live.bomb) .. " | " .. all(C):sub(1, 400))
+	check("V2 只认识 rearmed 的函数不被乱调", not decoyCalled, tostring(decoyCalled))
+end
+do -- 148: 常量表也没有: 状态行写明原因, 退到服务器
+	local C = newCase({ noUp = true, noConn = true, byConst = true })
+	local W = C.W
+	W.fnConsts[W.onRearmed] = nil
+	C.setToggle("wbomb", true)
+	C.run(60)
+	W.live.bomb = 0; W.refreshHud()
+	C.run(60 * 12)
+	check("V3 两条路都走不通: 状态行写明原因 (重放×(没找到…)), 退到服务器的 Rearm", C.has("weap", "重放×(") and C.has("weap", "没找到") and #W.rearmRem.calls >= 2, all(C):sub(1, 400))
+end
+do -- 148: 窗口外掉的 / 开出来就亏空的也补钉 (dump-6: 20MM 40 张里 2/3「掉过 0 次」, 导弹 1/2、火箭 6/14 没拉满)
+	local C = newCase()
+	local W = C.W
+	C.fire(W.designRem, W.json, nil, nil)
+	C.setToggle("wammo", true)
+	C.run(60)
+	C.fire(W.weapRem, "rockets", 1, 0, 0, 0) -- 开一炮: 30 秒补钉窗口打开 (补拍快扫跟着跑完)
+	C.run(40) -- 0.66 秒后: 0.4 秒窗口已经关了
+	local stray = { left = 1512, most = 2000, name = "20MM" } -- 这时候才登场: 掉在窗口外的漏钉 (真机: 跟钉住的 2000/2000 同一种表)
+	W.tables[#W.tables + 1] = stray
+	C.fire(W.designRem, W.json, nil, nil) -- 催一次重扫 (dirty 重扫带 2.5 秒节流: 一口气跑够 3.3 秒它才发生)
+	C.run(60 * 20)
+	check("V4 名字是自己挂的武器 + 比目标少 → 不等窗口, 补钉拉回 2000 (行里带 (补))", stray.left == 2000 and C.has("weap", "20MM left=2000 most=2000 (目标 2000, 掉过 0 次 钉 wammo(补))"), tostring(stray.left) .. " | " .. all(C):sub(1, 800))
+end
+do -- 148: 游戏说在空中: 不问服务器 (145 真机 22 次 + dump-6 那趟 3 次, 25 次全拒)
+	local C = newCase({ noUp = true, noRearm = true })
+	local W = C.W
+	W.cargoRem:InvokeServer("flight", "save", { state = { airborne = true } })
+	C.setToggle("wbomb", true)
+	C.run(60)
+	W.live.bomb = 0; W.refreshHud()
+	C.run(60 * 40)
+	check("V5 在空中: 一次都不问服务器, 状态行 跳(空)", #W.rearmRem.calls == 0 and C.has("weap", "跳(空)"), tostring(#W.rearmRem.calls) .. " | " .. all(C):sub(1, 300))
 end
 
 print(`weap self-test: {NOK} ok, {NFAIL} FAIL`)
