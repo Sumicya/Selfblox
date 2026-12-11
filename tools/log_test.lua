@@ -111,7 +111,7 @@ do
 	for _, e in ipairs(FEATS) do if e.kind == "page" then pg = e end end
 	check("A1 页行: id=log tab=志", pg ~= nil and pg.id == "log" and pg.tab == "志", pg and pg.id)
 	check("A2 控件个数: 页行 + 原有 7 个 (状态行 / 写报告 / 间隔 / 上限 / 录制 / 录明细 / 25MB切片) + 抓界面 (149) + 2 个分节标题 + 搬来的 9 个 = 20 (157 抓参数按钮去掉, 自动抓全覆盖)", #FEATS == 20, #FEATS)
-	local moved = { "重扫", "发侦听", "收侦听", "全录", "抓GC表", "自动 5s", "清空记录", "武器诊断 (开一炮, 看差在哪)", "探针" }
+	local moved = { "重扫", "发侦听", "收侦听", "全录", "抓GC表", "自动 5s", "清空记录", "武器诊断", "探针" }
 	local miss = {}
 	for _, l in ipairs(moved) do if not feat(l) then miss[#miss + 1] = l end end
 	check("A3 搬来的 9 个控件都在志页的清单里", #miss == 0, table.concat(miss, ","))
@@ -151,8 +151,8 @@ do
 	local auto = feat("自动 5s")
 	check("B15 自动 5s: every = 5, 不存盘", auto.every == 5 and auto.save == nil)
 	auto.loop(); check("B16 自动 5s: loop → scan", take() == "scan")
-	local wd = feat("武器诊断 (开一炮, 看差在哪)")
-	check("B17 武器诊断: 整行 (w=1), set 走 setWdiag 并传返回值", wd.w == 1 and wd.set(true) == true and wd.set("bad") == false and take() == "setWdiag|true;setWdiag|bad")
+	local wd = feat("武器诊断")
+	check("B17 武器诊断: 半行跟探针并排, set 走 setWdiag 并传返回值", wd.w == nil and wd.set(true) == true and wd.set("bad") == false and take() == "setWdiag|true;setWdiag|bad")
 	take()
 	local gu = feat("抓界面")
 	gu.fn()
@@ -181,7 +181,7 @@ do
 	local rec, ld, ls = feat("录制"), feat("录明细"), feat("25MB切片")
 	check("C1 录制: 存盘键 rec, every = max(0.2, 间隔)", rec.save == "rec" and rec.every() == 0.2, rec.every())
 	S.logint = 7; check("C2 录制: 间隔 7 秒时 every = 7", rec.every() == 7)
-	check("C3 录明细 / 25MB切片: 存盘键, 25MB切片默认开且整行", ld.save == "logdetail" and ls.save == "logslice" and ls.def == true and ls.w == 1)
+	check("C3 录明细 / 25MB切片: 存盘键, 25MB切片默认开且半行并排", ld.save == "logdetail" and ls.save == "logslice" and ls.def == true and ls.w == nil)
 	take()
 	rec.loop()
 	local txt = files["Selfblox_log.txt"] or ""

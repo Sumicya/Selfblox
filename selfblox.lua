@@ -16,7 +16,7 @@
 -- 结构:  九页各自包在 (function() ... end)(); 里。Luau 一个函数里同时在作用域内的局部变量最多 200 个, 超了整份脚本编译失败、loadstring 返回 nil (140 就是这么没菜单的);
 --        包起来后主块只占一百出头, 每一页自己也有八九十个的余量。新加代码别往主块顶格塞 local; 提交前跑 tools/compilecheck.py (-O0/-O1/-O2 三档都要编得过)。
 
-local VERSION = "26.12.11.4.158" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8); 157 起 tools/run_*_test.py 会核对这里和 VERSION 文件一致 (156 漏升过, 面板冒充旧版)
+local VERSION = "26.12.11.4.160" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8); 157 起 tools/run_*_test.py 会核对这里和 VERSION 文件一致 (156 漏升过, 面板冒充旧版)
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -650,8 +650,8 @@ local NOUI = { tick = true, dump = true }
 		return string.format("摇杆=(%.2f,%.2f,%.2f)|%.2f 指=%s(%d) 拦=%d(%.2f) 模块=%s 门=%s 游=%.1f 净=%.1f格/秒 推=%d/跑=%d 态=%s 位=(%.0f,%.0f,%.0f) 游戏=%s", md.X, md.Y, md.Z, md.Magnitude, held and "有" or "无", nT, pinNow and 1 or 0, pinMd, modTxt, gateTxt, gateSpd, netSpd, pushN, tickN, (okS and st and tostring(st.Name)) or "?", q.X, q.Y, q.Z, uiTxt())
 	end }
 	feature{ group = "速度",  key = "speed", label = "速度", num = { "spd", 16 }, init = function() on(RunService.PostSimulation, speedPost) end, tick = speedTick, set = function(v) if v then moving, stopT, lastMd, lastPos, relT, pinNow = false, 0, Vector3.zero, nil, 0, false end end, off = function() stopMove(); restoreSpeed() end }
-	feature{ group = "速度",  kind = "cycle", key = "spdmode", save = "spdmode", def = "root", cycle = { "root", "walk", "cframe" }, text = function(v) return "模式 " .. v end, set = function() stopMove(); restoreSpeed() end, w = 1 }
-	feature{ group = "速度",  kind = "cycle", key = "joyside", save = "joyside", def = "left", cycle = { "left", "right", "off" }, text = function(v) return "松手即停 " .. ({ left = "左摇杆", right = "右摇杆", off = "关" })[v] end, w = 1 }
+	feature{ group = "速度",  kind = "cycle", key = "spdmode", save = "spdmode", def = "root", cycle = { "root", "walk", "cframe" }, text = function(v) return "模式 " .. v end, set = function() stopMove(); restoreSpeed() end }
+	feature{ group = "速度",  kind = "cycle", key = "joyside", save = "joyside", def = "left", cycle = { "left", "right", "off" }, text = function(v) return "松手即停 " .. ({ left = "左摇杆", right = "右摇杆", off = "关" })[v] end }
 	feature{ group = "动作",  key = "fly", label = "飞行", num = { "flyspd", 50 }, tick = flyTick, off = stopFly }
 	feature{ group = "动作",  key = "jump", label = "高跳", num = { "jump", 50 }, tick = jumpTick, off = restoreJump }
 	feature{ group = "动作",  key = "spin", label = "旋转", num = { "spin", 50 }, tick = spinTick, off = stopSpin }
@@ -662,7 +662,7 @@ local NOUI = { tick = true, dump = true }
 		init = function() on(workspace.DescendantAdded, function(p) if F.nocd ~= "off" then patch(p) end end) end }
 	feature{ group = "动作",  kind = "hold", key = "up", label = "▲ 上升", h = 36 }
 	feature{ group = "动作",  kind = "hold", key = "down", label = "▼ 下降", h = 36 }
-	feature{ group = "动作",  kind = "num", key = "promptdist", def = 1000, label = "秒互动距离", w = 1 }
+	feature{ group = "动作",  kind = "num", key = "promptdist", def = 1000, label = "秒互动距离" }
 	feature{ kind = "tick", off = function() if att then att:Destroy(); att = nil end end } -- 只在卸载时: 飞行 / 旋转共用的 Attachment
 	feature{ kind = "dump", key = "ui", dump = function(forLog)
 		-- 日志行 16KB 护栏砍掉的那部分在这里补全: 3699 个物件砍掉 3381 个, 等于没列。
@@ -1313,7 +1313,7 @@ end)();
 		end)
 	end
 	feature{ group = "车身",  kind = "hold", key = "flash", label = "闪", set = flash }
-	feature{ group = "车身",  key = "carauto", save = "carauto", def = true, label = "自动绑车", w = 1 }
+	feature{ group = "车身",  key = "carauto", save = "carauto", def = true, label = "自动绑车" }
 	feature{ group = "车身",  key = "hornon", label = `常声({S.hornkey})`, set = horn }
 	feature{ group = "车身",  kind = "hold", label = "声", set = horn }
 	feature{ group = "车身",  key = "brake", label = "急刹", w = 1, h = 36, set = function(v) if not v then brakeArmed = false end end } -- 单占一行, 加高方便触屏急停
@@ -1422,7 +1422,7 @@ end)();
 	feature{ kind = "tick", sig = "render", tick = hudRender, init = hudInit, off = function() for pl in pairs(esp) do espDrop(pl) end end }
 	feature{ group = "显示",  key = "stats", save = "stats", def = true, label = "数据条" }
 	feature{ group = "显示",  key = "arrow", save = "arrow", def = true, label = "速度箭头" }
-	feature{ group = "显示",  key = "esp", save = "esp", def = true, label = "玩家 ESP", w = 1 }
+	feature{ group = "显示",  key = "esp", save = "esp", def = true, label = "玩家 ESP" }
 end)();
 
 (function() -- ═════════ 志: 统一长时录制 / 25MB 自动切片 / 写报告 / 各页的录制控件 ═════════
@@ -1633,9 +1633,9 @@ end)();
 		writeLog(`\n── 页面参数(自动) {os.date("%Y-%m-%d ")}{clock(true)} {what} ──\n` .. (#diff > 0 and (table.concat(diff, "\n") .. "\n") or "") .. table.concat(lines, "\n") .. "\n" .. js, false)
 	end
 	-- 157: 「抓参数」按钮去掉了 (153 起自动抓, 主人原话「不用按按钮」); 要全量+原始 JSON 就翻日志里的「页面参数(自动)」段
-	feature{ group = "录制",  kind = "btn", label = "写报告", w = 1, fn = function() if dumpNow then dumpNow() end end }
+	feature{ group = "录制",  kind = "btn", label = "写报告", fn = function() if dumpNow then dumpNow() end end }
 	-- 149 抓界面: 按一下把当前整棵界面连文字写进日志 (截图拼不全); 抓完直接把 Selfblox_log.txt 末尾那段发来就行
-	feature{ group = "录制",  kind = "btn", label = "抓界面", w = 1, fn = function()
+	feature{ group = "录制",  kind = "btn", label = "抓界面", fn = function()
 		local lines, n = grabUi()
 		if not lines then say("log_status", `抓界面失败: {tostring(n)}`); return end
 		initLog()
@@ -1647,7 +1647,7 @@ end)();
 	feature{ group = "录制",  key = "rec", save = "rec", label = "录制", loop = logTick, every = function() return math.max(0.2, nn(S.logint)) end,
 		onerr = function(err) say("log_status", `记录出错 (下一轮再试): {tostring(err)}`) end }
 	feature{ group = "录制",  key = "logdetail", save = "logdetail", label = "录明细", set = function(v) if v then table.clear(lastDump) end end }
-	feature{ group = "录制",  key = "logslice", save = "logslice", def = true, label = "25MB切片", w = 1 }
+	feature{ group = "录制",  key = "logslice", save = "logslice", def = true, label = "25MB切片" }
 	-- 录制相关的控件全在这一页: 下面这些原来在 机 / 枪 页, 函数还在各自的块里, 通过 logFns 调
 	feature{ group = "机:Remote",  kind = "text", key = "log_plane_title", label = "── 机: Remote 收发录制 ──" }
 	feature{ group = "机:Remote",  kind = "btn", label = "重扫", fn = function() logFns.scan() end }
@@ -1657,8 +1657,8 @@ end)();
 	feature{ group = "机:Remote",  key = "pgc", save = "pgc", def = true, label = "抓GC表" }
 	feature{ group = "机:Remote",  key = "autoscan", label = "自动 5s", loop = function() logFns.scan() end, every = 5 }
 	feature{ group = "机:Remote",  kind = "btn", label = "清空记录", fn = function() logFns.clear() end }
-	feature{ group = "武器诊断",  kind = "text", key = "log_probe_title", label = "── 武器诊断 · 探针 ──" }
-	feature{ group = "武器诊断",  key = "wdiag", label = "武器诊断 (开一炮, 看差在哪)", w = 1, set = function(v) return logFns.setWdiag(v) end }
+	feature{ group = "武器诊断",  kind = "text", key = "log_probe_title", label = "── 武器诊断 · 开一炮看差在哪 ──" }
+	feature{ group = "武器诊断",  key = "wdiag", label = "武器诊断", set = function(v) return logFns.setWdiag(v) end }
 	feature{ group = "武器诊断",  kind = "btn", label = "探针", fn = function() logFns.probe() end }
 end)();
 
@@ -3266,7 +3266,7 @@ end)();
 			logFns.writeLog(`\n── 飞测 {os.date("%Y-%m-%d %H:%M:%S")} ──\n{line}\n`, false)
 		end
 	end
-	feature{ group = "飞行",  kind = "btn", label = "飞测 8s", w = 1, fn = function()
+	feature{ group = "飞行",  kind = "btn", label = "飞测 8s", fn = function()
 		flyS, flyAt, flyUntil = {}, -1e9, os.clock() + 8
 		toast("飞测开始 (8 秒): 期间做 加速/减速/转弯 动作, 到点自动把速度和转弯率写进日志")
 	end }
@@ -4811,10 +4811,10 @@ end)();
 		text = { auto = "推法 自动", vel = "推法 只写速度", frame = "推法 只搬位" }, lit = true }
 	feature{ group = "抓取",  kind = "num", key = "gradius", def = 40, label = "半径" } -- 原写「抓取半径」: 4 汉字≈48px, 半行标签槽只有 46px, 末字被切
 	feature{ group = "抓取",  kind = "num", key = "gspeed", def = 60, label = "拉力" }
-	feature{ group = "抓取",  kind = "num", key = "gscan", def = 300, label = "扫描半径", w = 1 }
+	feature{ group = "抓取",  kind = "num", key = "gscan", def = 300, label = "扫描半径" }
 	feature{ group = "抓取",  kind = "str", key = "gkey", def = "", label = "按钮名" }
-	feature{ group = "抓取",  kind = "btn", label = "点按钮", fn = clickMatched, w = 1 }
-	feature{ group = "抓取",  kind = "btn", label = "触发提示", fn = function() firePrompts(false, true) end, w = 1 }
+	feature{ group = "抓取",  kind = "btn", label = "点按钮", fn = clickMatched }
+	feature{ group = "抓取",  kind = "btn", label = "触发提示", fn = function() firePrompts(false, true) end }
 	feature{ group = "抓取",  key = "autoprompt", label = "自动触发" } -- 默认关: 半秒发一次全场提示, 主人没要求就别自己按
 	feature{ kind = "tick", tick = function(dt)
 		if F.pull or F.autopull then pull(dt) end
@@ -4939,7 +4939,7 @@ end)();
 		return `追={#live} 目标={tostring(lastTgt)} 认={stat.seen} 偏转={stat.lock} 无目标={stat.noTgt} 转向={S.bturn}°/s 视角={S.bfov}°`
 	end }
 	-- 每帧连接挂在开关本身上 (和漂移那条一样): 关着就一帧都不跑, 不用在 tick 里自己判一遍
-	feature{ group = "追踪",  key = "bhome", save = "bhome", label = "追踪", w = 1, init = function() on(workspace.DescendantAdded, spawn) end, tick = aimTick, off = aimOff }
+	feature{ group = "追踪",  key = "bhome", save = "bhome", label = "追踪", init = function() on(workspace.DescendantAdded, spawn) end, tick = aimTick, off = aimOff }
 	feature{ group = "追踪",  key = "bteam", save = "bteam", def = true, label = "忽略队友" }
 	feature{ group = "追踪",  kind = "cycle", key = "bpart", save = "bpart", def = "core", cycle = { "core", "head" },
 		text = { core = "瞄 身体", head = "瞄 头" }, lit = true }
@@ -5021,13 +5021,13 @@ do
 					end)
 				end
 			end
-			-- 157 对齐: 数字/文本框整行 (半行标签槽 46px, 4 个汉字就切); 半行控件看下一位 —— 落单的直接撑满整行, 不留半截空
+			-- 160 双列 (主人「能列两个的先列两个 别占一列」): 半行件找同伴两件一行; 同伴不跨组/跨页, 跳过不渲染的行; 落单才撑满整行
 			local nxt = FEATURES[i + 1]
 			local pairable = false
 			if nxt then
 				local nk = nxt.kind or "toggle"
 				local nw = nxt.w or (if nk == "text" then 1 else 0.5)
-				pairable = not NOUI[nk] and nw < 1 and (nxt.h or ROW) == (e.h or ROW)
+				pairable = nk ~= "page" and not NOUI[nk] and nw < 1 and (nxt.h or ROW) == (e.h or ROW) and nxt.group == e.group
 			end
 			local parent, w, controlW = curGroup or page, e.w or ((if k == "text" then 1 else 0.5)), nil -- 158: 数字框回半行, 伴生框跟开关同排同行
 			if w < 1 and not pairable then w = 1 end
