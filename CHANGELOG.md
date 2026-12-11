@@ -4,6 +4,9 @@
 
 - 本仓不出包，产物命名与版本号规则没有适用对象；不新增构建工作流。
 
+## 2026-12-12（无号：脚本未动，沿用 26.12.12.1.162）
+- **图当面内联写法合规化（规范 §15）**：此前回复图引用用 `![](raw/…)` 裸名，主人连续多轮当面无像素（原话「都他妈没有」）。§15 早有明文：「图不内联等于没有图」「当面这一轮回复里要能看见像素」「像素源必须是 github.com 能打开的公开地址」「图放 `docs/evidence/`」。改：raw/ 的 7 张图归位 `docs/evidence/`（与既有 3 张合流，共 10 张），raw/ 只留两份文字分析；此后回复图引用一律 `![说明](https://raw.githubusercontent.com/Sumicya/Selfblox/<提交号>/docs/evidence/<文件>)`。旧 `![](raw/…)` 写法作废。
+
 ## 2026-12-12（v21 / 162，未上真机）
 - **主人真机截图「这是什么旧版本的ui」——实锤：游戏里跑的是仓库里的 Selfblox v12**。截图面板（标题「Selfblox」、七页签「动车漂显志机砖」、机页「发侦听/收侦听/全录/自动 5s/清空记录」、状态行「上机 → 发侦听 → 开几枪 → 写报告」）与 `git show HEAD:selfblox.lua` 逐字吻合（标题文本、862/868/870 行）。**事故**：历次「提交推送」只进了 raw/ 图册和零星文件，v13 以来的脚本演进从没进过 git；1b85811（161）那次更是把 CHANGELOG/LICENSE/VERSION/docs/tools 全删了（33 文件、−10861 行）——游戏里 `loadstring` 从仓库拿到的 selfblox.lua 一直是 v12 七模块版。
 - **修复**：工作区全量入库（selfblox.lua / README / CHANGELOG / LICENSE / VERSION / docs / tools / raw）；用法 URL 从已不存在的 `arena/af7b2e01-selfblox` 分支改到本分支 `arena/47a984c3-selfblox`（README 4 处 + 脚本头 1 处）。主人要重装：`_G.SB_UNLOAD()` 后用新地址在线加载。
