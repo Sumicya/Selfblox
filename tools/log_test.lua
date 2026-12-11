@@ -15,7 +15,7 @@ if not LOG:find('feature{ kind = "page", id = "log"', 1, true) then
 end
 
 local NAMES = { "feature", "logFns", "ncDel", "dumpNow", "nn", "S", "F", "say", "LOGFILE", "PREVLOG", "VERSION", "clock", "os", "Http",
-	"saved", "pageInfos", "dumpKeys", "DUMP", "isfile", "readfile", "appendfile", "writefile" }
+	"saved", "pageInfos", "dumpKeys", "DUMP", "isfile", "readfile", "appendfile", "writefile", "game", "me", "ownGui", "ROOT" }
 local WRAP = "return function(E)\nlocal " .. table.concat(NAMES, ", ") .. " = "
 for i, n in ipairs(NAMES) do WRAP ..= (i > 1 and ", " or "") .. "E." .. n end
 WRAP ..= "\n" .. LOG .. "\nend"
@@ -32,6 +32,24 @@ local logFns = {
 	setWdiag = function(v) note("setWdiag", tostring(v)); return v ~= "bad" end,
 }
 local files = {} -- 假文件系统: 路径 → 内容
+-- 149 抓界面的假界面树: PlayerGui > 建造界面 > 零件面板 > (标题/值/隐着的锥形/自家不抓), 外加一个按钮
+local function gnode(cls, name, text, vis)
+	local g = { ClassName = cls, Name = name, Text = text or "", Visible = vis ~= false,
+		AbsolutePosition = { X = 0, Y = 0 }, AbsoluteSize = { X = 100, Y = 20 }, CanvasPosition = { X = 0, Y = 0 }, _kids = {} }
+	function g:GetChildren() return self._kids end
+	function g:IsA(k)
+		if k == "GuiObject" then return self.ClassName ~= "ScreenGui" and self.ClassName ~= "PlayerGui" end
+		return self.ClassName == k
+	end
+	return g
+end
+local pgGone = false
+local pg = gnode("PlayerGui", "PlayerGui")
+local screen, panel = gnode("ScreenGui", "建造界面"), gnode("Frame", "零件面板")
+local t1, t2, t3 = gnode("TextLabel", "标题", "根和弦"), gnode("TextBox", "值", "4.95 m"), gnode("TextLabel", "锥形", "40%", false)
+local own = gnode("TextLabel", "自家", "别抓我")
+local btn1 = gnode("TextButton", "镜像", "开启")
+panel._kids = { t1, t2, t3, own }; screen._kids = { panel }; pg._kids = { screen, btn1 }
 local S = { logint = 0.05, logmax = 0 }
 local F = { rec = true, logdetail = false, logslice = true }
 loadstring(WRAP)()({
@@ -58,6 +76,10 @@ loadstring(WRAP)()({
 	readfile = function(p) return files[p] or "" end,
 	appendfile = function(p, s) files[p] = (files[p] or "") .. s end,
 	writefile = function(p, s) files[p] = s end,
+	game = { GetService = function(_, n) if n == "CoreGui" then return nil end end },
+	me = { FindFirstChildOfClass = function(_, cls) if cls == "PlayerGui" and not pgGone then return pg end end },
+	ownGui = function(g) return g.Name == "自家" end,
+	ROOT = nil,
 })
 
 local NOK, NFAIL = 0, 0
@@ -77,7 +99,7 @@ do
 	local pg
 	for _, e in ipairs(FEATS) do if e.kind == "page" then pg = e end end
 	check("A1 页行: id=log tab=志", pg ~= nil and pg.id == "log" and pg.tab == "志", pg and pg.id)
-	check("A2 控件个数: 页行 + 原有 7 个 (状态行 / 写报告 / 间隔 / 上限 / 录制 / 录明细 / 25MB切片) + 2 个分节标题 + 搬来的 9 个 = 19", #FEATS == 19, #FEATS)
+	check("A2 控件个数: 页行 + 原有 7 个 (状态行 / 写报告 / 间隔 / 上限 / 录制 / 录明细 / 25MB切片) + 抓界面 (149) + 2 个分节标题 + 搬来的 9 个 = 20", #FEATS == 20, #FEATS)
 	local moved = { "重扫", "发侦听", "收侦听", "全录", "抓GC表", "自动 5s", "清空记录", "武器诊断 (开一炮, 看差在哪)", "探针" }
 	local miss = {}
 	for _, l in ipairs(moved) do if not feat(l) then miss[#miss + 1] = l end end
@@ -85,6 +107,7 @@ do
 	check("A4 两个分节标题", feat(nil, "log_plane_title") ~= nil and feat(nil, "log_probe_title") ~= nil)
 	check("A5 状态行 / 写报告 / 间隔 / 上限 还在", feat(nil, "log_status") ~= nil and feat("写报告") ~= nil and feat("间隔s") ~= nil and feat("上限KB(0自动)") ~= nil)
 	check("A6 报告按钮只剩 1 个: 「诊断打包」「探针报告」都不在 (145)", feat("诊断打包 (快照→剪贴板)") == nil and feat("探针报告") == nil)
+	check("A7 抓界面 在清单里 (149)", feat("抓界面") ~= nil)
 end
 
 print("── B 接线: 每个控件都调到了它该调的函数")
@@ -118,6 +141,16 @@ do
 	auto.loop(); check("B16 自动 5s: loop → scan", take() == "scan")
 	local wd = feat("武器诊断 (开一炮, 看差在哪)")
 	check("B17 武器诊断: 整行 (w=1), set 走 setWdiag 并传返回值", wd.w == 1 and wd.set(true) == true and wd.set("bad") == false and take() == "setWdiag|true;setWdiag|bad")
+	take()
+	local gu = feat("抓界面")
+	gu.fn()
+	local gtxt = files["Selfblox_log.txt"] or ""
+	check("B18 抓界面: 整棵树连文字写进日志 (隐的标 v, 自家的不抓, 每个物件一行带树形缩进)", has(gtxt, "── 界面全抓") and has(gtxt, '"根和弦"') and has(gtxt, '"4.95 m"') and has(gtxt, ' v "40%"') and has(gtxt, '"开启"') and has(gtxt, "  Frame 零件面板") and not has(gtxt, "别抓我"), gtxt:sub(-300))
+	check("B19 抓界面: 状态行报物件数 (树里 6 个, 自家 1 个不数), 按一下只说这一句", has(said.log_status or "", "抓界面: 6 个物件") and take() == "say|log_status", said.log_status)
+	pgGone = true
+	gu.fn()
+	check("B20 没有 PlayerGui: 抓界面不炸, 状态行写原因", has(said.log_status or "", "抓界面失败") and has(said.log_status or "", "PlayerGui"), said.log_status)
+	pgGone = false
 end
 
 print("── C 录制: 开关原样, logTick 照常写盘")

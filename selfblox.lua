@@ -16,7 +16,7 @@
 -- 结构:  九页各自包在 (function() ... end)(); 里。Luau 一个函数里同时在作用域内的局部变量最多 200 个, 超了整份脚本编译失败、loadstring 返回 nil (140 就是这么没菜单的);
 --        包起来后主块只占一百出头, 每一页自己也有八九十个的余量。新加代码别往主块顶格塞 local; 提交前跑 tools/compilecheck.py (-O0/-O1/-O2 三档都要编得过)。
 
-local VERSION = "26.12.10.5.148" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
+local VERSION = "26.12.11.1.149" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -1511,11 +1511,57 @@ end)();
 		local sl = if sliceIdx > 0 then `已切{sliceIdx}片 · ` else ""
 		say("log_status", `#{count} · {math.floor(written / 1024)}KB / {lim} · {sl}{(if F.logdetail then "明细" else "简略")}`)
 	end
+	local function grabUi() -- 149 抓界面: 整棵界面树连文字抓下来 (截图拼不全: 面板会滚会叠、字太小)。一行一个物件, 全量进日志; 隐的也列 (标 v)
+		local trees, out, n, trunc = {}, {}, 0, 0
+		local pg = me and me:FindFirstChildOfClass("PlayerGui")
+		if pg then trees[#trees + 1] = pg end
+		local okC, cg = pcall(function() return game:GetService("CoreGui") end)
+		if okC and cg and cg ~= pg then trees[#trees + 1] = cg end
+		if ROOT and ROOT ~= pg and (not okC or ROOT ~= cg) then trees[#trees + 1] = ROOT end
+		if #trees == 0 then return nil, "没有 PlayerGui (还没进游戏?)" end
+		local function esc(s) return (tostring(s):gsub("[\r\n]+", "⏎"):sub(1, 160)) end
+		local function walk(node, depth)
+			for _, g in ipairs(node:GetChildren()) do
+				local ok = pcall(function()
+					if ownGui(g) then return end
+					n += 1
+					if #out >= 20000 then trunc += 1; return end
+					local pos, extra, txt = "", "", ""
+					if g:IsA("GuiObject") then
+						local ap, sz = g.AbsolutePosition, g.AbsoluteSize
+						pos = string.format(" @%d,%d %dx%d %s", math.floor(ap.X), math.floor(ap.Y), math.floor(sz.X), math.floor(sz.Y), (if g.Visible ~= false then "V" else "v"))
+					end
+					if g:IsA("TextLabel") or g:IsA("TextButton") or g:IsA("TextBox") then
+						local t = g.Text
+						if type(t) == "string" and t ~= "" then txt = " \"" .. esc(t) .. "\"" end
+					end
+					if g:IsA("ScrollingFrame") then
+						local c = g.CanvasPosition
+						extra = string.format(" 滚=%d,%d", math.floor(c.X), math.floor(c.Y))
+					end
+					out[#out + 1] = string.rep("  ", depth) .. g.ClassName .. " " .. g.Name .. pos .. extra .. txt
+					walk(g, depth + 1)
+				end)
+				if not ok then out[#out + 1] = string.rep("  ", depth) .. "? 读不了 (属性抛错)" end
+			end
+		end
+		for _, t in ipairs(trees) do walk(t, 0) end
+		if trunc > 0 then out[#out + 1] = `…还有 {trunc} 个没列 (行数上限 20000)` end
+		return out, n
+	end
 	feature{ kind = "page", id = "log", tab = "志" }
 	feature{ kind = "text", key = "log_status", label = `开 录制 后持续追加 {LOGFILE} (默认24MB自动切片)` }
 	-- 145: 报告只留这一个按钮 (原来三个按钮都调同一个 dumpNow: 写 selfblox_dump.txt + 复制剪贴板)
 	-- 146: 不再先 logFns.scan(): 飞机那段出报告时自己会扫一遍 (planeLines), 原来按一下扫两遍
 	feature{ kind = "btn", label = "写报告", w = 1, fn = function() if dumpNow then dumpNow() end end }
+	-- 149 抓界面: 按一下把当前整棵界面连文字写进日志 (截图拼不全); 抓完直接把 Selfblox_log.txt 末尾那段发来就行
+	feature{ kind = "btn", label = "抓界面", w = 1, fn = function()
+		local lines, n = grabUi()
+		if not lines then say("log_status", `抓界面失败: {tostring(n)}`); return end
+		initLog()
+		writeLog(`\n── 界面全抓 {os.date("%Y-%m-%d ")}{clock(true)} 共 {n} 个 ──\n` .. table.concat(lines, "\n") .. "\n", false)
+		say("log_status", `抓界面: {n} 个物件已写进 {LOGFILE}`)
+	end }
 	feature{ kind = "num", key = "logint", def = 2, label = "间隔s" }
 	feature{ kind = "num", key = "logmax", def = 0, label = "上限KB(0自动)" }
 	feature{ key = "rec", save = "rec", label = "录制", loop = logTick, every = function() return math.max(0.2, nn(S.logint)) end,
