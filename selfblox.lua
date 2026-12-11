@@ -3057,7 +3057,7 @@ end)();
 		--    + 界面武器项的 size), 不再只认 0.4 秒窗口里掉过的; ② 重放走不了要把原因写进状态行 (重放×(原因)), getconnections 不行就按常量表找
 		--    Weapons 的处理函数 (同时认识 rearmed 和开火动词的) 重放; ③ 游戏说在空中就不再问服务器 (25 次全拒, 白烧 3 次额度还锁死), 落地 / 没存档才问;
 		--    ④ 形钉计数改成「现在钉着 / 累计钉过」, 形状行低于目标的排前面 + 按名汇总, 漏钉的不再被按名字排序埋掉。
-		local KIND = { missile = "wmissile", missiles = "wmissile", gun = "wammo", guns = "wammo", gunpod = "wammo", rocketpod = "wammo", rockets = "wammo", rocket = "wammo", bomb = "wbomb", bombs = "wbomb" } -- 设计表里的 kind → 哪个开关管它 (火箭巢算子弹; 复数形式真机没见过, 备着)
+		local KIND_SW = { missile = "wmissile", missiles = "wmissile", gun = "wammo", guns = "wammo", gunpod = "wammo", rocketpod = "wammo", rockets = "wammo", rocket = "wammo", bomb = "wbomb", bombs = "wbomb" } -- 设计表里的 kind → 哪个开关管它 (火箭巢算子弹; 复数形式真机没见过, 备着)。148 重构: 不叫 KIND —— 外面同名的 KIND 是控件分发表 (toggle/hold/btn/…), 同名遮蔽过
 		local SUB = { "wmissile", "wammo", "wbomb" } -- 三个分开关; 总开关 wall = 三个都开
 		local KEYS = { "ammo", "rounds", "magazine", "clip", "shots", "heat", "overheat", "missiles", "bombs" } -- 探针认「弹药数字可能在这张表里」
 		local own, pinned, notes, noteN = nil, {}, {}, {} -- 自己发出去的 Design 解码结果 / GC 里认成同一份的表 / 探针 + 诊断输出 (每种一行; noteN[行] = 探针数到几张表都是这个样)
@@ -3189,9 +3189,9 @@ end)();
 			local sw
 			for _, r in ipairs(rawget(own or {}, "radials") or {}) do
 				local sz, kd = type(r) == "table" and rawget(r, "size"), type(r) == "table" and rawget(r, "kind")
-				if type(sz) == "string" and kd and KIND[kd] then
+				if type(sz) == "string" and kd and KIND_SW[kd] then
 					local ns = norm(sz)
-					if ns ~= "" and (nw == ns or nw:find(ns, 1, true)) then sw = KIND[kd]; break end
+					if ns ~= "" and (nw == ns or nw:find(ns, 1, true)) then sw = KIND_SW[kd]; break end
 				end
 			end
 			if not sw then
@@ -3244,7 +3244,7 @@ end)();
 		local function hudOK(r) -- 名字说不上来的叶子: 最大值得跟界面上某个同类武器见过的最大数一样才录用 (界面上没有武器项时没得比, 照样录用)
 				if next(uiItems) == nil then return true end
 				for key, mx in pairs(uiMax) do
-						if KIND[key:match("^([^:]+)") or ""] == r.sw and mx == r.max then return true end
+						if KIND_SW[key:match("^([^:]+)") or ""] == r.sw and mx == r.max then return true end
 				end
 				return false
 		end
@@ -3345,7 +3345,7 @@ end)();
 						local r = e.r
 						if r.sw and not r.noisy and not r.dead then
 								for key, v in pairs(c) do
-										if KIND[key:match("^([^:]+)") or ""] == r.sw and v == e.prev and uiMax[key] and uiMax[key] > r.max then r.max = uiMax[key] end
+										if KIND_SW[key:match("^([^:]+)") or ""] == r.sw and v == e.prev and uiMax[key] and uiMax[key] > r.max then r.max = uiMax[key] end
 								end
 						end
 				end
@@ -3419,7 +3419,7 @@ end)();
 				for k, sw in pairs(GAME_SW) do nameSwMap[k] = sw end
 				for _, r in ipairs(rawget(own or {}, "radials") or {}) do
 					if type(r) == "table" then
-						local sw = KIND[rawget(r, "kind")]
+						local sw = KIND_SW[rawget(r, "kind")]
 						if sw then
 							for _, k in ipairs({ "kind", "size" }) do
 								local x = rawget(r, k)
@@ -3430,7 +3430,7 @@ end)();
 				end
 				for key in pairs(uiItems) do -- 界面武器项 "kind:size" 的 size 就是游戏的叫法 (真机: rockets:hydra)
 					local kd, sz = key:match("^([^:]+):(.+)$")
-					local sw = kd and KIND[kd]
+					local sw = kd and KIND_SW[kd]
 					if sw and sz then nameSwMap[norm(sz)] = sw end
 				end
 			end
@@ -3593,7 +3593,7 @@ end)();
 								if ok and sig then
 										local ok2 = pcall(sig.Connect, sig, function()
 											if not (F.wmissile or F.wammo or F.wbomb) then return end
-											local sw = KIND[key:match("^([^:]+)") or ""]
+											local sw = KIND_SW[key:match("^([^:]+)") or ""]
 											if sw and F[sw] then pcall(learnWalk, sw) end
 										end)
 										if ok2 then uiWatched[c] = true end
@@ -3733,7 +3733,7 @@ end)();
 		local function apply() -- 每帧: 钉住的表拉回「什么都没丢」
 			for _, t in ipairs(pinned) do
 				for _, r in ipairs(rawget(t, "radials") or {}) do
-					local k = type(r) == "table" and KIND[rawget(r, "kind")]
+					local k = type(r) == "table" and KIND_SW[rawget(r, "kind")]
 					if k and F[k] and rawget(r, "lostMask") ~= nil then rawset(r, "lostMask", nil); wr += 1 end
 				end
 				local osec = rawget(rawget(own, "fuselage") or {}, "sections")
@@ -3805,7 +3805,7 @@ end)();
 						-- 界面当裁判: 开关开着的武器, 界面数字低于见过的最大值、连着 2 秒没回来 → 重放游戏自己的 "rearmed" 处理 (6 秒一次)
 						local short = false
 						for k, v in pairs(uiCounts(true)) do
-								local sw = KIND[k:match("^([^:]+)") or ""]
+								local sw = KIND_SW[k:match("^([^:]+)") or ""]
 								if sw and F[sw] and uiMax[k] and v < uiMax[k] then short = true end
 						end
 						for k, v in pairs(lineCounts()) do -- 143: PlaneFlightHud/Weapons 那一行里的数字
