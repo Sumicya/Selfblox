@@ -33,7 +33,11 @@ local logFns = {
 }
 -- 151 抓参数: 假设计表 (跟真机 Design JSON 同形, 改后可置 nil 测「还没抓到」)
 local design = {
-	wings = { { wing = { rootChord = 4.95, taper = 0.4, sweep = -25 }, controls = { { kind = "aileron", travel = 20 } } } },
+	wings = {
+		{ wing = { rootChord = 4.95, taper = 0.4, sweep = -25 }, controls = { { kind = "aileron", travel = 20 } } },
+		{ wing = { rootChord = 3.162 }, controls = {} },
+	},
+	tail = { finSize = 0.045, finSweep = 32 },
 	radials = { { kind = "gun", size = "mg151" } },
 	payloadPosition = 0.38894612934496603,
 }
@@ -163,11 +167,13 @@ do
 	local gp = feat("抓参数")
 	gp.fn()
 	local ptxt = files["Selfblox_log.txt"] or ""
-	check("B21 抓参数: 设计表梳成名 = 值写进日志 (路径带下标, 数字 4 位有效)", has(ptxt, "── 页面参数") and has(ptxt, "wings[1].wing.rootChord = 4.95") and has(ptxt, "wings[1].wing.sweep = -25") and has(ptxt, "wings[1].controls[1].kind = aileron") and has(ptxt, "radials[1].size = mg151") and has(ptxt, "payloadPosition = 0.3889"), ptxt:sub(-260))
+	check("B21 抓参数: 设计表梳成名 = 值写进日志 (路径带下标, 数字 4 位有效, 空表留 {} 行)", has(ptxt, "── 页面参数") and has(ptxt, "wings[1].wing.rootChord = 4.95") and has(ptxt, "wings[1].wing.sweep = -25") and has(ptxt, "wings[1].controls[1].kind = aileron") and has(ptxt, "wings[2].controls = {}") and has(ptxt, "tail.finSweep = 32") and has(ptxt, "radials[1].size = mg151") and has(ptxt, "payloadPosition = 0.3889"), ptxt:sub(-260))
 	check("B22 抓参数: 状态行报行数, 按一下只说这一句", has(said.log_status or "", "抓参数: ") and take() == "say|log_status", said.log_status)
+	check("B23 抓参数: 末尾附原始 JSON, 参数永不漏", has(ptxt, "原始 JSON") and has(ptxt, '{"rec":'), ptxt:sub(-120))
+	local beforeFail = #ptxt
 	design = nil
 	gp.fn()
-	check("B23 还没抓到设计: 不炸, 状态行教怎么办", has(said.log_status or "", "还没抓到设计") and has(said.log_status or "", "滑条"), said.log_status)
+	check("B24 还没抓到设计: 不炸, 状态行教怎么办, 日志里也留痕", has(said.log_status or "", "还没抓到设计") and has(said.log_status or "", "滑条") and #files["Selfblox_log.txt"] > beforeFail and has(files["Selfblox_log.txt"], "没抓到设计"), said.log_status)
 	design = { wings = { { wing = { rootChord = 4.95 } } } }
 end
 

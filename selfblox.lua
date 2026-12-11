@@ -16,7 +16,7 @@
 -- 结构:  九页各自包在 (function() ... end)(); 里。Luau 一个函数里同时在作用域内的局部变量最多 200 个, 超了整份脚本编译失败、loadstring 返回 nil (140 就是这么没菜单的);
 --        包起来后主块只占一百出头, 每一页自己也有八九十个的余量。新加代码别往主块顶格塞 local; 提交前跑 tools/compilecheck.py (-O0/-O1/-O2 三档都要编得过)。
 
-local VERSION = "26.12.11.3.151" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
+local VERSION = "26.12.11.4.152" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -1579,7 +1579,7 @@ end)();
 				local v = t[k]
 				local p = if type(k) == "number" then `{path}[{k}]` elseif path == "" then tostring(k) else `{path}.{k}`
 				if type(v) == "table" then
-					if next(v) ~= nil then walk(v, p) end
+					if next(v) ~= nil then walk(v, p) else n += 1; out[#out + 1] = p .. " = {}" end -- 152: 空表也留一行, 免得像"没这个参数"
 				else
 					n += 1
 					out[#out + 1] = `{p} = {fmtVal(v)}`
@@ -1592,10 +1592,16 @@ end)();
 	end
 	feature{ kind = "btn", label = "抓参数", w = 1, fn = function()
 		local d = logFns.ownDesign and logFns.ownDesign()
-		if type(d) ~= "table" then say("log_status", "抓参数: 还没抓到设计 (动一下任意滑条, 游戏就会把设计发过来)"); return end
+		if type(d) ~= "table" then
+			initLog()
+			writeLog(`\n── 页面参数 {os.date("%Y-%m-%d ")}{clock(true)}: 没抓到设计 ──\n先动一下任意滑条 (游戏会把设计发过来), 再按「抓参数」; 按了这段还是这样就把日志发来。\n`, false)
+			say("log_status", "抓参数: 还没抓到设计 (动一下任意滑条, 游戏就会把设计发过来)")
+			return
+		end
 		local lines = fmtDesign(d)
+		local okj, js = pcall(Http.JSONEncode, Http, d)
 		initLog()
-		writeLog(`\n── 页面参数 {os.date("%Y-%m-%d ")}{clock(true)} 共 {#lines} 行 ──\n` .. table.concat(lines, "\n") .. "\n", false)
+		writeLog(`\n── 页面参数 {os.date("%Y-%m-%d ")}{clock(true)} 共 {#lines} 行 ──\n` .. table.concat(lines, "\n") .. "\n原始 JSON (全量, 防漏): " .. (if okj then js else "(JSONEncode 报错)") .. "\n", false)
 		say("log_status", `抓参数: {#lines} 行已写进 {LOGFILE}`)
 	end }
 	feature{ kind = "btn", label = "写报告", w = 1, fn = function() if dumpNow then dumpNow() end end }
@@ -4326,7 +4332,22 @@ end)();
 			return true
 		end
 		logFns.probe = function() probe(); toast(`探针 {#notes} 行 → 本页开「录明细」看 weap, 或点「写报告」`) end
-		logFns.ownDesign = function() return own end -- 151 抓参数: 最新 Design JSON 解码表交给志页梳成 名 = 值
+		logFns.ownDesign = function() -- 152 抓参数: 钩子收下的 Design 优先; 没有就扫 GC 找游戏在读的设计表 (只认唯一候选, 认不准让玩家动滑条)
+			if own then return own end
+			if not getgc then return nil end
+			local ok, gc = pcall(getgc, true)
+			if not ok or type(gc) ~= "table" then return nil end
+			local found, n = nil, 0
+			for k, v in pairs(gc) do
+				local o = if type(v) == "table" then v else (if type(k) == "table" then k else nil)
+				if o and not ownTbl[o] and rawget(o, "wings") and rawget(o, "radials") and rawget(o, "payloadPosition") then
+					n += 1
+					if n > 1 then return nil end
+					found = o
+				end
+			end
+			return found
+		end
 		feature{ kind = "btn", label = "补弹", fn = function() rearmNow(true) end } -- 146: 按一下只问一次服务器 (144 并进来的「先重放再问服务器」是同一个补弹跑两遍)
 		feature{ kind = "text", key = "weap_status", label = "挂武器的飞机起飞后开开关; 没反应就去 志 页开 武器诊断 开一炮, 再点 写报告", init = hook, off = function() ncDel("weap") end }
 		feature{ kind = "dump", key = "weap", dump = function()
