@@ -16,7 +16,7 @@
 -- 结构:  九页各自包在 (function() ... end)(); 里。Luau 一个函数里同时在作用域内的局部变量最多 200 个, 超了整份脚本编译失败、loadstring 返回 nil (140 就是这么没菜单的);
 --        包起来后主块只占一百出头, 每一页自己也有八九十个的余量。新加代码别往主块顶格塞 local; 提交前跑 tools/compilecheck.py (-O0/-O1/-O2 三档都要编得过)。
 
-local VERSION = "26.12.11.4.152" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
+local VERSION = "26.12.11.4.153" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -1589,6 +1589,35 @@ end)();
 		walk(d, "")
 		if n >= 4000 then out[#out + 1] = "…还有没列的 (行数上限 4000)" end
 		return out
+	end
+	local autoPrev -- 153: 上次自动抓到的参数 (path = 值), 跟这次做差
+	logFns.autoParams = function(d) -- 153 自动抓参数: 游戏每发一份设计 (动一下滑条) 自动记「改了哪几处」+ 全量 name = 值, 不用按按钮
+		if type(d) ~= "table" then return end
+		local lines = fmtDesign(d)
+		local flat = {}
+		for _, l in ipairs(lines) do
+			local k, v = l:match("^(.-) = (.*)$")
+			if k then flat[k] = v end
+		end
+		local first, diff = autoPrev == nil, {}
+		for k, v in pairs(flat) do
+			local o = autoPrev and autoPrev[k]
+			if not first and o ~= v then diff[#diff + 1] = `  {k}: {o or "(新)"} → {v}` end
+		end
+		if not first then
+			for k, v in pairs(autoPrev) do
+				if flat[k] == nil then diff[#diff + 1] = `  {k}: {v} → (删)` end
+			end
+			table.sort(diff)
+		end
+		autoPrev = flat
+		initLog()
+		if not first and #diff == 0 then
+			writeLog(`页面参数(自动) {clock(true)}: 跟上次一样 (又发了一遍)\n`, false)
+			return
+		end
+		local what = if first then "首次" else `跟上次比改 {#diff} 处`
+		writeLog(`\n── 页面参数(自动) {os.date("%Y-%m-%d ")}{clock(true)} {what} ──\n` .. (#diff > 0 and (table.concat(diff, "\n") .. "\n") or "") .. table.concat(lines, "\n") .. "\n", false)
 	end
 	feature{ kind = "btn", label = "抓参数", w = 1, fn = function()
 		local d = logFns.ownDesign and logFns.ownDesign()
@@ -3777,8 +3806,11 @@ end)();
 		end
 		local function onCall(self, m, ...)
 				if self.Name == "Design" then
-						local ok, d = pcall(Http.JSONDecode, Http, (...))
-						if ok and type(d) == "table" and type(rawget(d, "radials")) == "table" then own = d; ownTbl[d] = true; dirty = true; table.clear(lineMap) end
+					local ok, d = pcall(Http.JSONDecode, Http, (...))
+					if ok and type(d) == "table" then
+						local f = logFns.autoParams; if f then pcall(f, d) end -- 153: 每份设计发出去都自动记参数 + 跟上次的差 (不用按「抓参数」)
+						if type(rawget(d, "radials")) == "table" then own = d; ownTbl[d] = true; dirty = true; table.clear(lineMap) end
+					end
 				elseif self.Name == "Weapons" and m == "FireServer" then
 						local v = (...)
 						local sw = type(v) == "string" and LEARN_SW[v]

@@ -174,6 +174,14 @@ do
 	design = nil
 	gp.fn()
 	check("B24 还没抓到设计: 不炸, 状态行教怎么办, 日志里也留痕", has(said.log_status or "", "还没抓到设计") and has(said.log_status or "", "滑条") and #files["Selfblox_log.txt"] > beforeFail and has(files["Selfblox_log.txt"], "没抓到设计"), said.log_status)
+	-- 153 自动抓参数: 游戏每发一份设计自动记参数 + 跟上次的差 (不用按按钮)
+	logFns.autoParams({ wings = { { wing = { rootChord = 6, sweep = -25 }, controls = { { kind = "flap", travel = 0, flapTravel = 60 } } } }, tail = { finSweep = 32 }, radials = {}, payloadPosition = 0.3889 })
+	local atxt = files["Selfblox_log.txt"] or ""
+	check("B25 自动抓参数: 首发写「页面参数(自动)·首次」+ 全量 name = 值 (空表留行)", has(atxt, "页面参数(自动)") and has(atxt, "首次") and has(atxt, "wings[1].wing.rootChord = 6") and has(atxt, "tail.finSweep = 32") and has(atxt, "radials = {}"), atxt:sub(-200))
+	logFns.autoParams({ wings = { { wing = { rootChord = 6, sweep = -20 }, controls = { { kind = "flap", travel = 0, flapTravel = 30 } } } }, tail = { finSweep = 32 }, radials = {}, payloadPosition = 0.3889 })
+	logFns.autoParams({ wings = { { wing = { rootChord = 6, sweep = -20 }, controls = { { kind = "flap", travel = 0, flapTravel = 30 } } } }, tail = { finSweep = 32 }, radials = {}, payloadPosition = 0.3889 })
+	local atxt2 = files["Selfblox_log.txt"] or ""
+	check("B26 自动抓参数: 改了报「跟上次比改 N 处」逐行 old → new; 重发一模一样只留一行", has(atxt2, "跟上次比改 2 处") and has(atxt2, "wings[1].wing.sweep: -25 → -20") and has(atxt2, "wings[1].controls[1].flapTravel: 60 → 30") and has(atxt2, "跟上次一样"), atxt2:sub(-300))
 	design = { wings = { { wing = { rootChord = 4.95 } } } }
 end
 
