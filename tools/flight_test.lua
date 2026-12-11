@@ -137,6 +137,7 @@ local function newWorld(o)
 			position = not W.cfOnly and vec3(W.pos[1], W.pos[2], W.pos[3]) or nil,
 			velocity = not W.noVel and vec3(f[1] * W.speed, f[2] * W.speed, f[3] * W.speed) or nil,
 			rotation = not W.noRot and planeCF(W.pos) or nil, [W.omk] = vec3(0, 0, 0),
+			throttle = W.throttle, -- 155: 油门 = 输入 (游戏读它, 不重写; 真机存档样张带 throttle 0..1)
 		}
 		W.aero = {
 			alpha = 0.05, beta = 0.01, p = 0, q = 0, r = 0, bank = W.gb * W.bankK, pitch = 0.1, heading = 1.2,
@@ -203,6 +204,7 @@ local function newWorld(o)
 			W.gb = math.atan2(dot(c.x, u2), dot(c.y, u2))
 			W.f0 = { -c.z[1], -c.z[2], -c.z[3] }
 		end
+		if type(W.mirror.throttle) == "number" then W.throttle = W.mirror.throttle end -- 155: 游戏读活表油门字段当输入 (假设, 待真机验证)
 		W.speed += W.engine * W.throttle * dt
 		for i = 1, 3 do W.pos[i] += W.f0[i] * W.speed * dt end
 		for name, tk in pairs(W.tanks) do
@@ -339,7 +341,7 @@ end
 local WRAP = table.concat({
 	"return function(P)",
 	"local F, S, W, feature, ownTbl, ncAdd, ncDel, toast, fmt, nn, on, me, workspace, RS, warn, logFns = P.F, P.S, P.W, P.feature, P.ownTbl, P.ncAdd, P.ncDel, P.toast, P.fmt, P.nn, P.on, P.me, P.workspace, P.RS, P.warn, P.logFns",
-	"local os, getgc, typeof, Vector3, CFrame = P.os, P.getgc, P.typeof, P.Vector3, P.CFrame",
+		"local os, getgc, typeof, Vector3, CFrame, VIM, Enum = P.os, P.getgc, P.typeof, P.Vector3, P.CFrame, P.VIM, P.Enum",
 	"local require, hookfunction, newcclosure, debug = P.require, P.hookfunction, P.newcclosure, P.debug or debug",
 	"local scan, envSummary, uiSummary, gcProbe, envKey, tot, fmtEntry = function() end, function() return {} end, function() return {} end, function() return {} end, function() return '' end, function() return 0 end, function() end",
 	"local CAP, planes, remotes, sent, got, hadLoading, needRescan = 2000, P.planes or {}, {}, {}, {}, false, false",
@@ -364,7 +366,7 @@ local function newCase(o)
 	local W = newWorld(o)
 	W.makeTables(); W.write(); W.makeGC()
 	local F, S, WUI, FEATS, warns, toasts = {}, {}, {}, {}, {}, {}
-	local handler, hookMask, logs = nil, nil, {} -- 154: 钩子掩码 (FireServer/InvokeServer 都要挂) + 飞测写日志的收集箱
+	local handler, hookMask, logs, keys = nil, nil, {}, {} -- 154: 钩子掩码 (FireServer/InvokeServer 都要挂) + 飞测写日志的收集箱; 155: VIM 按键记录
 	local function feature(e)
 		local k = e.kind or "toggle"
 		if k == "toggle" then F[e.key] = e.def == true
@@ -380,6 +382,8 @@ local function newCase(o)
 		F = F, S = S, W = WUI, feature = feature, ownTbl = setmetatable({}, { __mode = "k" }),
 		ncAdd = function(_, mask, fn) handler = fn; hookMask = mask; return true end, ncDel = function() handler = nil end,
 		logFns = { initLog = function() end, writeLog = function(s) logs[#logs + 1] = s end },
+		VIM = { SendKeyEvent = function(_, down, key, rep, inst) keys[#keys + 1] = { down = down, key = tostring(key), rep = rep } end }, -- 155: 真键盘油门键
+		Enum = { KeyCode = setmetatable({}, { __index = function(_, k) return k end }) },
 		toast = function(m) toasts[#toasts + 1] = m end, fmt = fmt, nn = nn, on = function() end,
 		me = { FindFirstChildOfClass = function() return nil end }, workspace = { GetChildren = function() return {} end },
 		RS = { DescendantAdded = {}, FindFirstChild = function(_, name, rec) return (name == "Damage" and rec) and W.dmgScript or nil end },
@@ -389,7 +393,7 @@ local function newCase(o)
 		os = { clock = function() return W.simT end, date = function() return "1970-01-01 00:00:00" end }, getgc = function(inc) return inc and W.gcTrue or W.gcFalse end,
 		typeof = myTypeof, Vector3 = Vector3, CFrame = CFrame,
 	})
-	local C = { W = W, F = F, S = S, FEATS = FEATS, warns = warns, toasts = toasts, logs = logs }
+	local C = { W = W, F = F, S = S, FEATS = FEATS, warns = warns, toasts = toasts, logs = logs, keys = keys }
 	function C.mask() return hookMask end -- 154: 存档钩子挂的掩码 (真机 log-5: 只挂 InvokeServer 时收不到 FireServer 存档)
 	function C.feat(key, kind)
 		for _, e in ipairs(FEATS) do
@@ -539,34 +543,33 @@ do
 end
 
 do
-	print("C 按住加速 (气动表是输入)")
-	local C = newCase({ throttle = 0 })
+	print("C 按住加速/减速 (155: 真键盘油门键 + 油门字段当输入; 表每帧被游戏重写 = 真机同款)")
+	local C = newCase({ throttle = 0, engine = 200, aeroIn = false }) -- aeroIn=false: 游戏每帧重写两张表 (真机 v135/155 观察到的), 写输出必被盖
 	local W = C.W
 	C.hold("paccel", true)
 	C.claim()
+	C.run(3) -- 认表比按键晚一两帧: 等活表立起来, 油门字段才钉得到
+	check("C1 按住加速: 真键盘按住 W, 活表油门拉满 (量程 0..1)", #C.keys >= 1 and C.keys[1].down == true and C.keys[1].key == "W" and W.mirror.throttle == 1, tostring(W.mirror.throttle))
 	local v1 = W.speed
 	C.run(60)
-	check("C1 按住 1 秒 +200", near(W.speed - v1, 200, 0.01), d2(W.speed - v1))
-	check("C2 头行显示按住加速=true", C.has("按住加速=true"))
+	check("C2 油门=1 跑 1 秒: 速度 + 发动机加速度 200", near(W.speed - v1, 200, 0.01), d2(W.speed - v1))
+	check("C3 头行显示按住加速=true", C.has("按住加速=true"))
 	C.hold("paccel", false)
 	local v2 = W.speed
 	C.run(60)
-	check("C3 松开不再加速", near(W.speed, v2, 1e-9))
-	check("C4 头行显示按住加速=false", C.F.paccel == false and C.has("按住加速=false"))
+	check("C4 松开: 键抬起 + 油门回到按前的 0, 不再加速", C.keys[#C.keys].down == false and W.mirror.throttle == 0 and near(W.speed, v2, 1e-9), tostring(W.mirror.throttle))
+	check("C5 头行显示按住加速=false", C.F.paccel == false and C.has("按住加速=false"))
 	C.hold("paccel", true)
-	C.S.pthrust = 1e9
+	C.hold("pdecel", true)
 	local v3 = W.speed
-	C.run(60)
-	check("C5 力度封顶 3000", near(W.speed - v3, 3000, 0.5), d2(W.speed - v3))
-	C.S.pthrust = -5
+	C.run(30)
+	check("C6 加速和减速一起按 = 不动 (键抬起, 油门复原)", C.keys[#C.keys].down == false and near(W.speed, v3, 1e-9), d2(W.speed - v3))
+	C.hold("paccel", false)
+	C.run(30)
 	local v4 = W.speed
 	C.run(60)
-	check("C6 负数 = 不加速", near(W.speed, v4, 1e-9))
-	C.S.pthrust = 200
-	C.hold("pdecel", true)
-	local v5 = W.speed
-	C.run(60)
-	check("C7 加速和减速一起按 = 不动", near(W.speed, v5, 1e-9))
+	check("C7 按住减速: 真键盘按住 S + 油门归零, 速度不涨", C.keys[#C.keys].down == true and C.keys[#C.keys].key == "S" and W.mirror.throttle == 0 and near(W.speed, v4, 1e-9), tostring(W.mirror.throttle))
+	check("C8 全程没有警告", #C.warns == 0, table.concat(C.warns, " / "))
 end
 
 do
@@ -618,10 +621,9 @@ do
 	check("E2 镜像的右翼真的朝下", dot(r, u) < -0.99 and math.abs(dot(up, u)) < 0.1, `右·铅垂 {d2(dot(r, u))} 上·铅垂 {d2(dot(up, u))}`)
 	C.hold("prollR", false)
 	C.hold("paccel", true)
-	local v1 = W.speed
 	C.run(60)
-	check("E3 按住加速 1 秒 +200", near(W.speed - v1, 200, 0.01), d2(W.speed - v1))
-	check("E4 速度沿机头方向", near(dot(norm({ W.mirror.velocity.X, W.mirror.velocity.Y, W.mirror.velocity.Z }), W.f0), 1, 1e-9))
+	check("E3 按住加速 (155 语义): 真键盘 W + 活表油门拉满 (不再写速度/挪位置)", C.keys[#C.keys].key == "W" and C.keys[#C.keys].down == true and W.mirror.throttle == 1, tostring(W.mirror.throttle))
+	check("E4 镜像速度没被脚本乱写, 仍沿机头方向", near(dot(norm({ W.mirror.velocity.X, W.mirror.velocity.Y, W.mirror.velocity.Z }), W.f0), 1, 1e-9))
 end
 
 do
@@ -690,7 +692,7 @@ do
 	local v, g, s0 = W.speed, W.gb, C.stat()
 	C.run(60)
 	local s1 = C.stat()
-	check("G1 写是写了 (气/速/姿/坡 各 60 次, 位置键 + CFrame 各 60 次)", s1.wrS - s0.wrS == 60 and s1.wrV - s0.wrV == 60 and s1.wrR - s0.wrR == 60 and s1.wrB - s0.wrB == 60 and s1.wrP - s0.wrP == 120, `气 {s1.wrS - s0.wrS} 速 {s1.wrV - s0.wrV} 姿 {s1.wrR - s0.wrR} 坡 {s1.wrB - s0.wrB} 移 {s1.wrP - s0.wrP}`)
+	check("G1 155: 加/减不再写输出 (气/速/移 = 0, 只打真键盘油门键); 翻滚照写 姿/坡 各 60", s1.wrS - s0.wrS == 0 and s1.wrV - s0.wrV == 0 and s1.wrP - s0.wrP == 0 and s1.wrR - s0.wrR == 60 and s1.wrB - s0.wrB == 60 and #C.keys >= 1 and C.keys[1].key == "W", `气 {s1.wrS - s0.wrS} 速 {s1.wrV - s0.wrV} 姿 {s1.wrR - s0.wrR} 坡 {s1.wrB - s0.wrB} 移 {s1.wrP - s0.wrP}`)
 	check("G2 但飞机没变 (被游戏覆盖)", near(W.speed, v, 1e-9) and near(W.gb, g, 1e-9))
 	check("G3 无警告", #C.warns == 0)
 end
@@ -712,7 +714,7 @@ do
 	local s2 = C.stat()
 	C.run(60)
 	local s3 = C.stat()
-	check("H5 加速: 速度只写镜像表和运动表各 60 次 (相机表没写); 位置: 镜像表 位置键 + CFrame 各 60, 运动表只有 CFrame 60 (它的位置换了坐标系, 绑不上)", s3.wrV - s2.wrV == 120 and s3.wrP - s2.wrP == 180, `速 {s3.wrV - s2.wrV} 移 {s3.wrP - s2.wrP}`)
+	check("H5 155: 加速不写 速/移 输出, 也不碰相机表 (只打真键盘 + 油门字段)", s3.wrV - s2.wrV == 0 and s3.wrP - s2.wrP == 0 and C.keys[#C.keys].key == "W" and W.mirror.throttle == 1, `速 {s3.wrV - s2.wrV} 移 {s3.wrP - s2.wrP}`)
 end
 
 do
@@ -736,7 +738,7 @@ do
 	check("I4 旧表不再被写 (速度 / 姿态 / 位置都不动)", oldMirror.velocity == oldV and oldCam.rotation == oldR and oldMirror.position == oldP)
 	local v1 = W.speed
 	C.run(60)
-	check("I5 加速作用在新飞机上", near(W.speed - v1, 200, 0.01), d2(W.speed - v1))
+	check("I5 155: 加速作用在新飞机上 (真键盘继续按, 新表油门字段钉满)", C.keys[#C.keys].key == "W" and W.mirror.throttle == 1, tostring(W.mirror.throttle))
 end
 
 do
@@ -802,7 +804,7 @@ do
 	C.hold("paccel", true)
 	local v0 = W.speed
 	C.run(60)
-	check("L3 按住加速 1 秒 +200 (speed 单位不同)", near(W.speed - v0, 200, 0.05), d2(W.speed - v0))
+	check("L3 155: 按住加速 = 真键盘 W + 油门拉满 (0..1 跟 speed 单位无关)", C.keys[#C.keys].key == "W" and W.mirror.throttle == 1, tostring(W.mirror.throttle))
 	local C4 = newCase({ bankK = -180 / math.pi, gb = 0.5, cam = true, camTurn = true, frameB = true, frameBFirst = true }) -- 排在最前面的是运动表和姿态歪了 90° 的相机表
 	C4.hold("prollR", true)
 	C4.claim()
@@ -872,49 +874,50 @@ do
 	check("O2 晚一帧的镜像表没有被丢掉", st.live == 2 and not dropped, `活表 {st.live} 丢过={tostring(dropped)}`)
 	local v = W.speed
 	C.run(60)
-	check("O3 加速照常", near(W.speed - v, 200, 0.01), d2(W.speed - v))
+	check("O3 155: 加速照常 (真键盘 W + 油门拉满)", C.keys[#C.keys].key == "W" and W.mirror.throttle == 1, tostring(W.mirror.throttle))
 end
 
 do
-	print("P 按住减速")
-	local C = newCase({ throttle = 0 })
+	print("P 按住减速 (155: 真键盘 S + 油门归零, 不写速度向量)")
+	local C = newCase({ throttle = 0, engine = 200, aeroIn = false })
 	local W = C.W
-	C.hold("pdecel", true)
+	C.hold("paccel", true)
 	C.claim()
+	C.run(60) -- 先把油门拉满、速度 +200
+	C.hold("paccel", false)
+	C.hold("pdecel", true)
 	local v1 = W.speed
 	C.run(60)
-	check("P1 按住 1 秒 -200", near(W.speed - v1, -200, 0.01), d2(W.speed - v1))
+	check("P1 按住减速: 真键盘按住 S + 油门归零, 速度不涨", C.keys[#C.keys].down == true and C.keys[#C.keys].key == "S" and W.mirror.throttle == 0 and near(W.speed, v1, 1e-9), tostring(W.mirror.throttle))
 	check("P2 头行显示按住减速=true", C.has("按住减速=true"))
 	C.hold("pdecel", false)
 	local v2 = W.speed
 	C.run(60)
-	check("P3 松开不再减速", near(W.speed, v2, 1e-9))
+	check("P3 松开: 键抬起, 速度照旧", C.keys[#C.keys].down == false and near(W.speed, v2, 1e-9))
 	C.hold("paccel", true)
 	C.hold("pdecel", true)
 	local v3 = W.speed
 	C.run(60)
 	check("P4 加速和减速一起按 = 不动", near(W.speed, v3, 1e-9))
 	C.hold("paccel", false)
-	C.run(600)
-	check("P5 减到 0 为止, 不会倒着飞", near(W.speed, 0, 1e-9), d2(W.speed))
+	local v4 = W.speed
+	C.run(60)
+	check("P5 155: 减速不写速度向量 (倒飞/截零那些老语义删了), 只把油门字段归零", W.mirror.throttle == 0 and near(W.speed, v4, 1e-9) and C.stat().wrV == 0, `速写 {C.stat().wrV}`)
 	local C2 = newCase({ throttle = 0, aeroIn = false, mirrorIn = true })
 	C2.hold("pdecel", true)
 	C2.claim()
-	local u1 = C2.W.speed
-	C2.run(60)
-	check("P6 镜像表是输入时也减速", near(C2.W.speed - u1, -200, 0.01), d2(C2.W.speed - u1))
+	C2.run(3)
+	check("P6 镜像表是输入时减速同样走输入 (真键盘 S + 油门 0)", C2.keys[#C2.keys].key == "S" and C2.W.mirror.throttle == 0, tostring(C2.W.mirror.throttle))
 	local C3 = newCase({ throttle = 0, spdK = 0.28 })
 	C3.hold("pdecel", true)
 	C3.claim()
-	local w1 = C3.W.speed
-	C3.run(60)
-	check("P7 气动表 speed 单位不同也减对", near(C3.W.speed - w1, -200, 0.05), d2(C3.W.speed - w1))
+	C3.run(3)
+	check("P7 speed 单位不同不影响 (油门 0..1 与单位无关)", C3.W.mirror.throttle == 0 and C3.keys[#C3.keys].key == "S")
 	local C4 = newCase({ throttle = 0, airborne = false })
 	C4.hold("pdecel", true)
 	C4.claim()
-	local x1 = C4.W.speed
-	C4.run(60)
-	check("P8 地面不减速", near(C4.W.speed, x1, 1e-9))
+	C4.run(3)
+	check("P8 155: 地面也打油门输入 (真键盘不分地空, 游戏自己管)", C4.keys[#C4.keys].key == "S" and C4.W.mirror.throttle == 0)
 end
 
 do
@@ -977,54 +980,12 @@ do
 	check("R3 候选还在等验证时再按不重复提示", #C.toasts == 1, tostring(#C.toasts))
 	local v = C.W.speed
 	C.run(60)
-	check("R4 立刻生效", near(C.W.speed - v, 200, 0.01), d2(C.W.speed - v))
+	check("R4 155: 立刻生效 —— 没活表也先打真键盘油门键, 活表一出油门字段就钉满", C.keys[#C.keys].key == "W" and C.W.mirror.throttle == 1, tostring(C.W.mirror.throttle))
 end
 
 do
-	print("S 挪位置 (位置表是输入: 游戏只是「位置 += 速度·dt」)")
-	local C = newCase({ throttle = 0, posIn = true, aeroIn = false })
-	local W = C.W
-	C.hold("paccel", true)
-	C.claim()
-	local p0, f0, v0, s0 = { W.pos[1], W.pos[2], W.pos[3] }, W.f0, W.speed, C.stat()
-	C.run(60)
-	local d = { W.pos[1] - p0[1], W.pos[2] - p0[2], W.pos[3] - p0[3] }
-	check("S1 加速 1 秒: 航向上多走 200 格", near(dot(d, f0) - v0, 200, 1), d2(dot(d, f0) - v0))
-	check("S2 表里的速度没变 (只挪了位置)", near(W.speed, v0, 1e-9))
-	check("S3 位置键 + CFrame 各写了 60 次", C.stat().wrP - s0.wrP == 120)
-	C.run(120)
-	check("S4 头行的实速 ≈ 500 (300 + 200; 头行那个数是平滑过的)", math.abs(C.stat().vNow - 500) < 1, tostring(C.stat().vNow))
-	local C2 = newCase({ throttle = 0, posIn = true, aeroIn = false })
-	C2.hold("pdecel", true)
-	C2.claim()
-	local q0, g0, u0 = { C2.W.pos[1], C2.W.pos[2], C2.W.pos[3] }, C2.W.f0, C2.W.speed
-	C2.run(60)
-	local e = { C2.W.pos[1] - q0[1], C2.W.pos[2] - q0[2], C2.W.pos[3] - q0[3] }
-	check("S5 减速 1 秒: 航向上少走 200 格", near(dot(e, g0) - u0, -200, 1), d2(dot(e, g0) - u0))
-	local C3 = newCase({ throttle = 0, posIn = true, aeroIn = false })
-	C3.S.pthrust = 3000
-	C3.hold("pdecel", true)
-	C3.claim()
-	local r0, h0, w0 = { C3.W.pos[1], C3.W.pos[2], C3.W.pos[3] }, C3.W.f0, C3.W.speed
-	C3.run(60)
-	local f = { C3.W.pos[1] - r0[1], C3.W.pos[2] - r0[2], C3.W.pos[3] - r0[3] }
-	check("S6 力度再大也只减掉九成: 飞机还往前飞, 不倒着走", near(dot(f, h0), w0 * 0.1, 1), d2(dot(f, h0)))
-	local C4 = newCase({ throttle = 0, posIn = "cf", cfOnly = true, aeroIn = false }) -- 位置只存在 CFrame 里
-	C4.hold("paccel", true)
-	C4.claim()
-	local a0, k0, m0, s4 = { C4.W.pos[1], C4.W.pos[2], C4.W.pos[3] }, C4.W.f0, C4.W.speed, C4.stat()
-	C4.run(60)
-	local g = { C4.W.pos[1] - a0[1], C4.W.pos[2] - a0[2], C4.W.pos[3] - a0[3] }
-	check("S7 位置只存在 CFrame 里: 照样挪, 一次只挪一份 (60 次)", near(dot(g, k0) - m0, 200, 1) and C4.stat().wrP - s4.wrP == 60 and C4.hasIn(C4.lines(), "位置=CFrame:rotation"), `多走 {d2(dot(g, k0) - m0)} 移 {C4.stat().wrP - s4.wrP}`)
-	local C5 = newCase({ throttle = 0, posIn = true, noVel = true, aeroIn = false }) -- 表里没有速度: 方向拿存档的
-	C5.hold("paccel", true)
-	C5.claim()
-	local b0, n0, o0, s5 = { C5.W.pos[1], C5.W.pos[2], C5.W.pos[3] }, C5.W.f0, C5.W.speed, C5.stat()
-	C5.run(60)
-	local h = { C5.W.pos[1] - b0[1], C5.W.pos[2] - b0[2], C5.W.pos[3] - b0[3] }
-	check("S8 表里没有速度: 拿存档的速度方向挪, 不写速度", near(dot(h, n0) - o0, 200, 1) and C5.stat().wrV - s5.wrV == 0, d2(dot(h, n0) - o0))
+	-- 155: S 段 (加/减挪位置) 删了 —— 那条路只动镜头, 换成真键盘油门键 (C/P 段) + 左右移还有 F 段
 end
-
 do
 	print("T 飞机不损坏")
 	local C = newCase()
@@ -1274,24 +1235,25 @@ do
 end
 
 do
-	print("E 154: 存档走 FireServer 也认 + 飞测 8s")
+	print("W 154/155: 存档走 FireServer 也认 + 飞测 8s + 真键盘油门")
 	local C = newCase({ cam = true })
-	check("E1 存档钩子 InvokeServer 和 FireServer 都挂 (真机 log-5: flight save 走 FireServer, 只挂 InvokeServer → 活表 0 → 加减速全瞎)", C.mask() ~= nil and C.mask().FireServer == true and C.mask().InvokeServer == true)
+	check("W1 存档钩子 InvokeServer 和 FireServer 都挂 (真机 log-5: flight save 走 FireServer, 只挂 InvokeServer → 活表 0 → 加减速全瞎)", C.mask() ~= nil and C.mask().FireServer == true and C.mask().InvokeServer == true)
 	C.setToggle("pfuel", true)
 	C.hold("paccel", true) -- 按住飞行钮: 存档那一刻整遍扫 GC (A2 同款流程)
 	C.fire("flight", "save", { state = C.W.saveState(), plane = "Trainer copy 2", slot = 12 })
 	C.run(2)
 	local st = C.stat()
-	check("E2 FireServer 存档也扫出活表 (加减速有表可写)", st.scans >= 1 and st.live == 3, `扫描 {st.scans} 活表 {st.live}`)
+	check("W2 FireServer 存档也扫出活表", st.scans >= 1 and st.live == 3, `扫描 {st.scans} 活表 {st.live}`)
+	check("W2b 按住加速先打真键盘油门键 (不需要活表)", #C.keys >= 1 and C.keys[1].down == true and C.keys[1].key == "W")
 	C.hold("paccel", false)
 	local btn
 	for _, e in ipairs(C.FEATS) do if e.label == "飞测 8s" then btn = e end end
-	check("E3 飞测按钮在 (计时采样, 不挡 flightOn)", btn ~= nil)
+	check("W3 飞测按钮在 (计时采样, 不挡 flightOn)", btn ~= nil)
 	btn.fn()
 	C.run(60 * 9) -- 采 8 秒出结果
 	local logged = table.concat(C.logs, "\n")
-	check("E4 飞测到点写日志: 速度和转弯率都有数", logged:find("飞测", 1, true) ~= nil and logged:find("样本", 1, true) ~= nil and logged:find("速度", 1, true) ~= nil and logged:find("转弯率", 1, true) ~= nil, (logged:gsub("\n", " | ")):sub(-170))
-	check("E5 飞测不惊动警告", #C.warns == 0, table.concat(C.warns, " / "))
+	check("W4 飞测到点写日志: 速度和转弯率都有数", logged:find("飞测", 1, true) ~= nil and logged:find("样本", 1, true) ~= nil and logged:find("速度", 1, true) ~= nil and logged:find("转弯率", 1, true) ~= nil, (logged:gsub("\n", " | ")):sub(-170))
+	check("W5 全程不惊动警告", #C.warns == 0, table.concat(C.warns, " / "))
 end
 
 print(string.format("flight self-test: %d ok, %d FAIL", okN, failN))

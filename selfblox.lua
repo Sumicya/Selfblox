@@ -16,7 +16,7 @@
 -- 结构:  九页各自包在 (function() ... end)(); 里。Luau 一个函数里同时在作用域内的局部变量最多 200 个, 超了整份脚本编译失败、loadstring 返回 nil (140 就是这么没菜单的);
 --        包起来后主块只占一百出头, 每一页自己也有八九十个的余量。新加代码别往主块顶格塞 local; 提交前跑 tools/compilecheck.py (-O0/-O1/-O2 三档都要编得过)。
 
-local VERSION = "26.12.11.4.154" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
+local VERSION = "26.12.11.4.155" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -2506,7 +2506,45 @@ end)();
 			tankStale = true -- 143: 新飞机可能换一批油箱表: 下一步重走一遍候选 (分帧, 不卡)
 		end
 	end
+	-- 155 加/减速 = 打真实输入。弃用写速度 (135 真机: 模拟器每帧算出来, 写进去就被盖) 和挪位置
+	--   (155 真机原话「挪位置也没用啊只在摄像机里变」) —— 那都是输出, 不是输入。
+	--   主: VIM 按住游戏里的油门键 (键名可改: 存档加字符串键 ackey / deckey, 默认 W / S);
+	--   辅: 活表油门字段拉满/归零 (量程 0..1, 存档样张), 按住钉住、松开回到按之前的值。
+	local thrK = { down = nil, at = 0, pre = nil }
+	local function thrIn(sgn)
+		local now = os.clock()
+		if not thrK.A then
+			local okA, a = pcall(function() return Enum.KeyCode[S.ackey or "W"] end)
+			local okD, d = pcall(function() return Enum.KeyCode[S.deckey or "S"] end)
+			thrK.A, thrK.D = (okA and a) or Enum.KeyCode.W, (okD and d) or Enum.KeyCode.S
+		end
+		local want = if sgn > 0 then thrK.A elseif sgn < 0 then thrK.D else nil
+		local function thrPin(v) -- 活表油门字段: 只认键名就叫 throttle 的 (值对上的别的键不碰, 免得错绑)
+			for i = 1, #liveT do
+				local e = liveT[i]
+				if e.b.thr == "throttle" and not e.b.cam then pcall(rawset, e.t, "throttle", v) end
+			end
+		end
+		if want ~= thrK.down then
+			if thrK.down then
+				pcall(function() VIM:SendKeyEvent(false, thrK.down, false, game) end) -- 抬键 (不抬就卡键)
+				if thrK.pre ~= nil then thrPin(thrK.pre) end -- 油门回到按之前: 按住 = 瞬时, 松开 = 复原
+			else
+				thrK.pre = snap and snap.throttle or nil
+				if want then thrPin(if sgn > 0 then 1 else 0) end
+			end
+			thrK.down, thrK.at = want, now
+			if want then pcall(function() VIM:SendKeyEvent(true, want, false, game) end) end
+		elseif want then
+			if now - thrK.at > 0.25 then
+				thrK.at = now
+				pcall(function() VIM:SendKeyEvent(true, want, true, game) end) -- 补按 (isRepeated): 只吃按键事件的游戏也吃得着
+			end
+			thrPin(if sgn > 0 then 1 else 0) -- 按着期间钉住油门字段 (模拟器可能改回去)
+		end
+	end
 	local function setFlight(v) -- 开关和按住按钮共用: 第一个按下时挂上存档钩子, 最后一个松开时撤掉
+		if not v then pcall(thrIn, 0) end -- 155: 任一按住钮松开就把油门键抬起 + 油门复原 (不卡键)
 		if v then
 			-- 154 真机 log-5: 游戏的 flight save 走 FireServer (武器段的同款钩子两种都挂, 看得到 airborne=true;
 			-- 这里原来只挂 InvokeServer → 一张存档都收不着 → gcFind 从没跑过 → 活表 0 → 加减速/翻滚/响应全瞎)。两种都挂
@@ -2616,21 +2654,7 @@ end)();
 		if snap and snap.r then return unit3(snap.r[1], snap.r[4], snap.r[7]) end
 		return nil
 	end
-	local function fwdOf(e) -- 机头方向 (单位向量): 表里没有速度时, 加速/减速沿它挪
-		local s, b = e.t, e.b
-		if b.rot then
-			if b.rot.vk then
-				local c = s[b.rot.vk]
-				if typeof(c) == "CFrame" then local l = c.LookVector; return unit3(l.X, l.Y, l.Z) end
-			elseif b.rot.rk then
-				local r = s[b.rot.rk]
-				return unit3(-r[3], -r[6], -r[9])
-			end
-		end
-		if snap and snap.r then return unit3(-snap.r[3], -snap.r[6], -snap.r[9]) end
-		return nil
-	end
-	local function shift(s, b, ox, oy, oz) -- 把这张表里的位置挪 (ox, oy, oz): 位置键和姿态 CFrame 一起挪, 两边对得上
+	local function shift(s, b, ox, oy, oz) -- 把这张表里的位置挪 (ox, oy, oz): 位置键和姿态 CFrame 一起挪, 两边对得上 (155: 只剩左右移在用, 视效)
 		if b.pos then
 			if b.pos.cf then set3(s, b.pos, ox, oy, oz) -- 位置只存在 CFrame 里: set3 收的是位移, 不是新位置
 			else
@@ -2666,7 +2690,6 @@ end)();
 			if F.pfuel then fuelTick() end
 			return
 		end
-		local sgn = (F.paccel and 1 or 0) - (F.pdecel and 1 or 0) -- 按住加速 / 按住减速 (两个一起按 = 不动)
 		local side = (F.pshiftR and 1 or 0) - (F.pshiftL and 1 or 0) -- +1 右移, -1 左移 (两个一起按 = 不动)
 		local dir = (F.prollR and 1 or 0) - (F.prollL and 1 or 0) -- +1 右滚 (顺时针), -1 左滚 (逆时针)
 		local str = math.clamp(nn(S.pthrust), 0, THRUST_MAX) -- 力度: 每秒多走 (加速) / 少走 (减速) / 横着走 (左右移) 多少格
@@ -2684,20 +2707,11 @@ end)();
 				if not e.b.cam then gb, gp = rotAtt(e, snap); if gb then break end end
 			end
 		end
-		-- 实速 + 共用的运动方向: 找一张带速度的表, 没有就用存档的 (只有位置的表挪位置时用)
-		local fx, fy, fz, fsp, ref
+		-- 实速: 找一张带位置的表, 按相邻帧位移算 (155: 运动方向那段删了, 加/减不再挪位置)
+		local ref
 		for i = 1, #liveT do
 			local e = liveT[i]
 			if not e.b.cam and e.b.pos and not ref then ref = e end
-			if not fx and e.b.vel and not e.b.cam then
-				local x, y, z = get3(e.t, e.b.vel)
-				local sp = math.sqrt(x * x + y * y + z * z)
-				if sp > 1 then fx, fy, fz, fsp = x / sp, y / sp, z / sp, sp end
-			end
-		end
-		if not fx and snap then
-			local sp = math.sqrt(snap.vx * snap.vx + snap.vy * snap.vy + snap.vz * snap.vz)
-			if sp > 1 then fx, fy, fz, fsp = snap.vx / sp, snap.vy / sp, snap.vz / sp, sp end
 		end
 		if ref then
 			local x, y, z = get3(ref.t, ref.b.pos)
@@ -2714,13 +2728,7 @@ end)();
 			if e.src == "气动" then
 				if b.bank and gb then calib(b, s, gb, gp, "气动表校准") end
 				if air then -- 在地面上不推不滚 (跟三维表那一路一样)
-					if sgn ~= 0 and b.spd then
-						local v = rawget(s, b.spd)
-						if type(v) == "number" then
-							local nv = v + sgn * str * dt * b.spdK
-							s[b.spd] = nv > 0 and nv or 0; wrS += 1
-						end
-					end
+					-- 155: 写气动表.speed 删了 (输出, 模拟器每帧盖掉; 加/减改成 thrIn 打真键盘油门键)
 					if b.bank and dir ~= 0 then
 						local v = rawget(s, b.bank)
 						if type(v) == "number" then s[b.bank] = v - dir * rate * b.bankK; wrB += 1 end
@@ -2740,18 +2748,8 @@ end)();
 				else e.pw = nil end
 			elseif not b.cam then -- 三维表: 相机表不碰; 绑上速度/姿态才写
 				if rawget(s, "airborne") ~= false then
-					local vx, vy, vz, vsp -- 这张表写之前的速度: 挪位置按它算方向和减速上限
-					if b.vel then
-						local x, y, z = get3(s, b.vel)
-						vsp = math.sqrt(x * x + y * y + z * z)
-						if vsp > 1 then vx, vy, vz = x / vsp, y / vsp, z / vsp end
-					end
-					if sgn ~= 0 and vsp and vsp > 1 then
-						local a = 1 + sgn * str * dt / vsp -- 沿现在的速度方向加 (减速时减) str·dt, 减到 0 为止; 不看油门
-						if a < 0 then a = 0 end
-						set3(s, b.vel, vx * vsp * a, vy * vsp * a, vz * vsp * a)
-						wrV += 1
-					end
+					-- 155: 写速度向量和挪位置都删了 (真机: 写速度被盖, 挪位置「只在摄像机里变」—— 都是输出;
+					--   加/减走 thrIn 真键盘油门; 左右移没有对应输入键, 暂时还挪位置 (只当视效))
 					if b.ang then
 						local x, y, z = get3(s, b.ang)
 						local ox, oy, oz = x, y, z
@@ -2766,22 +2764,10 @@ end)();
 						turn(s, b.rot, dir * rate)
 						wrR += 1
 					end
-					if sgn ~= 0 or side ~= 0 then -- 挪位置: 速度是模拟器算出来的输出 (135 真机: 只写速度飞机不动), 位置才是飞机真在的地方
+					if side ~= 0 then -- 155: 左右移还是挪位置 (没有对应输入键), 只当视效; 加/减已改真键盘油门
 						local ox, oy, oz = 0, 0, 0
-						if sgn ~= 0 then
-							local ux, uy, uz, usp = fx, fy, fz, fsp
-							if vsp and vsp > 1 then ux, uy, uz, usp = vx, vy, vz, vsp end
-							if not ux then ux, uy, uz = fwdOf(e) end
-							if ux then
-								local d = str * dt
-								if sgn < 0 then d = -math.min(d, (usp or 0) * dt * 0.9) end -- 减速: 往回挪, 最多减掉这一帧九成的路程, 不倒着飞
-								ox, oy, oz = ux * d, uy * d, uz * d
-							end
-						end
-						if side ~= 0 then
-							local rx, ry, rz = rightOf(e)
-							if rx then ox, oy, oz = ox + rx * side * str * dt, oy + ry * side * str * dt, oz + rz * side * str * dt end
-						end
+						local rx, ry, rz = rightOf(e)
+						if rx then ox, oy, oz = rx * side * str * dt, ry * side * str * dt, rz * side * str * dt end
 						if ox ~= 0 or oy ~= 0 or oz ~= 0 then shift(s, b, ox, oy, oz) end
 					end
 				end
@@ -3221,6 +3207,7 @@ end)();
 	feature{ kind = "tick", tick = function(dt)
 		local fok = pcall(flyTick) -- 154 飞测采样/汇报: 出错就作废本轮, 不影响飞行增强
 		if not fok then flyS = nil end
+		pcall(thrIn, (F.paccel and 1 or 0) - (F.pdecel and 1 or 0)) -- 155: 加/减 = 真键盘油门键 + 油门字段 (不需要活表)
 		if not flightOn() then return end
 		local ok, err = pcall(assist, dt)
 		if not ok then
