@@ -2508,8 +2508,9 @@ end)();
 	end
 	-- 155 加/减速 = 打真实输入。弃用写速度 (135 真机: 模拟器每帧算出来, 写进去就被盖) 和挪位置
 	--   (155 真机原话「挪位置也没用啊只在摄像机里变」) —— 那都是输出, 不是输入。
-	--   主: VIM 按住游戏里的油门键 (键名可改: 存档加字符串键 ackey / deckey, 默认 W / S);
+	--   主: VIM 按住游戏里的油门键 (键名可改: Selfblox.json 里写字符串键 ackey / deckey, 默认 W / S);
 	--   辅: 活表油门字段拉满/归零 (量程 0..1, 存档样张), 按住钉住、松开回到按之前的值。
+	S.ackey, S.deckey = opt("ackey", "W"), opt("deckey", "S") -- 155: 键名走存档 (不认识的键名下面 pcall 兜底回 W/S)
 	local thrK = { down = nil, at = 0, pre = nil }
 	local function thrIn(sgn)
 		local now = os.clock()

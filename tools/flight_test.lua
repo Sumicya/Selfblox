@@ -340,7 +340,7 @@ if not FLIGHT:find("local snap, liveT, cands", 1, true) then
 end
 local WRAP = table.concat({
 	"return function(P)",
-	"local F, S, W, feature, ownTbl, ncAdd, ncDel, toast, fmt, nn, on, me, workspace, RS, warn, logFns = P.F, P.S, P.W, P.feature, P.ownTbl, P.ncAdd, P.ncDel, P.toast, P.fmt, P.nn, P.on, P.me, P.workspace, P.RS, P.warn, P.logFns",
+	"local F, S, W, feature, ownTbl, ncAdd, ncDel, toast, fmt, nn, on, me, workspace, RS, warn, logFns, opt = P.F, P.S, P.W, P.feature, P.ownTbl, P.ncAdd, P.ncDel, P.toast, P.fmt, P.nn, P.on, P.me, P.workspace, P.RS, P.warn, P.logFns, P.opt",
 		"local os, getgc, typeof, Vector3, CFrame, VIM, Enum = P.os, P.getgc, P.typeof, P.Vector3, P.CFrame, P.VIM, P.Enum",
 	"local require, hookfunction, newcclosure, debug = P.require, P.hookfunction, P.newcclosure, P.debug or debug",
 	"local scan, envSummary, uiSummary, gcProbe, envKey, tot, fmtEntry = function() end, function() return {} end, function() return {} end, function() return {} end, function() return '' end, function() return 0 end, function() end",
@@ -382,6 +382,7 @@ local function newCase(o)
 		F = F, S = S, W = WUI, feature = feature, ownTbl = setmetatable({}, { __mode = "k" }),
 		ncAdd = function(_, mask, fn) handler = fn; hookMask = mask; return true end, ncDel = function() handler = nil end,
 		logFns = { initLog = function() end, writeLog = function(s) logs[#logs + 1] = s end },
+		opt = function(k, d) return d end, -- 155: 存档键 (ackey/deckey) 在测试里一律用默认键名
 		VIM = { SendKeyEvent = function(_, down, key, rep, inst) keys[#keys + 1] = { down = down, key = tostring(key), rep = rep } end }, -- 155: 真键盘油门键
 		Enum = { KeyCode = setmetatable({}, { __index = function(_, k) return k end }) },
 		toast = function(m) toasts[#toasts + 1] = m end, fmt = fmt, nn = nn, on = function() end,
