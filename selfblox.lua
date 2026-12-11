@@ -16,7 +16,7 @@
 -- 结构:  九页各自包在 (function() ... end)(); 里。Luau 一个函数里同时在作用域内的局部变量最多 200 个, 超了整份脚本编译失败、loadstring 返回 nil (140 就是这么没菜单的);
 --        包起来后主块只占一百出头, 每一页自己也有八九十个的余量。新加代码别往主块顶格塞 local; 提交前跑 tools/compilecheck.py (-O0/-O1/-O2 三档都要编得过)。
 
-local VERSION = "26.12.11.4.153" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
+local VERSION = "26.12.11.4.154" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -1591,6 +1591,7 @@ end)();
 		return out
 	end
 	local autoPrev -- 153: 上次自动抓到的参数 (path = 值), 跟这次做差
+	logFns.writeLog, logFns.initLog = writeLog, initLog -- 154: 飞测结果要写进日志
 	logFns.autoParams = function(d) -- 153 自动抓参数: 游戏每发一份设计 (动一下滑条) 自动记「改了哪几处」+ 全量 name = 值, 不用按按钮
 		if type(d) ~= "table" then return end
 		local lines = fmtDesign(d)
@@ -2507,7 +2508,9 @@ end)();
 	end
 	local function setFlight(v) -- 开关和按住按钮共用: 第一个按下时挂上存档钩子, 最后一个松开时撤掉
 		if v then
-			if not ncAdd("pflight", { InvokeServer = true }, onInvoke) then toast("执行器没有 hookmetamethod"); return false end
+			-- 154 真机 log-5: 游戏的 flight save 走 FireServer (武器段的同款钩子两种都挂, 看得到 airborne=true;
+			-- 这里原来只挂 InvokeServer → 一张存档都收不着 → gcFind 从没跑过 → 活表 0 → 加减速/翻滚/响应全瞎)。两种都挂
+			if not ncAdd("pflight", { InvokeServer = true, FireServer = true }, onInvoke) then toast("执行器没有 hookmetamethod"); return false end
 			fails, lastFind, resetWhy = 0, -1e9, "开关" -- 下一次存档立刻找一次
 			tankStale = true -- 143: 油箱候选重走一遍
 			if needLive() then -- 活表只在存档那一刻按值找得到: 没认领时按住没反应, 得让主人知道要等
@@ -3141,11 +3144,83 @@ end)();
 	feature{ kind = "hold", key = "prollL", label = "↺ 左滚", h = 36, set = setFlight }
 	feature{ kind = "hold", key = "prollR", label = "↻ 右滚", h = 36, set = setFlight }
 	feature{ kind = "num", key = "proll", def = 90, label = "滚速°/秒" }
+	-- 154 飞测: 按一下采 8 秒位移样本 (活表位置), 到点自动算 速度 初/末/最快 + 转弯率 均/峰, 写进日志和备注。
+	--   加减速无用 / 转向很慢 两件事都拿数字说话: 测加速就按住 ▲加速, 测转弯就平飞拉一个弯
+	local flyUntil, flyAt, flyS = 0, -1e9, nil -- 结束时刻 / 上次采样时刻 / 样本 {{t,x,y,z}}
+	local function flyPos() -- 采样点: 活表位置优先 (每帧都动), 没有就拿存档位置 (5 秒一张, 只够粗测)
+		for i = 1, #liveT do
+			local e = liveT[i]
+			if e.b.pos then
+				local x, y, z = get3(e.t, e.b.pos)
+				if x then return x, y, z end
+			end
+		end
+		if snap then return snap.x, snap.y, snap.z end
+		return nil
+	end
+	local function flyReport() -- 样本 → 速度 (初→末/最快) + 转弯率 (均/峰): 速度 = |Δ位移|/Δt, 转弯率 = 水平方向变化/Δt
+		local s, n = flyS or {}, #(flyS or {})
+		if n < 4 then
+			return `飞测: 样本 {n} 个太少 (活表没认出? 上飞机按住「▲ 加速」一秒再松, 等下一次存档 (≤5 秒) 认出活表再测)`
+		end
+		local v0, v1, vmax, vsum, nV, trSum, trMax, nT, hPrev = nil, nil, 0, 0, 0, 0, 0, 0, nil
+		for i = 2, n do
+			local a, b = s[i - 1], s[i]
+			local dt = b.t - a.t
+			if dt > 0.01 then
+				local dx, dy, dz = b.x - a.x, b.y - a.y, b.z - a.z
+				local v = math.sqrt(dx * dx + dy * dy + dz * dz) / dt
+				if v > 0.5 then -- 停着不动的间隔不算速度; 转弯率只在动的时候有意义
+					if v0 == nil then v0 = v end
+					v1 = v
+					vmax = math.max(vmax, v)
+					vsum += v; nV += 1
+					local h = math.deg(math.atan2(dx, dz)) -- 小段位移上的航向近似 (行星弯度忽略)
+					if hPrev then
+						local d = h - hPrev
+						while d > 180 do d -= 360 end
+						while d < -180 do d += 360 end
+						trSum += math.abs(d) / dt; trMax = math.max(trMax, math.abs(d) / dt); nT += 1
+					end
+					hPrev = h
+				end
+			end
+		end
+		if nV == 0 then return `飞测: {n} 个样本飞机都没动 (停着测不出)` end
+		local dv = v1 - v0
+		return `飞测 {string.format("%.1f", s[n].t - s[1].t)}s {n}样本: 速度 {string.format("%.0f", v0)} → {string.format("%.0f", v1)} 格/秒 (Δ{string.format("%+.0f", dv)} 最快 {string.format("%.0f", vmax)}) | 转弯率 均 {string.format("%.1f", trSum / math.max(1, nT))}°/s 峰 {string.format("%.1f", trMax)}°/s (转弯率≈0 说明没转弯/活表是死值)`
+	end
+	local function flyTick()
+		if not flyS then return end
+		local now = os.clock()
+		if now < flyUntil then
+			if now - flyAt >= 0.15 then
+				flyAt = now
+				local x, y, z = flyPos()
+				if x then flyS[#flyS + 1] = { t = now, x = x, y = y, z = z } end
+			end
+			return
+		end
+		local line = flyReport()
+		flyS = nil
+		notes[#notes + 1] = line
+		toast(line)
+		if logFns and logFns.initLog and logFns.writeLog then
+			logFns.initLog()
+			logFns.writeLog(`\n── 飞测 {os.date("%Y-%m-%d %H:%M:%S")} ──\n{line}\n`, false)
+		end
+	end
+	feature{ kind = "btn", label = "飞测 8s", w = 1, fn = function()
+		flyS, flyAt, flyUntil = {}, -1e9, os.clock() + 8
+		toast("飞测开始 (8 秒): 期间做 加速/减速/转弯 动作, 到点自动把速度和转弯率写进日志")
+	end }
 	feature{ key = "presp", label = "响应", num = { "presp", 1.5 }, set = setFlight }
 	feature{ key = "pfuel", def = true, label = "无限油", set = setFlight }
 	feature{ key = "pfuelHold", label = "真·不扣油(实验)", set = setHold }
 	feature{ key = "pguard", label = "飞机不损坏", set = setGuard, off = function() setGuard(false) end }
-	feature{ kind = "tick", tick = function(dt) -- 出错就把活表和钉丢掉, 等下一次存档重新认领
+	feature{ kind = "tick", tick = function(dt)
+		local fok = pcall(flyTick) -- 154 飞测采样/汇报: 出错就作废本轮, 不影响飞行增强
+		if not fok then flyS = nil end
 		if not flightOn() then return end
 		local ok, err = pcall(assist, dt)
 		if not ok then

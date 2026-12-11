@@ -338,7 +338,7 @@ if not FLIGHT:find("local snap, liveT, cands", 1, true) then
 end
 local WRAP = table.concat({
 	"return function(P)",
-	"local F, S, W, feature, ownTbl, ncAdd, ncDel, toast, fmt, nn, on, me, workspace, RS, warn = P.F, P.S, P.W, P.feature, P.ownTbl, P.ncAdd, P.ncDel, P.toast, P.fmt, P.nn, P.on, P.me, P.workspace, P.RS, P.warn",
+	"local F, S, W, feature, ownTbl, ncAdd, ncDel, toast, fmt, nn, on, me, workspace, RS, warn, logFns = P.F, P.S, P.W, P.feature, P.ownTbl, P.ncAdd, P.ncDel, P.toast, P.fmt, P.nn, P.on, P.me, P.workspace, P.RS, P.warn, P.logFns",
 	"local os, getgc, typeof, Vector3, CFrame = P.os, P.getgc, P.typeof, P.Vector3, P.CFrame",
 	"local require, hookfunction, newcclosure, debug = P.require, P.hookfunction, P.newcclosure, P.debug or debug",
 	"local scan, envSummary, uiSummary, gcProbe, envKey, tot, fmtEntry = function() end, function() return {} end, function() return {} end, function() return {} end, function() return '' end, function() return 0 end, function() end",
@@ -364,7 +364,7 @@ local function newCase(o)
 	local W = newWorld(o)
 	W.makeTables(); W.write(); W.makeGC()
 	local F, S, WUI, FEATS, warns, toasts = {}, {}, {}, {}, {}, {}
-	local handler
+	local handler, hookMask, logs = nil, nil, {} -- 154: 钩子掩码 (FireServer/InvokeServer 都要挂) + 飞测写日志的收集箱
 	local function feature(e)
 		local k = e.kind or "toggle"
 		if k == "toggle" then F[e.key] = e.def == true
@@ -378,17 +378,19 @@ local function newCase(o)
 	end
 	loadstring(WRAP)()({
 		F = F, S = S, W = WUI, feature = feature, ownTbl = setmetatable({}, { __mode = "k" }),
-		ncAdd = function(_, _, fn) handler = fn; return true end, ncDel = function() handler = nil end,
+		ncAdd = function(_, mask, fn) handler = fn; hookMask = mask; return true end, ncDel = function() handler = nil end,
+		logFns = { initLog = function() end, writeLog = function(s) logs[#logs + 1] = s end },
 		toast = function(m) toasts[#toasts + 1] = m end, fmt = fmt, nn = nn, on = function() end,
 		me = { FindFirstChildOfClass = function() return nil end }, workspace = { GetChildren = function() return {} end },
 		RS = { DescendantAdded = {}, FindFirstChild = function(_, name, rec) return (name == "Damage" and rec) and W.dmgScript or nil end },
 		planes = W.planes, require = W.require, hookfunction = W.hookfunction, newcclosure = function(f) W.ccN += 1; return f end,
 		debug = { info = function(_, what) return what == "l" and 42 or nil end, getupvalue = function(f, i) local u = W.ups[f]; return u and u[i] end },
 		warn = function(m) warns[#warns + 1] = m end,
-		os = { clock = function() return W.simT end }, getgc = function(inc) return inc and W.gcTrue or W.gcFalse end,
+		os = { clock = function() return W.simT end, date = function() return "1970-01-01 00:00:00" end }, getgc = function(inc) return inc and W.gcTrue or W.gcFalse end,
 		typeof = myTypeof, Vector3 = Vector3, CFrame = CFrame,
 	})
-	local C = { W = W, F = F, S = S, FEATS = FEATS, warns = warns, toasts = toasts }
+	local C = { W = W, F = F, S = S, FEATS = FEATS, warns = warns, toasts = toasts, logs = logs }
+	function C.mask() return hookMask end -- 154: 存档钩子挂的掩码 (真机 log-5: 只挂 InvokeServer 时收不到 FireServer 存档)
 	function C.feat(key, kind)
 		for _, e in ipairs(FEATS) do
 			if e.key == key and (kind == nil or (e.kind or "toggle") == kind) then return e end
@@ -412,6 +414,7 @@ local function newCase(o)
 		for _, e in ipairs(FEATS) do if e.kind == "tick" and e.tick then e.tick(dt) end end
 	end
 	function C.invoke(a, b, c) handler(REMOTE, "InvokeServer", a, b, c) end
+	function C.fire(a, b, c) handler(REMOTE, "FireServer", a, b, c) end -- 154: 游戏的 flight save 走的就是这条
 	function C.save() C.invoke("flight", "save", { state = W.saveState(), plane = "Trainer copy 2", slot = 12 }) end
 	function C.run(n, dt)
 		dt = dt or 1 / 60
@@ -1268,6 +1271,27 @@ do
 	C4.save(); C4.run(2)
 	C4.invoke("flight", "clear") -- 换飞机: 接管中的表全部还原
 	check("V12 clear: 接管中的表全部还原 (元表摘掉, 数值是接管时那个满的)", getmetatable(C4.W.tanks["wing:1"]) == nil and near(C4.W.tanks["wing:1"].liquid, 2399.0827, 1e-9) and C4.stat().pins == 0, d2(C4.W.tanks["wing:1"].liquid))
+end
+
+do
+	print("E 154: 存档走 FireServer 也认 + 飞测 8s")
+	local C = newCase({ cam = true })
+	check("E1 存档钩子 InvokeServer 和 FireServer 都挂 (真机 log-5: flight save 走 FireServer, 只挂 InvokeServer → 活表 0 → 加减速全瞎)", C.mask() ~= nil and C.mask().FireServer == true and C.mask().InvokeServer == true)
+	C.setToggle("pfuel", true)
+	C.hold("paccel", true) -- 按住飞行钮: 存档那一刻整遍扫 GC (A2 同款流程)
+	C.fire("flight", "save", { state = C.W.saveState(), plane = "Trainer copy 2", slot = 12 })
+	C.run(2)
+	local st = C.stat()
+	check("E2 FireServer 存档也扫出活表 (加减速有表可写)", st.scans >= 1 and st.live == 3, `扫描 {st.scans} 活表 {st.live}`)
+	C.hold("paccel", false)
+	local btn
+	for _, e in ipairs(C.FEATS) do if e.label == "飞测 8s" then btn = e end end
+	check("E3 飞测按钮在 (计时采样, 不挡 flightOn)", btn ~= nil)
+	btn.fn()
+	C.run(60 * 9) -- 采 8 秒出结果
+	local logged = table.concat(C.logs, "\n")
+	check("E4 飞测到点写日志: 速度和转弯率都有数", logged:find("飞测", 1, true) ~= nil and logged:find("样本", 1, true) ~= nil and logged:find("速度", 1, true) ~= nil and logged:find("转弯率", 1, true) ~= nil, (logged:gsub("\n", " | ")):sub(-170))
+	check("E5 飞测不惊动警告", #C.warns == 0, table.concat(C.warns, " / "))
 end
 
 print(string.format("flight self-test: %d ok, %d FAIL", okN, failN))
