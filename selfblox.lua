@@ -2655,8 +2655,34 @@ end)();
 		if snap and snap.r then return unit3(snap.r[1], snap.r[4], snap.r[7]) end
 		return nil
 	end
-	local function shift(s, b, ox, oy, oz) -- 把这张表里的位置挪 (ox, oy, oz): 位置键和姿态 CFrame 一起挪, 两边对得上 (155: 只剩左右移在用, 视效)
+	local function fwdOf(e) -- 机头方向 (单位向量): 表里没有速度时, 加速/减速沿它挪
+		local s, b = e.t, e.b
+		if b.rot then
+			if b.rot.vk then
+				local c = s[b.rot.vk]
+				if typeof(c) == "CFrame" then local l = c.LookVector; return unit3(l.X, l.Y, l.Z) end
+			elseif b.rot.rk then
+				local r = s[b.rot.rk]
+				return unit3(-r[3], -r[6], -r[9])
+			end
+		end
+		if snap and snap.r then return unit3(-snap.r[3], -snap.r[6], -snap.r[9]) end
+		return nil
+	end
+	local function shift(s, b, ox, oy, oz) -- 把这张表里的位置挪 (ox, oy, oz): 位置键和姿态 CFrame 一起挪, 两边对得上
 		if b.pos then
+			-- 156: 相机表跳过 —— 「卡着 / 只在摄像机里变」的病根: 把镜头表当飞机挪, 镜头被拽着跑还跟真飞机打架。
+			--   认法: 只有位置、没绑速度的表, 位置又跟 CurrentCamera 重合 → 相机表, 不挪 (座舱视角里真飞机表绑着速度, 不会误伤)
+			if not b.vel then
+				local cam = workspace.CurrentCamera
+				if cam then
+					local okc, cp = pcall(function() return cam.CFrame.Position end)
+					if okc and cp then
+						local x, y, z = get3(s, b.pos)
+						if x and math.abs(x - cp.X) < 0.6 and math.abs(y - cp.Y) < 0.6 and math.abs(z - cp.Z) < 0.6 then return end
+					end
+				end
+			end
 			if b.pos.cf then set3(s, b.pos, ox, oy, oz) -- 位置只存在 CFrame 里: set3 收的是位移, 不是新位置
 			else
 				local x, y, z = get3(s, b.pos)
@@ -2691,6 +2717,8 @@ end)();
 			if F.pfuel then fuelTick() end
 			return
 		end
+		local sgn = (F.paccel and 1 or 0) - (F.pdecel and 1 or 0) -- 按住加速 / 按住减速 (两个一起按 = 不动)
+		local pmove = nn(S.pchan) ~= 2 -- 156: 通道 1 挪位置 / 2 按键油门 / 3 双管; 2 号通道不挪位置
 		local side = (F.pshiftR and 1 or 0) - (F.pshiftL and 1 or 0) -- +1 右移, -1 左移 (两个一起按 = 不动)
 		local dir = (F.prollR and 1 or 0) - (F.prollL and 1 or 0) -- +1 右滚 (顺时针), -1 左滚 (逆时针)
 		local str = math.clamp(nn(S.pthrust), 0, THRUST_MAX) -- 力度: 每秒多走 (加速) / 少走 (减速) / 横着走 (左右移) 多少格
@@ -2708,11 +2736,20 @@ end)();
 				if not e.b.cam then gb, gp = rotAtt(e, snap); if gb then break end end
 			end
 		end
-		-- 实速: 找一张带位置的表, 按相邻帧位移算 (155: 运动方向那段删了, 加/减不再挪位置)
-		local ref
+		-- 实速 + 共用的运动方向: 找一张带速度的表, 没有就用存档的 (只有位置的表挪位置时用)
+		local fx, fy, fz, fsp, ref
 		for i = 1, #liveT do
 			local e = liveT[i]
 			if not e.b.cam and e.b.pos and not ref then ref = e end
+			if not fx and e.b.vel and not e.b.cam then
+				local x, y, z = get3(e.t, e.b.vel)
+				local sp = math.sqrt(x * x + y * y + z * z)
+				if sp > 1 then fx, fy, fz, fsp = x / sp, y / sp, z / sp, sp end
+			end
+		end
+		if not fx and snap then
+			local sp = math.sqrt(snap.vx * snap.vx + snap.vy * snap.vy + snap.vz * snap.vz)
+			if sp > 1 then fx, fy, fz, fsp = snap.vx / sp, snap.vy / sp, snap.vz / sp, sp end
 		end
 		if ref then
 			local x, y, z = get3(ref.t, ref.b.pos)
@@ -2729,7 +2766,14 @@ end)();
 			if e.src == "气动" then
 				if b.bank and gb then calib(b, s, gb, gp, "气动表校准") end
 				if air then -- 在地面上不推不滚 (跟三维表那一路一样)
-					-- 155: 写气动表.speed 删了 (输出, 模拟器每帧盖掉; 加/减改成 thrIn 打真键盘油门键)
+					-- 156: 写气动表.speed 回归 (通道1/3, v135 老路: 主人实测「135 是可以的」, 卡顿另修 —— 见 shift 里相机表跳过)
+					if pmove and sgn ~= 0 and b.spd then
+						local v = rawget(s, b.spd)
+						if type(v) == "number" then
+							local nv = v + sgn * str * dt * b.spdK
+							s[b.spd] = nv > 0 and nv or 0; wrS += 1
+						end
+					end
 					if b.bank and dir ~= 0 then
 						local v = rawget(s, b.bank)
 						if type(v) == "number" then s[b.bank] = v - dir * rate * b.bankK; wrB += 1 end
@@ -2749,8 +2793,19 @@ end)();
 				else e.pw = nil end
 			elseif not b.cam then -- 三维表: 相机表不碰; 绑上速度/姿态才写
 				if rawget(s, "airborne") ~= false then
-					-- 155: 写速度向量和挪位置都删了 (真机: 写速度被盖, 挪位置「只在摄像机里变」—— 都是输出;
-					--   加/减走 thrIn 真键盘油门; 左右移没有对应输入键, 暂时还挪位置 (只当视效))
+					-- 156: 写速度向量回归 (通道1/3); 「只在摄像机里变/卡着」的病根是把相机表当飞机挪 (shift 里跳过)
+					local vx, vy, vz, vsp -- 这张表写之前的速度: 挪位置按它算方向和减速上限
+					if b.vel then
+						local x, y, z = get3(s, b.vel)
+						vsp = math.sqrt(x * x + y * y + z * z)
+						if vsp > 1 then vx, vy, vz = x / vsp, y / vsp, z / vsp end
+					end
+					if pmove and sgn ~= 0 and vsp and vsp > 1 then
+						local a = 1 + sgn * str * dt / vsp -- 沿现在的速度方向加 (减速时减) str·dt, 减到 0 为止; 不看油门
+						if a < 0 then a = 0 end
+						set3(s, b.vel, vx * vsp * a, vy * vsp * a, vz * vsp * a)
+						wrV += 1
+					end
 					if b.ang then
 						local x, y, z = get3(s, b.ang)
 						local ox, oy, oz = x, y, z
@@ -2765,10 +2820,22 @@ end)();
 						turn(s, b.rot, dir * rate)
 						wrR += 1
 					end
-					if side ~= 0 then -- 155: 左右移还是挪位置 (没有对应输入键), 只当视效; 加/减已改真键盘油门
+					if pmove and (sgn ~= 0 or side ~= 0) then -- 156: 挪位置回归 (通道1/3; 155 拆掉过 —— 主人实测「135 是可以的」)
 						local ox, oy, oz = 0, 0, 0
-						local rx, ry, rz = rightOf(e)
-						if rx then ox, oy, oz = rx * side * str * dt, ry * side * str * dt, rz * side * str * dt end
+						if sgn ~= 0 then
+							local ux, uy, uz, usp = fx, fy, fz, fsp
+							if vsp and vsp > 1 then ux, uy, uz, usp = vx, vy, vz, vsp end
+							if not ux then ux, uy, uz = fwdOf(e) end
+							if ux then
+								local d = str * dt
+								if sgn < 0 then d = -math.min(d, (usp or 0) * dt * 0.9) end -- 减速: 往回挪, 最多减掉这一帧九成的路程, 不倒着飞
+								ox, oy, oz = ux * d, uy * d, uz * d
+							end
+						end
+						if side ~= 0 then
+							local rx, ry, rz = rightOf(e)
+							if rx then ox, oy, oz = ox + rx * side * str * dt, oy + ry * side * str * dt, oz + rz * side * str * dt end
+						end
 						if ox ~= 0 or oy ~= 0 or oz ~= 0 then shift(s, b, ox, oy, oz) end
 					end
 				end
@@ -3124,6 +3191,7 @@ end)();
 			.. (weapStatus and weapStatus() or "")
 	end }
 	feature{ kind = "num", key = "pthrust", def = 200, label = "力度 格/秒" } -- 加速每秒多走多少格 / 减速每秒少走多少格 / 左右移每秒横着走多少格 (上限 3000)
+	feature{ kind = "num", key = "pchan", def = 1, label = "加速通道(1挪位置 2按键油门 3双管)" } -- 156: 1 = v135 老路挪位置 (修了相机表误写); 2 = VIM 真键盘油门键 + 活表油门字段; 3 = 两个都上
 	feature{ kind = "hold", key = "paccel", label = "▲ 加速", h = 36, set = setFlight }
 	feature{ kind = "hold", key = "pdecel", label = "▼ 减速", h = 36, set = setFlight }
 	feature{ kind = "hold", key = "pshiftL", label = "◀ 左移", h = 36, set = setFlight }
@@ -3208,7 +3276,7 @@ end)();
 	feature{ kind = "tick", tick = function(dt)
 		local fok = pcall(flyTick) -- 154 飞测采样/汇报: 出错就作废本轮, 不影响飞行增强
 		if not fok then flyS = nil end
-		pcall(thrIn, (F.paccel and 1 or 0) - (F.pdecel and 1 or 0)) -- 155: 加/减 = 真键盘油门键 + 油门字段 (不需要活表)
+		pcall(thrIn, if nn(S.pchan) >= 2 then (F.paccel and 1 or 0) - (F.pdecel and 1 or 0) else 0) -- 156: 通道 2/3 才打油门键; 通道 1 传 0 (顺手把万一按着的键抬起)
 		if not flightOn() then return end
 		local ok, err = pcall(assist, dt)
 		if not ok then
