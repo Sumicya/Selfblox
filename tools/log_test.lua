@@ -31,6 +31,13 @@ local logFns = {
 	probe = function() note("probe") end,
 	setWdiag = function(v) note("setWdiag", tostring(v)); return v ~= "bad" end,
 }
+-- 151 抓参数: 假设计表 (跟真机 Design JSON 同形, 改后可置 nil 测「还没抓到」)
+local design = {
+	wings = { { wing = { rootChord = 4.95, taper = 0.4, sweep = -25 }, controls = { { kind = "aileron", travel = 20 } } } },
+	radials = { { kind = "gun", size = "mg151" } },
+	payloadPosition = 0.38894612934496603,
+}
+logFns.ownDesign = function() return design end
 local files = {} -- 假文件系统: 路径 → 内容
 -- 149 抓界面的假界面树: PlayerGui > 建造界面 > 零件面板 > (标题/值/隐着的锥形/自家不抓), 外加一个按钮
 local function gnode(cls, name, text, vis)
@@ -99,7 +106,7 @@ do
 	local pg
 	for _, e in ipairs(FEATS) do if e.kind == "page" then pg = e end end
 	check("A1 页行: id=log tab=志", pg ~= nil and pg.id == "log" and pg.tab == "志", pg and pg.id)
-	check("A2 控件个数: 页行 + 原有 7 个 (状态行 / 写报告 / 间隔 / 上限 / 录制 / 录明细 / 25MB切片) + 抓界面 (149) + 2 个分节标题 + 搬来的 9 个 = 20", #FEATS == 20, #FEATS)
+	check("A2 控件个数: 页行 + 原有 7 个 (状态行 / 写报告 / 间隔 / 上限 / 录制 / 录明细 / 25MB切片) + 抓界面 (149) + 抓参数 (151) + 2 个分节标题 + 搬来的 9 个 = 21", #FEATS == 21, #FEATS)
 	local moved = { "重扫", "发侦听", "收侦听", "全录", "抓GC表", "自动 5s", "清空记录", "武器诊断 (开一炮, 看差在哪)", "探针" }
 	local miss = {}
 	for _, l in ipairs(moved) do if not feat(l) then miss[#miss + 1] = l end end
@@ -108,6 +115,7 @@ do
 	check("A5 状态行 / 写报告 / 间隔 / 上限 还在", feat(nil, "log_status") ~= nil and feat("写报告") ~= nil and feat("间隔s") ~= nil and feat("上限KB(0自动)") ~= nil)
 	check("A6 报告按钮只剩 1 个: 「诊断打包」「探针报告」都不在 (145)", feat("诊断打包 (快照→剪贴板)") == nil and feat("探针报告") == nil)
 	check("A7 抓界面 在清单里 (149)", feat("抓界面") ~= nil)
+	check("A8 抓参数 在清单里 (151)", feat("抓参数") ~= nil)
 end
 
 print("── B 接线: 每个控件都调到了它该调的函数")
@@ -151,6 +159,16 @@ do
 	gu.fn()
 	check("B20 没有 PlayerGui: 抓界面不炸, 状态行写原因", has(said.log_status or "", "抓界面失败") and has(said.log_status or "", "PlayerGui"), said.log_status)
 	pgGone = false
+	take()
+	local gp = feat("抓参数")
+	gp.fn()
+	local ptxt = files["Selfblox_log.txt"] or ""
+	check("B21 抓参数: 设计表梳成名 = 值写进日志 (路径带下标, 数字 4 位有效)", has(ptxt, "── 页面参数") and has(ptxt, "wings[1].wing.rootChord = 4.95") and has(ptxt, "wings[1].wing.sweep = -25") and has(ptxt, "wings[1].controls[1].kind = aileron") and has(ptxt, "radials[1].size = mg151") and has(ptxt, "payloadPosition = 0.3889"), ptxt:sub(-260))
+	check("B22 抓参数: 状态行报行数, 按一下只说这一句", has(said.log_status or "", "抓参数: ") and take() == "say|log_status", said.log_status)
+	design = nil
+	gp.fn()
+	check("B23 还没抓到设计: 不炸, 状态行教怎么办", has(said.log_status or "", "还没抓到设计") and has(said.log_status or "", "滑条"), said.log_status)
+	design = { wings = { { wing = { rootChord = 4.95 } } } }
 end
 
 print("── C 录制: 开关原样, logTick 照常写盘")

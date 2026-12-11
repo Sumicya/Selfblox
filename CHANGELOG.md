@@ -4,6 +4,11 @@
 
 - 本仓不出包，产物命名与版本号规则没有适用对象；不新增构建工作流。
 
+## 2026-12-11（v14 / 151，未上真机）
+- **抓参数（对「抓页面参数」的欠账）**：志页新按钮，把最新 Design JSON（游戏真正发给服务器的页面参数，发侦听的钩子一直在收）梳成 `名 = 值` 写进 `Selfblox_log.txt`——路径带下标（如 `wings[1].wing.rootChord = 4.95`），数字 4 位有效，上限 4000 行明写截断；还没动过滑条会写「还没抓到设计（动一下任意滑条）」。截图读数不可信（v149 的表有 6 处错），以后一律以这份为准。log_test 用例 A8 / B21–B23。
+- **v149 参数表勘误（真机 log-2 的 Design JSON 核出，滑条显示与 JSON 同值）**：锥形＝尖弦÷根弦（taper 0.4 = 尖弦是根弦 40%，不是"减 40%"）；清扫＝wing.sweep 负＝前掠，改前真值 **−25**（不是 −13）；二面角真值 **0**（不是 +3）；尾翼2 根弦 **3.162**（不是 2.50）、控制是 ruddervator（投＋偏＋滚＋襟翼全开，travel 15）；主翼是 **flap＋aileron**（不是 elevons；flapTravel **40** 不是 30，chord 0.25 是贴后缘 25% 弦长）。改后真值（log-2 行 198188）：rootChord 6 / taper 0.5 / sweep −20 / dihedral +2 / flapTravel 60 / aileron travel 20 / rudder chord 0.5 travel 25 / 武器换 r73×2。
+- **图 v4**（`docs/evidence/fighter-maneuver.png`，`tools/draw_fighter.py` 可复算）：按前掠真值重画（v3 画的后掠 30° 是错的），数值全用 JSON 名；建议值 rootChord 6.00 / taper 0.50 / span 10 / sweep −25 / dihedral 0 / tipTwist −2 / incidence 2，flap 0→0.58 chord 0.25 travel 30（30–60 未验证），aileron 0.58→1 travel 25，尾翼2 只投球 travel 25，rudder chord 0.5 travel 25，CoG ≈4.7（payloadPosition 0.389）。
+
 ## 2026-12-11（v14 / 150，未上真机）
 - **发动机位置（答问）**：`docs/evidence/engine-mount.png`（`tools/draw_engine_mount.py` 可复算）。放机翼边稳、放底下翻滚，差在推力线对重心的力矩臂 d：推力线过重心（机翼边＝与重心同高）→ 力矩 0；底下 → 力矩 = T×d，TWR 36 下尾翼配平不动，加油门就抬头过顶→失速→快滚。「底下升力多一些」是螺旋桨滑流吹翼／短舱干扰效应，真实但量级小（此游戏内未实测，未验证）。规则：发动机中心对准 CoG 站位（机鼻后 4.4–4.6 m）和 CoG 高度；非要放底下就把 CoG 压到发动机同高（配重/油箱配平），或加鸭翼分担配平。
 

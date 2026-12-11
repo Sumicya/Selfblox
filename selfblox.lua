@@ -16,7 +16,7 @@
 -- 结构:  九页各自包在 (function() ... end)(); 里。Luau 一个函数里同时在作用域内的局部变量最多 200 个, 超了整份脚本编译失败、loadstring 返回 nil (140 就是这么没菜单的);
 --        包起来后主块只占一百出头, 每一页自己也有八九十个的余量。新加代码别往主块顶格塞 local; 提交前跑 tools/compilecheck.py (-O0/-O1/-O2 三档都要编得过)。
 
-local VERSION = "26.12.11.2.150" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
+local VERSION = "26.12.11.3.151" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8)
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -1553,6 +1553,51 @@ end)();
 	feature{ kind = "text", key = "log_status", label = `开 录制 后持续追加 {LOGFILE} (默认24MB自动切片)` }
 	-- 145: 报告只留这一个按钮 (原来三个按钮都调同一个 dumpNow: 写 selfblox_dump.txt + 复制剪贴板)
 	-- 146: 不再先 logFns.scan(): 飞机那段出报告时自己会扫一遍 (planeLines), 原来按一下扫两遍
+	-- 151 抓参数: 把最新 Design JSON(游戏真正发给服务器的页面参数)梳成名 = 值写进日志 —— 截图读数不可信, 以后都以这份为准
+	local function fmtVal(v)
+		if type(v) == "number" then
+			if v == math.floor(v) and math.abs(v) < 2 ^ 31 then return tostring(math.floor(v)) end
+			return (string.format("%.4g", v))
+		elseif type(v) == "string" then
+			return (v:gsub("[\r\n]+", "⏎"):sub(1, 120))
+		end
+		return tostring(v)
+	end
+	local function fmtDesign(d)
+		local out, n = {}, 0
+		local function walk(t, path)
+			local keys = {}
+			for k in pairs(t) do keys[#keys + 1] = k end
+			table.sort(keys, function(a, b)
+				local ta, tb = type(a), type(b)
+				if ta ~= tb then return ta < tb end
+				if ta == "number" then return a < b end
+				return tostring(a) < tostring(b)
+			end)
+			for _, k in ipairs(keys) do
+				if n >= 4000 then return end
+				local v = t[k]
+				local p = if type(k) == "number" then `{path}[{k}]` elseif path == "" then tostring(k) else `{path}.{k}`
+				if type(v) == "table" then
+					if next(v) ~= nil then walk(v, p) end
+				else
+					n += 1
+					out[#out + 1] = `{p} = {fmtVal(v)}`
+				end
+			end
+		end
+		walk(d, "")
+		if n >= 4000 then out[#out + 1] = "…还有没列的 (行数上限 4000)" end
+		return out
+	end
+	feature{ kind = "btn", label = "抓参数", w = 1, fn = function()
+		local d = logFns.ownDesign and logFns.ownDesign()
+		if type(d) ~= "table" then say("log_status", "抓参数: 还没抓到设计 (动一下任意滑条, 游戏就会把设计发过来)"); return end
+		local lines = fmtDesign(d)
+		initLog()
+		writeLog(`\n── 页面参数 {os.date("%Y-%m-%d ")}{clock(true)} 共 {#lines} 行 ──\n` .. table.concat(lines, "\n") .. "\n", false)
+		say("log_status", `抓参数: {#lines} 行已写进 {LOGFILE}`)
+	end }
 	feature{ kind = "btn", label = "写报告", w = 1, fn = function() if dumpNow then dumpNow() end end }
 	-- 149 抓界面: 按一下把当前整棵界面连文字写进日志 (截图拼不全); 抓完直接把 Selfblox_log.txt 末尾那段发来就行
 	feature{ kind = "btn", label = "抓界面", w = 1, fn = function()
@@ -4281,6 +4326,7 @@ end)();
 			return true
 		end
 		logFns.probe = function() probe(); toast(`探针 {#notes} 行 → 本页开「录明细」看 weap, 或点「写报告」`) end
+		logFns.ownDesign = function() return own end -- 151 抓参数: 最新 Design JSON 解码表交给志页梳成 名 = 值
 		feature{ kind = "btn", label = "补弹", fn = function() rearmNow(true) end } -- 146: 按一下只问一次服务器 (144 并进来的「先重放再问服务器」是同一个补弹跑两遍)
 		feature{ kind = "text", key = "weap_status", label = "挂武器的飞机起飞后开开关; 没反应就去 志 页开 武器诊断 开一炮, 再点 写报告", init = hook, off = function() ncDel("weap") end }
 		feature{ kind = "dump", key = "weap", dump = function()
