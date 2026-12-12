@@ -110,61 +110,11 @@ do
 	local pg
 	for _, e in ipairs(FEATS) do if e.kind == "page" then pg = e end end
 	check("A1 页行: id=log tab=志", pg ~= nil and pg.id == "log" and pg.tab == "志", pg and pg.id)
-	check("A2 控件个数: 页行 + 原有 7 个 (状态行 / 写报告 / 间隔 / 上限 / 录制 / 录明细 / 25MB切片) + 抓界面 (149) + 2 个分节标题 + 搬来的 9 个 = 20 (157 抓参数按钮去掉, 自动抓全覆盖)", #FEATS == 20, #FEATS)
-	local moved = { "重扫", "发侦听", "收侦听", "全录", "抓GC表", "自动 5s", "清空记录", "武器诊断", "探针" }
-	local miss = {}
-	for _, l in ipairs(moved) do if not feat(l) then miss[#miss + 1] = l end end
-	check("A3 搬来的 9 个控件都在志页的清单里", #miss == 0, table.concat(miss, ","))
-	check("A4 两个分节标题", feat(nil, "log_plane_title") ~= nil and feat(nil, "log_probe_title") ~= nil)
-	check("A5 状态行 / 写报告 / 间隔 / 上限 还在", feat(nil, "log_status") ~= nil and feat("写报告") ~= nil and feat("间隔s") ~= nil and feat("上限KB(0自动)") ~= nil)
-	check("A6 报告按钮只剩 1 个: 「诊断打包」「探针报告」都不在 (145)", feat("诊断打包 (快照→剪贴板)") == nil and feat("探针报告") == nil)
-	check("A7 抓界面 在清单里 (149)", feat("抓界面") ~= nil)
-	check("A8 抓参数按钮已去掉 (157: 153 起自动抓, 主人「不用按按钮」)", feat("抓参数") == nil)
-end
-
-print("── B 接线: 每个控件都调到了它该调的函数")
-do
+	check("报告独占一行", feat("写报告").w == 1)
+	for _,name in ipairs({"重扫","探针","全录","抓界面","发侦听","收侦听","抓GC表","清空记录","自动 5s","上限KB(0自动)"}) do check("无旧控件 "..name,feat(name)==nil) end
+	feat("写报告").fn(); check("报告回调",take()=="dumpNow")
+	local wd=feat("武器诊断"); check("诊断回调",wd.set(true)==true and wd.set("bad")==false)
 	take()
-	feat("重扫").fn(); check("B1 重扫 → scan", take() == "scan")
-	feat("写报告").fn(); check("B2 写报告 → 只调 dumpNow (146: 飞机那段出报告时自己会扫, 按钮不再先扫一遍)", take() == "dumpNow")
-	feat("清空记录").fn(); check("B3 清空记录 → clear", take() == "clear")
-	feat("探针").fn(); check("B4 探针 → probe", take() == "probe")
-	take()
-	local dumpBtns = {}
-	for _, e in ipairs(FEATS) do
-		if e.kind == "btn" then e.fn(); if take():find("dumpNow", 1, true) then dumpBtns[#dumpBtns + 1] = e.label end end
-	end
-	check("B5 全页只有「写报告」一个按钮会出报告 (145: 「诊断打包」「探针报告」删掉)", #dumpBtns == 1 and dumpBtns[1] == "写报告", table.concat(dumpBtns, ","))
-	local spy = feat("发侦听")
-	check("B6 发侦听: 默认开, 存盘键 pspy", spy.def == true and spy.save == "pspy")
-	check("B7 发侦听: set(true) 调 setSpy, 返回值传出去", spy.set(true) == true and take() == "setSpy|true")
-	check("B8 发侦听: set 返回 false 时原样传出去 (注册表据此弹回关)", spy.set("bad") == false and take() == "setSpy|bad")
-	spy.off(); check("B9 发侦听: off → ncDel(plane)", take() == "ncDel|plane")
-	local watch = feat("收侦听")
-	check("B10 收侦听: 默认开, 存盘键 pwatch", watch.def == true and watch.save == "pwatch")
-	watch.set(true); watch.off(); check("B11 收侦听: set / off 都走 setWatch", take() == "setWatch|true;setWatch|false")
-	local pall = feat("全录")
-	check("B12 全录: 默认开, 存盘键 pall", pall.def == true and pall.save == "pall")
-	pall.set(true); check("B13 全录: set → scan", take() == "scan")
-	local pgc = feat("抓GC表")
-	check("B14 抓GC表: 默认开, 存盘键 pgc, 没有 set / off", pgc.def == true and pgc.save == "pgc" and pgc.set == nil and pgc.off == nil)
-	local auto = feat("自动 5s")
-	check("B15 自动 5s: every = 5, 不存盘", auto.every == 5 and auto.save == nil)
-	auto.loop(); check("B16 自动 5s: loop → scan", take() == "scan")
-	local wd = feat("武器诊断")
-	check("B17 武器诊断: 半行跟探针并排, set 走 setWdiag 并传返回值", wd.w == nil and wd.set(true) == true and wd.set("bad") == false and take() == "setWdiag|true;setWdiag|bad")
-	take()
-	local gu = feat("抓界面")
-	gu.fn()
-	local gtxt = files["Selfblox_log.txt"] or ""
-	check("B18 抓界面: 整棵树连文字写进日志 (隐的标 v, 自家的不抓, 每个物件一行带树形缩进)", has(gtxt, "── 界面全抓") and has(gtxt, '"根和弦"') and has(gtxt, '"4.95 m"') and has(gtxt, ' v "40%"') and has(gtxt, '"开启"') and has(gtxt, "  Frame 零件面板") and not has(gtxt, "别抓我"), gtxt:sub(-300))
-	check("B19 抓界面: 状态行报物件数 (树里 6 个, 自家 1 个不数), 按一下只说这一句", has(said.log_status or "", "抓界面: 6 个物件") and take() == "say|log_status", said.log_status)
-	pgGone = true
-	gu.fn()
-	check("B20 没有 PlayerGui: 抓界面不炸, 状态行写原因", has(said.log_status or "", "抓界面失败") and has(said.log_status or "", "PlayerGui"), said.log_status)
-	pgGone = false
-	take()
-	-- 157: 「抓参数」按钮去掉 (自动抓全覆盖); 原来 B21-B24 按钮测的 fmtDesign 细节并进 B25, 原始 JSON 改测自动抓首发
 	-- 153 自动抓参数: 游戏每发一份设计自动记参数 + 跟上次的差 (不用按按钮)
 	logFns.autoParams({ wings = { { wing = { rootChord = 6, sweep = -25 }, controls = { { kind = "flap", travel = 0, flapTravel = 60 } } } }, tail = { finSweep = 32 }, radials = {}, payloadPosition = 0.3889 })
 	local atxt = files["Selfblox_log.txt"] or ""

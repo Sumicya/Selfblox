@@ -14,7 +14,7 @@ for line in src.splitlines():
     if not line.lstrip().startswith('feature{'):
         continue
     header = re.split(r'\b(?:init|info|fn|tick|text|set|off|dump|loop|onerr)\s*=', line, maxsplit=1)[0]
-    fields = re.findall(r'\b(?:key|id|group|kind|tab|w|h|newRow) = (?:"[^"\n]*"|1/3|[.\d]+|true)', header)
+    fields = re.findall(r'\b(?:key|id|group|kind|tab|w|h|newRow|hidden) = (?:"[^"\n]*"|1/3|[.\d]+|true)', header)
     paired = re.search(r'num = \{ "[^"\n]+", [\d.]+ \}', header)
     if paired:
         fields.append(paired[0])
@@ -56,10 +56,11 @@ same(1/3,"speed:toggle","spd:num","spdmode:cycle")
 same(1/2,"up:hold","down:hold")
 same(1/2,"acc:num","carfly:num")
 same(1/2,"grip:num","turn:num")
-same(1/2,"drift:toggle","dacc:num")
-same(1/2,"dbrake:hold","ddec:num")
-same(1/2,"presp:toggle","presp:num")
-assert(not pages.hud and #FAILED==0)
+same(1/3,"drift:toggle","dacc:num","ddec:num")
+same(1/3,"clip:toggle","promptdist:num","nocd:cycle")
+same(1/3,"presp:toggle","presp:num")
+assert(pages.gun and not pages.aim and not pages.grab and not pages.hud and #FAILED==0)
+assert(not found["pierce:num"] and not found["logmax:num"] and not found["dbrake:hold"])
 print("layout: rows/order/width OK")
 '''
 with tempfile.NamedTemporaryFile(suffix='.luau', mode='w') as f:

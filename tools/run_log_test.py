@@ -31,8 +31,7 @@ PAGE = re.compile(r'\s*feature\{ kind = "page", id = "(\w+)"')
 FEAT = re.compile(r'\s*feature\{(.*)')
 LABEL = re.compile(r'label = "([^"]*)"')
 # 录制相关的控件 (139 起全在志页): 清单里每个都应该只在志页出现一次
-MOVED = ["重扫", "写报告", "发侦听", "收侦听", "全录", "抓GC表", "自动 5s", "清空记录",
-         "武器诊断", "探针"]
+MOVED = ["写报告", "武器诊断"]
 
 
 def check_moved(lines):

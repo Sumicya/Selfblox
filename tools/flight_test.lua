@@ -405,7 +405,7 @@ local function newCase(o)
 	function C.hooked() return handler ~= nil end
 	function C.setToggle(key, v)
 		for _, e in ipairs(FEATS) do
-			if e.key == key and (e.kind or "toggle") == "toggle" then F[key] = v; if e.set then e.set(v) end; return end
+			if e.key == key and (e.kind or "toggle") == "toggle" then F[key] = v; if e.set and e.set(v) == false then F[key] = false end; return end
 		end
 		error("没有开关 " .. key)
 	end
@@ -1122,30 +1122,16 @@ do
 	local W4, ms4 = C4.W, C4.W.dmgScript
 	W4.dmgScript = nil
 	C4.setToggle("pguard", true)
-	check("T14 模块还没加载: 开关留着, 提示 2 秒后重试, 不炸", C4.F.pguard == true and #C4.warns == 0 and C4.toasts[#C4.toasts]:find("2 秒后自动重试", 1, true) ~= nil, C4.toasts[#C4.toasts] or "")
-	C4.run(30) -- 0.5 秒: 还没到 2 秒, 不该再试
+	check("T14 缺模块：开关回关并给出原因", not C4.F.pguard and C4.toasts[1]:find("保护未启动",1,true) ~= nil)
 	W4.dmgScript = ms4
-	C4.run(130) -- 2.17 秒
-	check("T15 2 秒后模块在了: 自动装上, 有提示, 之后照拦", W4.ds.heat == 0 and W4.requireCalls == 1 and C4.has("钩子 " .. W4.dmgN .. " ") and C4.toasts[#C4.toasts]:find("已拦 " .. W4.dmgN .. " 个函数", 1, true) ~= nil, "require " .. W4.requireCalls .. " | " .. table.concat(C4.lines(), " | "):sub(1, 200))
-
-	local C5 = newCase()
-	C5.W.requireErr = true
-	C5.setToggle("pguard", true)
-	C5.run(700) -- 11.7 秒: 够 5 次重试
-	local n5 = C5.W.requireCalls
-	C5.run(300)
-	local L5 = C5.lines()
-	check("T16 require 一直失败: 一共试 6 次 (开关里 1 次 + 每 2 秒 5 次) 就停, 备注写明", n5 == 6 and C5.W.requireCalls == 6 and C5.hasIn(L5, "5 次都没装上钩子") and #C5.warns == 0, "require " .. n5 .. "/" .. C5.W.requireCalls .. " | " .. table.concat(L5, " | "):sub(1, 200))
-
-	local C6 = newCase()
-	C6.W.dmg = 5 -- 模块返回的不是表
-	C6.setToggle("pguard", true)
-	C6.run(500)
-	check("T17 模块返回的不是表: 当作没装上, 不炸, 开关留着 (8.3 秒里试了 6 次: 开关里 / 下一帧 / 每 2 秒 4 次)", C6.F.pguard == true and #C6.warns == 0 and C6.W.requireCalls == 6 and C6.toasts[1]:find("require 不了 Damage 模块 (5)", 1, true) ~= nil, "require " .. C6.W.requireCalls .. " | " .. table.concat(C6.toasts, " / "):sub(1, 160))
-
-	local C7 = newCase({ dmgNotModule = true })
-	C7.setToggle("pguard", true)
-	check("T26 RS 里叫 Damage 的不是 ModuleScript: 当作没装上, 不 require, 不炸, 开关留着", C7.F.pguard == true and #C7.warns == 0 and C7.W.requireCalls == 0 and C7.toasts[1]:find("RS 里找不到 Damage 模块", 1, true) ~= nil, C7.toasts[1] or "")
+	C4.run(150)
+	check("T15 失败后不在后台重试",W4.requireCalls==0)
+	local C5=newCase(); C5.W.requireErr=true; C5.setToggle("pguard",true); C5.run(700)
+	check("T16 加载失败不假亮",not C5.F.pguard and C5.W.requireCalls==1)
+	local C6=newCase(); C6.W.dmg=5; C6.setToggle("pguard",true)
+	check("T17 返回类型错误回关",not C6.F.pguard and #C6.warns==0)
+	local C7=newCase({dmgNotModule=true}); C7.setToggle("pguard",true)
+	check("T26 非模块不 require",not C7.F.pguard and C7.W.requireCalls==0)
 end
 
 do

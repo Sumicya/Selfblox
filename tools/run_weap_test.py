@@ -46,8 +46,8 @@ def weap_section(text):
     nxt = next((l for l in lines[b + 1:] if PAGE in l), None)
     if prev is None or '"plane"' not in prev:
         sys.exit("武器段前面最近的页不是飞机页 (plane): 段里的控件会落到别的页上")
-    if nxt is None or '"grab"' not in nxt:
-        sys.exit("武器段后面最近的页不是抓 (grab): 武器段应该在飞机段的最后")
+    if nxt is not None:
+        sys.exit("机页应是最后一页")
     if not any(lines[i].strip() == "installWeapons()" for i in range(b + 1, min(b + 4, len(lines)))):
         sys.exit("武器段的 end 后面没有 installWeapons(): 段没有装上")
     if not any("local weapStatus" in l for l in lines[:a]):

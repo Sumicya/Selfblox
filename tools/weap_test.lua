@@ -451,7 +451,6 @@ local function newCase(o)
 		task = { spawn = function(fn) fn() end, delay = function(d, fn) W.pending[#W.pending + 1] = { at = W.t + d, fn = fn } end },
 	})
 	-- 「探针」和「武器诊断」是录制件: 真脚本里这两个控件注册在志页 (log 块), 武器段里没有; 按同一份函数补注册, 用例照旧点得到
-	feature({ kind = "btn", label = "探针", page = "log", fn = function() logFns.probe() end })
 	feature({ key = "wdiag", label = "武器诊断 (开一炮, 看差在哪)", page = "log", set = function(v) return logFns.setWdiag(v) end })
 	local C = { W = W, F = F, S = S, WUI = WUI, FEATS = FEATS, toasts = toasts, warns = warns, weapStatus = st }
 	function C.feat(key, kind)
@@ -531,7 +530,7 @@ do
 		elseif e._page ~= "plane" then allOnPlane = false end
 		if e.kind == "btn" and e._page == "plane" then nBtn += 1 end
 	end
-	check("A1 不单独开页: 武器段的控件都落在飞机页 (plane) 上, 搬走的两个 (探针 / 武器诊断) 在志页 (log)", allOnPlane and nLog == 2 and C.feat("weap_title", "text") ~= nil, nLog)
+	check("A1 不单独开页: 武器段的控件都落在飞机页 (plane) 上, 仅武器诊断在志页", allOnPlane and nLog == 1 and C.feat("weap_title", "text") == nil, nLog)
 	check("A2 四个开关默认关", F.wmissile == false and F.wammo == false and F.wbomb == false and F.wall == false)
 	check("A3 dump weap + tick + 文字行 + 一个补弹按钮 (144: 「重放补弹」并掉了; 探针 搬去志页)", C.feat("weap", "dump") ~= nil and C.feat(nil, "tick") ~= nil and C.feat("weap_status", "text") ~= nil and nBtn == 1, nBtn)
 	check("A4 四个开关都不存盘", C.feat("wmissile").save == nil and C.feat("wammo").save == nil and C.feat("wbomb").save == nil and C.feat("wall").save == nil)
@@ -621,8 +620,7 @@ do -- getgc 给回来的不是数组 (集合形状) 时, 认表 / 探针 / 诊�
 	W.design.radials[1].lostMask = 3
 	C.tick()
 	check("B16 集合形状: lostMask 照样清掉", W.design.radials[1].lostMask == nil)
-	C.btn("探针")
-	check("B17 集合形状: 探针照样出数", C.has("weap", "探针 ammo=200 heat=0"), table.concat(C.lines("weap"), " | "):sub(1, 300))
+	check("B17 已移除手动探针入口", C.feat("探针") == nil)
 end
 
 print("── C 总开关")
@@ -642,35 +640,6 @@ do
 	local nWall, nQuiet = 0, 0
 	for _, e in ipairs(C.W.uiLog) do if e.key == "wall" then nWall += 1; if e.quiet then nQuiet += 1 end end end
 	check("C5 总开关的按钮只在段里以安静模式跟着翻 (不重入)", nWall == 6 and nQuiet == 6, nWall .. "/" .. nQuiet)
-end
-
-print("── D 探针")
-do
-	local C = newCase()
-	check("D1 没点过探针: dump 里没有探针行", not C.has("weap", "探针 "))
-	C.btn("探针")
-	check("D2 探针: 把带数字弹药键的表各打一行 (非数字的不报; 147: 一模一样的合并成一行 ×N)", C.has("weap", "探针 missiles=2 ×4") and C.has("weap", "探针 ammo=200 heat=0") and C.has("weap", "探针 ammo=1200 heat=0.5") and not C.has("weap", "ammo=满"), table.concat(C.lines("weap"), " | "))
-	check("D3 toast 报行数 (147: 4 张一模一样的机身段并成 1 行 → 3 行)", C.lastToast():find("探针 3 行", 1, true) ~= nil, C.lastToast())
-	check("D4 探针不改任何表", C.W.gunState.ammo == 200 and C.W.misState.remaining == 2)
-end
-do
-	local C = newCase({ many = true })
-	C.btn("探针")
-	local n = 0
-	for _, l in ipairs(C.lines("weap")) do if tostring(l):find("探针 ", 1, true) then n += 1 end end
-	check("D5 最多 40 行", n == 40, n)
-end
-do
-	local C = newCase({ noGetgc = true })
-	C.btn("探针")
-	check("D6 没有 getgc: 报出来, 不炸", C.has("weap", "探针 getgc 不可用") and #C.warns == 0)
-end
-do -- 147: 真机 dump-5 / log-10 里 26 张表都是 rounds=940, 原来刷 26 行一模一样的
-	local C = newCase({ dup = true })
-	C.btn("探针")
-	local n = 0
-	for _, l in ipairs(C.lines("weap")) do if tostring(l):find("rounds=940", 1, true) then n += 1 end end
-	check("D7 5 张表都是 rounds=940: 合并成一行 ×5", n == 1 and C.has("weap", "探针 rounds=940 ×5"), table.concat(C.lines("weap"), " | "):sub(1, 400))
 end
 
 print("── E 补弹按钮 (146: 只剩这一个, 按一下只问一次服务器; 重放只在自动补弹里)")
