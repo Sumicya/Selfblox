@@ -1,4 +1,4 @@
--- Selfblox · 单文件 · 一次 loadstring · 一个面板 · 九页清单
+-- Selfblox · 单文件 · 一次 loadstring · 一个面板 · 八页清单
 --
 -- Copyright (C) 2026 Sumicya
 -- SPDX-License-Identifier: GPL-3.0-or-later
@@ -13,10 +13,10 @@
 -- 核对:  用到的类 / 属性 / 事件 / 方法 / 枚举 / 服务都拿官方 API dump 对过一遍 (tools/apiscan.py)。取不存在的属性本身就会抛错 —— 131 / 132 就是加载期取了 UserInputService.KeyboardInputBegan, 整份脚本没加载。
 
 -- 约定:  一个功能 = 一个顶层函数 + 清单里一行 feature{}; 原生属性优先; 语法基线是 Luau (字符串插值 / 复合赋值 / if 表达式), Lua 5.4 解析不了。
--- 结构:  九页各自包在 (function() ... end)(); 里。Luau 一个函数里同时在作用域内的局部变量最多 200 个, 超了整份脚本编译失败、loadstring 返回 nil (140 就是这么没菜单的);
+-- 结构:  八页各自包在 (function() ... end)(); 里。Luau 一个函数里同时在作用域内的局部变量最多 200 个, 超了整份脚本编译失败、loadstring 返回 nil (140 就是这么没菜单的);
 --        包起来后主块只占一百出头, 每一页自己也有八九十个的余量。新加代码别往主块顶格塞 local; 提交前跑 tools/compilecheck.py (-O0/-O1/-O2 三档都要编得过)。
 
-local VERSION = "26.12.12.1.162" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8); 157 起 tools/run_*_test.py 会核对这里和 VERSION 文件一致 (156 漏升过, 面板冒充旧版; 162 修仓库 selfblox.lua 停在 v12 的事故, 用法 URL 随分支换到 47a984c3)
+local VERSION = "26.12.12.2.163" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8); 157 起 tools/run_*_test.py 会核对这里和 VERSION 文件一致 (156 漏升过, 面板冒充旧版; 162 修仓库 selfblox.lua 停在 v12 的事故, 用法 URL 随分支换到 47a984c3)
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -26,7 +26,6 @@ local UIS = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
 local Http = game:GetService("HttpService")
 local Lighting = game:GetService("Lighting")
-local Stats = game:GetService("Stats")
 local RS = game:GetService("ReplicatedStorage")
 local VIM = game:GetService("VirtualInputManager")
 local me = Players.LocalPlayer
@@ -128,8 +127,7 @@ local function lit(b, on) b.BackgroundColor3 = on and ON or OFF; b.TextColor3 = 
 local PW, ROW = 184, 26 -- 面板宽 200 → 184, 半行按钮 100 → 92; 名字避开下面的控件表 W
 local FOLDW = 18 -- 折叠钮占宽 (原 26): 标题栏只放五段版本, 15 字符 × 7px = 105 + 折叠钮 36 = 141 < 184
 local gui = mk("ScreenGui", { Name = "Selfblox", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 99999 }, ROOT)
-local FX = mk("Folder", { Name = "Selfblox_FX" }, ROOT) -- Highlight / BillboardGui 放这里, 卸载一起删
-local function ownGui(g) local p = g; while p do if p == gui or p == FX then return true end; p = p.Parent end; return false end -- 自家界面物件: moc 的界面探针和 grab 的按钮清单共用
+local function ownGui(g) local p = g; while p do if p == gui then return true end; p = p.Parent end; return false end -- 自家界面物件: moc 的界面探针和 grab 的按钮清单共用
 
 local BASE = { BackgroundColor3 = OFF, BackgroundTransparency = CLEAR, BorderSizePixel = 0, Font = FONT, TextSize = 12, TextColor3 = WHITE, TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center }
 local ORD = 0
@@ -144,7 +142,7 @@ local function ui(cls, parent, w, props) -- w=nil 整行, w=0.5 半行
 end
 local function row(parent, h)
 	local f = mk("Frame", { Size = UDim2.new(1, 0, 0, h or ROW), BackgroundTransparency = 1, LayoutOrder = ord() }, parent)
-	mk("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 0) }, f)
+	mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 0) }, f)
 	return f
 end
 -- 帮助行要能自己长高: 184px 宽里放不下的会换行, 而 ui() 给的是固定 26px 高, 第二行等于写了看不见。
@@ -190,7 +188,7 @@ local vp = (cam0 and cam0.ViewportSize) or Vector2.new(800, 600) -- 相机还没
 local pos = opt("pos", { vp.X / 2 - PW / 2, vp.Y * 0.3 })
 local title = mk("TextLabel", { Name = "SB_Title", Size = UDim2.fromOffset(PW, ROW), Position = UDim2.fromOffset(math.clamp(pos[1], 0, math.max(vp.X - PW, 0)), math.clamp(pos[2], 0, math.max(vp.Y - ROW, 0))), BackgroundColor3 = BG, BackgroundTransparency = CLEAR, BorderSizePixel = 0, Font = FONT, TextSize = 12, TextColor3 = WHITE, Text = VERSION }, gui) -- 13 → 12: 跟面板里其它文字同号
 local body = mk("Frame", { Name = "SB_Body", Size = UDim2.new(0, PW, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, Position = title.Position + UDim2.fromOffset(0, ROW), BackgroundColor3 = BG, BackgroundTransparency = CLEAR, BorderSizePixel = 0 }, gui)
-mk("UIListLayout", { Padding = UDim.new(0, 0) }, body)
+mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 0) }, body)
 on(title:GetPropertyChangedSignal("Position"), function() body.Position = title.Position + UDim2.fromOffset(0, ROW) end)
 local fitActivePage -- 页面/视口变动时, 按当前页真实高度把整块面板留在屏内
 if cam0 then -- vp 只在上面读一次; 转屏、窗口改大小都会改 ViewportSize, 不重夹整块面板就留在屏外
@@ -263,9 +261,10 @@ local function feature(e)
 		F[e.key] = v
 	elseif k == "num" or k == "str" then S[e.key] = opt(e.key, e.def) end -- str 是文本框 (num 只收数字)
 	local n = e.num
+	if n then e.newRow = true end -- 伴生数字必须跟本开关同行。
 	e.num = nil
 	FEATURES[#FEATURES + 1] = e
-	if n then feature({ kind = "num", key = n[1], def = n[2], label = n.label, group = e.group }) end
+	if n then feature({ kind = "num", key = n[1], def = n[2], label = n.label, group = e.group, w = e.w }) end
 end
 local KIND = {
 	toggle = function(e, p, w)
@@ -649,20 +648,20 @@ local NOUI = { tick = true, dump = true }
 		-- 游=游戏自己这一步, 净=换成 spd 之后实际该有的速度。两个并排打, 真机上一眼看得出换没换成。
 		return string.format("摇杆=(%.2f,%.2f,%.2f)|%.2f 指=%s(%d) 拦=%d(%.2f) 模块=%s 门=%s 游=%.1f 净=%.1f格/秒 推=%d/跑=%d 态=%s 位=(%.0f,%.0f,%.0f) 游戏=%s", md.X, md.Y, md.Z, md.Magnitude, held and "有" or "无", nT, pinNow and 1 or 0, pinMd, modTxt, gateTxt, gateSpd, netSpd, pushN, tickN, (okS and st and tostring(st.Name)) or "?", q.X, q.Y, q.Z, uiTxt())
 	end }
-	feature{ group = "速度",  key = "speed", label = "速度", num = { "spd", 16 }, init = function() on(RunService.PostSimulation, speedPost) end, tick = speedTick, set = function(v) if v then moving, stopT, lastMd, lastPos, relT, pinNow = false, 0, Vector3.zero, nil, 0, false end end, off = function() stopMove(); restoreSpeed() end }
-	feature{ group = "速度",  kind = "cycle", key = "spdmode", save = "spdmode", def = "root", cycle = { "root", "walk", "cframe" }, text = function(v) return "模式 " .. v end, set = function() stopMove(); restoreSpeed() end }
-	feature{ group = "速度",  kind = "cycle", key = "joyside", save = "joyside", def = "left", cycle = { "left", "right", "off" }, text = function(v) return "松手即停 " .. ({ left = "左摇杆", right = "右摇杆", off = "关" })[v] end }
-	feature{ group = "动作",  key = "fly", label = "飞行", num = { "flyspd", 50 }, tick = flyTick, off = stopFly }
-	feature{ group = "动作",  key = "jump", label = "高跳", num = { "jump", 50 }, tick = jumpTick, off = restoreJump }
-	feature{ group = "动作",  key = "spin", label = "旋转", num = { "spin", 50 }, tick = spinTick, off = stopSpin }
-	feature{ group = "动作",  key = "infjump", label = "无限跳", init = function() on(UIS.JumpRequest, function() local h = hum(); if F.infjump and h then h:ChangeState(Enum.HumanoidStateType.Jumping) end end) end }
-	feature{ group = "动作",  key = "clip", label = "穿墙", tick = clipTick, off = function() reclipAll(col) end }
-	feature{ group = "动作",  key = "nv", label = "夜视", tick = nvTick, set = function(v) if v then nvOn() end end, off = nvOff }
-	feature{ group = "动作",  kind = "cycle", key = "nocd", def = "off", cycle = { "off", "normal", "force" }, text = { off = "秒互动 关", normal = "秒互动 普通", force = "秒互动 强制" }, lit = true, set = setNocd, off = function() setNocd("off") end,
+	feature{ w = 1/3, key = "speed", label = "速度", num = { "spd", 16 }, init = function() on(RunService.PostSimulation, speedPost) end, tick = speedTick, set = function(v) if v then moving, stopT, lastMd, lastPos, relT, pinNow = false, 0, Vector3.zero, nil, 0, false end end, off = function() stopMove(); restoreSpeed() end }
+	feature{ w = 1/3, kind = "cycle", key = "spdmode", save = "spdmode", def = "root", cycle = { "root", "walk", "cframe" }, text = function(v) return v end, set = function() stopMove(); restoreSpeed() end }
+	feature{ w = 1/3, key = "fly", label = "飞行", num = { "flyspd", 50 }, tick = flyTick, off = stopFly }
+	feature{ w = 1/3, kind = "cycle", key = "joyside", save = "joyside", def = "left", cycle = { "left", "right", "off" }, text = function(v) return ({ left = "左摇杆", right = "右摇杆", off = "摇杆关" })[v] end }
+	feature{ w = 1/3, key = "jump", label = "高跳", num = { "jump", 50 }, tick = jumpTick, off = restoreJump }
+	feature{ w = 1/3, key = "infjump", label = "无限跳", init = function() on(UIS.JumpRequest, function() local h = hum(); if F.infjump and h then h:ChangeState(Enum.HumanoidStateType.Jumping) end end) end }
+	feature{ w = 1/3, key = "spin", label = "旋转", num = { "spin", 50 }, tick = spinTick, off = stopSpin }
+	feature{ w = 1/3, key = "nv", label = "夜视", tick = nvTick, set = function(v) if v then nvOn() end end, off = nvOff }
+	feature{ w = 1/3, key = "clip", label = "穿墙", tick = clipTick, off = function() reclipAll(col) end }
+	feature{ w = 1/3, kind = "cycle", key = "nocd", def = "off", cycle = { "off", "normal", "force" }, text = { off = "互动关", normal = "秒互动", force = "强制互动" }, lit = true, set = setNocd, off = function() setNocd("off") end,
 		init = function() on(workspace.DescendantAdded, function(p) if F.nocd ~= "off" then patch(p) end end) end }
-	feature{ group = "动作",  kind = "hold", key = "up", label = "▲ 上升", h = 36 }
-	feature{ group = "动作",  kind = "hold", key = "down", label = "▼ 下降", h = 36 }
-	feature{ group = "动作",  kind = "num", key = "promptdist", def = 1000, label = "秒互动距离" }
+	feature{ w = 1/3, kind = "num", key = "promptdist", def = 1000, label = "距离" }
+	feature{ kind = "hold", key = "up", label = "▲ 上升", h = 36 }
+	feature{ kind = "hold", key = "down", label = "▼ 下降", h = 36 }
 	feature{ kind = "tick", off = function() if att then att:Destroy(); att = nil end end } -- 只在卸载时: 飞行 / 旋转共用的 Attachment
 	feature{ kind = "dump", key = "ui", dump = function(forLog)
 		-- 日志行 16KB 护栏砍掉的那部分在这里补全: 3699 个物件砍掉 3381 个, 等于没列。
@@ -1328,7 +1327,7 @@ end)();
 
 (function() -- ═════════ 漂: 人物推进 (开着就一直沿车头方向推, 不需要油门/刹车) ═════════
 	local att, vf
-	local function driftTick()
+	local function driftTick(dt)
 		local c = me.Character
 		local r = c and c:FindFirstChild("Root") or root() -- 漂移游戏的车体叫 Root
 		if not (r and r:IsDescendantOf(workspace)) or r.Anchored then if att then att:Destroy(); att = nil end; return end
@@ -1344,7 +1343,14 @@ end)();
 			vf = mk("VectorForce", { Attachment0 = att, Force = Vector3.zero, RelativeTo = Enum.ActuatorRelativeTo.World, ApplyAtCenterOfMass = true }, att)
 		end
 		local look = flat(r.CFrame.LookVector) or Vector3.zAxis
-		vf.Force = look * (S.dacc * m) -- 力按质量给, 换车体不用重调数字
+		if F.dbrake then
+			local v = r.AssemblyLinearVelocity
+			local planar = Vector3.new(v.X, 0, v.Z)
+			local speed = planar.Magnitude
+			vf.Force = if speed > 0 and dt > 0 then -planar.Unit * (m * math.min(math.max(0, S.ddec), speed / dt)) else Vector3.zero
+		else
+			vf.Force = look * (S.dacc * m)
+		end
 	end
 	local function driftOff() if att then att:Destroy(); att = nil end end
 	feature{ kind = "page", id = "drift", tab = "漂", info = function()
@@ -1354,75 +1360,9 @@ end)();
 		local look = flat(r.CFrame.LookVector) or Vector3.zAxis
 		return string.format("加速=%s 前向速度=%.1f 质量=%.0f 锚=%s", tostring(S.dacc), r.AssemblyLinearVelocity:Dot(look), nn(r.AssemblyMass), tostring(r.Anchored))
 	end }
-	feature{ group = "推进",  kind = "num", key = "dacc", def = 5, label = "加速" }
-	feature{ group = "推进",  key = "drift", save = "drift", def = false, label = "推进", tick = driftTick, off = driftOff } -- 157 默认关: 以前默认开, 玩家根本不知道有股力在推
-end)();
-
-(function() -- ═════════ 显: 数据条 / 速度箭头 / 玩家 ESP (原生 Highlight + BillboardGui) ═════════
-	local bar, arrow, arrowTxt
-	local esp, frames, fps, tick = {}, 0, 0, os.clock()
-	local function espAdd(pl)
-		if pl == me or esp[pl] then return end
-		local hl = mk("Highlight", { FillTransparency = 0.6, OutlineTransparency = 0.2, DepthMode = Enum.HighlightDepthMode.AlwaysOnTop, Enabled = false }, FX) -- ponytail: 引擎同时只画 31 个 Highlight, 更多人时超出的不显示
-		local bb = mk("BillboardGui", { Size = UDim2.fromOffset(160, 16), StudsOffsetWorldSpace = Vector3.yAxis * 3.2, AlwaysOnTop = true, Enabled = false }, FX)
-		esp[pl] = { hl, bb, mk("TextLabel", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = FONT, TextSize = 12, TextStrokeTransparency = 0.5 }, bb) }
-	end
-	local function espDrop(pl) local e = esp[pl]; if e then e[1]:Destroy(); e[2]:Destroy(); esp[pl] = nil end end
-	local function hudInit() -- 建好页之后: 盖在游戏画面上的三个控件 + 接玩家进出 (有副作用, 没装的页不该建)
-		bar = mk("TextLabel", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 2), Size = UDim2.fromOffset(0, 16), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1, RichText = true, Font = Enum.Font.Gotham, TextSize = 14, TextColor3 = WHITE, TextStrokeTransparency = 0.6 }, gui)
-		arrow = mk("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(0, 3), BackgroundColor3 = Color3.fromRGB(150, 225, 200), BackgroundTransparency = 0.3, BorderSizePixel = 0, Visible = false }, gui)
-		arrowTxt = mk("TextLabel", { AnchorPoint = Vector2.new(0.5, 1), Size = UDim2.fromOffset(90, 14), BackgroundTransparency = 1, Font = FONT, TextSize = 12, TextColor3 = Color3.fromRGB(150, 225, 200), TextStrokeTransparency = 0.5, Visible = false }, gui)
-		for _, pl in ipairs(Players:GetPlayers()) do espAdd(pl) end
-		on(Players.PlayerAdded, espAdd)
-		on(Players.PlayerRemoving, espDrop)
-	end
-	local function hudRender()
-		frames += 1
-		local cam, r, now = workspace.CurrentCamera, root(), os.clock()
-		local shown = false
-		if F.arrow and cam then
-			local h = hum()
-			local a = h and h.SeatPart and h.SeatPart.AssemblyRootPart or r
-			local v = a and a.AssemblyLinearVelocity
-			if v and v.Magnitude > 0.5 then
-				local from = a.Position + Vector3.yAxis * (a.Size.Y / 2 + 2)
-				local p1, ok1 = cam:WorldToViewportPoint(from)
-				local p2, ok2 = cam:WorldToViewportPoint(from + v.Unit * math.clamp(v.Magnitude * 0.16, 3, 8))
-				if ok1 and ok2 then
-					local d, cx, cy = Vector2.new(p2.X - p1.X, p2.Y - p1.Y), (p1.X + p2.X) / 2, (p1.Y + p2.Y) / 2
-					arrow.Position, arrow.Size, arrow.Rotation = UDim2.fromOffset(cx, cy), UDim2.fromOffset(d.Magnitude, 3), math.deg(math.atan2(d.Y, d.X))
-					arrowTxt.Position, arrowTxt.Text = UDim2.fromOffset(cx, cy - 4), string.format("%.0f", Vector3.new(v.X, 0, v.Z).Magnitude) .. (math.abs(v.Y) > 0.5 and string.format(" %+.0f", v.Y) or "")
-					shown = true
-				end
-			end
-		end
-		arrow.Visible, arrowTxt.Visible = shown, shown
-		if now - tick < 0.2 then return end
-		fps, frames, tick = frames / (now - tick), 0, now
-		bar.Visible = F.stats
-		if F.stats then
-			local pos = r and string.format("%.0f %.0f %.0f", r.Position.X, r.Position.Y, r.Position.Z) or "-"
-			bar.Text = string.format("<font color='#89dceb'>%.0f</font>  <font color='%s'>%.0f</font>  <font color='#c8b4eb'>%.0f</font>  <font color='#ebc896'>%s</font>  <font color='#eb96aa'>%d/%d</font>  <font color='#d2d4de'>%s</font>",
-				me:GetNetworkPing() * 1000, (if fps >= 50 then "#aae696" else "#eb7878"), fps, Stats:GetTotalMemoryUsageMb(), clock(), #Players:GetPlayers(), Players.MaxPlayers, pos) -- 数字不带单位, 靠颜色认: 青=延迟 绿/红=帧率 紫=内存 黄=时间 粉=人数 灰=坐标
-		end
-		for pl, e in pairs(esp) do
-			local c = pl.Character
-			local h, hr = c and c:FindFirstChildOfClass("Humanoid"), c and c:FindFirstChild("HumanoidRootPart")
-			local show = F.esp and h ~= nil and hr ~= nil and h.Health > 0
-			e[1].Enabled, e[2].Enabled = show, show
-			if show then
-				local colr = pl.Team and pl.TeamColor.Color or Color3.fromHSV((pl.UserId * 0.618) % 1, 0.65, 1)
-				e[1].Adornee, e[1].FillColor, e[1].OutlineColor = c, colr, colr
-				e[2].Adornee, e[3].TextColor3 = hr, colr
-				e[3].Text = pl.DisplayName .. (r and string.format(" %.0f", (hr.Position - r.Position).Magnitude) or "")
-			end
-		end
-	end
-	feature{ kind = "page", id = "hud", tab = "显" }
-	feature{ kind = "tick", sig = "render", tick = hudRender, init = hudInit, off = function() for pl in pairs(esp) do espDrop(pl) end end }
-	feature{ group = "显示",  key = "stats", save = "stats", def = true, label = "数据条" }
-	feature{ group = "显示",  key = "arrow", save = "arrow", def = true, label = "速度箭头" }
-	feature{ group = "显示",  key = "esp", save = "esp", def = true, label = "玩家 ESP" }
+	feature{ key = "drift", save = "drift", def = false, label = "推进", num = { "dacc", 5 } }
+	feature{ kind = "hold", key = "dbrake", label = "减速", num = { "ddec", 5 } }
+	feature{ kind = "tick", tick = function(dt) if F.drift or F.dbrake then driftTick(dt) else driftOff() end end, off = driftOff }
 end)();
 
 (function() -- ═════════ 志: 统一长时录制 / 25MB 自动切片 / 写报告 / 各页的录制控件 ═════════
@@ -3144,7 +3084,7 @@ end)();
 		if flightOn() then -- 开着才打, 关着不给日志添字节
 			local c = snap
 			local roll = (F.prollR and "右" or "") .. (F.prollL and "左" or "")
-			L[#L + 1] = `-- 飞行增强: 力度={S.pthrust}(生效 {string.format("%g", math.clamp(nn(S.pthrust), 0, THRUST_MAX))}) 按住加速={tostring(F.paccel)} 按住减速={tostring(F.pdecel)} 左移={tostring(F.pshiftL)} 右移={tostring(F.pshiftR)} 响应={tostring(F.presp)}/{S.presp} 翻滚={roll ~= "" and roll or "无"}/{S.proll} 无限油={tostring(F.pfuel)} 真不扣={tostring(F.pfuelHold)} 活表={#liveT}张 (候选 {(cands and #cands or 0)} / 钉 {#fuel} / 扫描 {scanN} / 未果 {fails} / 写 速{wrV} 气{wrS} 姿{wrR} 坡{wrB} 角{wrA} 移{wrP} 油{wrF} / 油箱表 {tankN}张 认{tankHits} 托{holdN} / 实速 {string.format("%.0f", vNow)})`
+			L[#L + 1] = `-- 飞行增强: 力度={S.pthrust}(生效 {string.format("%g", math.clamp(nn(S.pthrust), 0, THRUST_MAX))}) 按住加速={tostring(F.paccel)} 按住减速={tostring(F.pdecel)} 左移={tostring(F.pshiftL)} 右移={tostring(F.pshiftR)} 响应={tostring(F.presp)}/{S.presp} 翻滚={roll ~= "" and roll or "无"}/{S.proll} 无限油={tostring(F.pfuel)} 真不扣={tostring(F.pfuelHold)} 活表={#liveT}张 (候选 {(cands and #cands or 0)} / 钉 {#fuel} / 扫描 {scanN} / 未果 {fails} / 写 速{wrV} 气{wrS} 姿{wrR} 坡{wrB} 角{wrA} 移{wrP} 油{wrF} / 油箱表 {tankN}张 认{tankHits} 托{holdN} / 位移速率 {string.format("%.0f", vNow)})`
 			if c then
 				local gb, gp = geoAtt(c.r, c.x, c.y, c.z)
 				L[#L + 1] = `  存档: clock={string.format("%.1f", c.clock)} airborne={tostring(c.airborne)} throttle={tostring(c.throttle)} 速={string.format("%.1f", math.sqrt(c.vx * c.vx + c.vy * c.vy + c.vz * c.vz))} 坡度={string.format("%.1f", math.deg(gb))}° 俯仰={string.format("%.1f", math.deg(gp))}° 角速=({string.format("%.3f", c.wx)},{string.format("%.3f", c.wy)},{string.format("%.3f", c.wz)}) levels={fmt(c.levels)}`
@@ -4964,7 +4904,7 @@ local activePage
 local function pageHeight(pg)
 	local h = 0
 	for _, child in ipairs(pg:GetChildren()) do
-		if child.ClassName ~= "UIListLayout" then
+		if child.ClassName ~= "UIListLayout" and child.Visible then
 			local y = child.Size and child.Size.Y
 			local n = y and y.Offset or 0
 			if child.AutomaticSize == Enum.AutomaticSize.Y then n = math.max(n, child.AbsoluteSize.Y) end
@@ -4991,13 +4931,13 @@ end
 do
 	local page, pid, cur, used, curH
 	local curGroup, curGName -- 158: 当前组容器/组名 (建页游标, 跟 cur/used/curH 一起)
-	for i, e in ipairs(FEATURES) do
+	for _, e in ipairs(FEATURES) do
 		local k = e.kind or "toggle"
 		if k == "page" then
 			page, pid, cur, curGroup, curGName = nil, e.id, nil, nil, nil
 			if wanted(e.id) then
 				page = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Visible = false, LayoutOrder = ord() }, body)
-				mk("UIListLayout", { Padding = UDim.new(0, 0) }, page)
+				mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 0) }, page)
 				pages[e.id] = page
 				tabBtns[e.id] = btn(tabs, e.tab, function() show(e.id) end, 1 / #ACTIVE)
 			end
@@ -5006,33 +4946,26 @@ do
 			if e.group then
 				if e.group ~= curGName then
 					curGName, cur, used, curH = e.group, nil, 0, nil
+					local head = ui("TextButton", page, nil, { TextSize = 11 })
 					curGroup = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = ord() }, page)
-					mk("UIListLayout", { Padding = UDim.new(0, 0) }, curGroup)
+					mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 0) }, curGroup)
 					local gk = `fold.{pid}.{e.group}`
-					local head = ui("TextButton", page, nil, { Text = `▾ {e.group}`, TextSize = 11 })
+					local groupFrame = curGroup
 					local gopen = opt(gk, true)
 					curGroup.Visible = gopen
 					head.Text = (if gopen then `▾ {e.group}` else `▸ {e.group}`)
 					on(head.Activated, function()
-						gopen = not curGroup.Visible
-						curGroup.Visible = gopen
+						gopen = not groupFrame.Visible
+						groupFrame.Visible = gopen
 						head.Text = (if gopen then `▾ {e.group}` else `▸ {e.group}`)
 						save(gk, gopen)
 					end)
 				end
 			end
-			-- 160 双列 (主人「能列两个的先列两个 别占一列」): 半行件找同伴两件一行; 同伴不跨组/跨页, 跳过不渲染的行; 落单才撑满整行
-			local nxt = FEATURES[i + 1]
-			local pairable = false
-			if nxt then
-				local nk = nxt.kind or "toggle"
-				local nw = nxt.w or (if nk == "text" then 1 else 0.5)
-				pairable = nk ~= "page" and not NOUI[nk] and nw < 1 and (nxt.h or ROW) == (e.h or ROW) and nxt.group == e.group
-			end
-			local parent, w, controlW = curGroup or page, e.w or ((if k == "text" then 1 else 0.5)), nil -- 158: 数字框回半行, 伴生框跟开关同排同行
-			if w < 1 and not pairable then w = 1 end
-			if NOUI[k] then w = 1
-			elseif w < 1 then -- 半行控件两两并一行; 行高变了或装不下就另起一行
+			local parent, w, controlW = curGroup or page, e.w or (if k == "text" then 1 else 0.5), nil
+			if e.newRow then cur = nil end
+			if NOUI[k] then -- 无控件，不消耗行宽
+			elseif w < 1 then
 				local h = e.h or ROW
 				if not cur or used + w > 1.001 or curH ~= h then cur, used, curH = row(curGroup or page, e.h), 0, h end
 				used, parent, controlW = used + w, cur, w
@@ -5130,7 +5063,6 @@ _G.SB_UNLOAD = function()
 	for _, e in ipairs(BUILT) do if e.off then pcall(e.off) end end -- 一个功能清理炸了不能拦住其他的
 	for _, c in ipairs(conns) do c:Disconnect() end
 	gui:Destroy()
-	FX:Destroy()
 	_G.SB_DUMP = nil -- 卸载后调它会摸到已经 Destroy 的实例: pageInfos 和各页 DUMP 都不看 alive
 	_G.SB_UNLOAD = nil
 end

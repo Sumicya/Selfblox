@@ -455,7 +455,7 @@ local function newCase(o)
 		}
 		local a, b, c, d, e, f, g = h:match("写 速(%d+) 气(%d+) 姿(%d+) 坡(%d+) 角(%d+) 移(%d+) 油(%d+)")
 		t.wrV, t.wrS, t.wrR, t.wrB, t.wrA, t.wrP, t.wrF = tonumber(a), tonumber(b), tonumber(c), tonumber(d), tonumber(e), tonumber(f), tonumber(g)
-		t.vNow = tonumber(h:match("实速 (%d+)"))
+		t.vNow = tonumber(h:match("位移速率 (%d+)"))
 		return t, L
 	end
 	return C
@@ -501,7 +501,7 @@ do
 	local st3 = C.stat()
 	local drip = W.burn / 60 -- 最后一步游戏又烧掉的一点
 	check("A8 油写入了", st3.wrF > 0, `油 {st3.wrF}`)
-	check("A8b 只开无限油时不跑飞行那段 (实速不更新, 速度/位置/姿态/坡度/角速一个都没写)", st3.vNow == 0 and st3.wrV == 0 and st3.wrP == 0 and st3.wrS == 0 and st3.wrR == 0 and st3.wrB == 0 and st3.wrA == 0, `实速 {st3.vNow} 速 {st3.wrV} 移 {st3.wrP}`)
+	check("A8b 只开无限油时不跑飞行那段 (位移速率不更新, 速度/位置/姿态/坡度/角速一个都没写)", st3.vNow == 0 and st3.wrV == 0 and st3.wrP == 0 and st3.wrS == 0 and st3.wrR == 0 and st3.wrB == 0 and st3.wrA == 0, `位移速率 {st3.vNow} 速 {st3.wrV} 移 {st3.wrP}`)
 	check("A9 wing:1 加满 (钉到自己的 liquidCapacity)", near(W.tanks["wing:1"].liquid, 2399.0827 - drip, 1e-6), d2(W.tanks["wing:1"].liquid))
 	check("A10 wing:2 加满 (存档里第二个数是 0 也算)", near(W.tanks["wing:2"].liquid, 216.8564 - drip, 1e-6), d2(W.tanks["wing:2"].liquid))
 	check("A11 section:3 和空油箱 wing:4 加满 (空油箱靠 key 名字)", near(W.tanks["section:3"].liquid, 10 - drip, 1e-6) and near(W.tanks["wing:4"].liquid, 14.29 - drip, 1e-6), d2(W.tanks["section:3"].liquid) .. " / " .. d2(W.tanks["wing:4"].liquid))
@@ -998,7 +998,7 @@ do
 	check("S2 表里的速度没变 (只挪了位置)", near(W.speed, v0, 1e-9))
 	check("S3 位置键 + CFrame 各写了 60 次", C.stat().wrP - s0.wrP == 120)
 	C.run(120)
-	check("S4 头行的实速 ≈ 500 (300 + 200; 头行那个数是平滑过的)", math.abs(C.stat().vNow - 500) < 1, tostring(C.stat().vNow))
+	check("S4 头行的位移速率 ≈ 500 (300 + 200; 头行那个数是平滑过的)", math.abs(C.stat().vNow - 500) < 1, tostring(C.stat().vNow))
 	local C2 = newCase({ throttle = 0, posIn = true, aeroIn = false })
 	C2.hold("pdecel", true)
 	C2.claim()
