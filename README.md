@@ -1,61 +1,120 @@
-# Selfblox v12
+# Selfblox
 
-一个文件、一个面板、七个模块。Delta（安卓）为目标，纯触屏。
+单文件、单面板、六个模块的 Roblox 执行器脚本，面向安卓 Delta 纯触屏操作。
 
-## 维护记录
+## 是什么
 
-- 生命周期修复：卸载时释放长按输入；提示延时回调检查卸载状态；相机初始化允许暂时缺失。
-- 任务清理：刷砖循环使用 generation token 防止开关快速切换造成重入，并在异常后执行清理；旧循环不会覆盖新循环状态。
-- 状态恢复：速度与跳跃独立恢复；夜视只恢复原先记录的 Atmosphere 实例。
-- 侦察与 IO：自动扫描不再每 5 秒自动写报告；Remote 监听按差异更新；配置与报告文件写入增加错误处理。
-- 文档：修正 `carclip` 默认值说明。
+独立运行的单文件脚本提供六个模块页签，全部配置支持执行前通过 `_G.SB` 覆盖（优先级：`_G.SB` > `Selfblox.json` > 默认值）。
+
+数据条、速度箭头、玩家高亮是独立的画面叠层，不占页签。三项默认开，仍读 `stats`、`arrow`、`esp`。若使用 `only` 白名单，要保留显示请包含 `hud`。
+
+### 模块
+
+| 页签 | 模块 | 内容 |
+|---|---|---|
+| 动 | `moc` | 速度（`root` / `walk` / `cframe`）、飞行、高跳、旋转、无限跳、穿墙、夜视、秒互动（普通 / 强制）与秒互动距离 |
+| 武 | `gun` | 子弹设置与当前装备的投掷工具信息。穿透次数不是弹药数，不再是输入项；投掷区只读装备，不做制导。 |
+| 车 | `sibs` | 上车即控，未上车对准载具按「换车」准星锁定（拒绝地图与超大装配体），进游戏或下车自动绑最近空座位，提供加速、抓地、转向、定速、穿墙（保留轮胎碰撞）、全穿、飞车、翻转、常亮灯、按住闪灯、喇叭与底部滑条转向 |
+| 漂 | `drift` | 开关、加速度、减速度一行。跟随原车踏板，不另设油门或刹车按钮。 |
+| 志 | `log` | 写报告独占一行；录制、间隔、录明细、自动切片和武器诊断。不再提供机收发组、探针或手填切片上限。 |
+| 机 | `plane` | 飞行控制和状态、保护开关、无限武器总开关、补弹。开关状态不是生效证明。 |
+
+### 覆盖参数
 
 ```lua
-loadstring(game:HttpGet("https://raw.githubusercontent.com/Sumicya/Selfblox/main/selfblox.lua"))()
-```
-
-重跑会自动先卸载；手动卸载 `_G.SB_UNLOAD()`。
-
-## 覆盖参数
-
-执行前设 `_G.SB`，任何键都能覆盖（优先级 `_G.SB` > `Selfblox.json`(面板里改过的) > 默认）：
-
-```lua
-_G.SB = { spd = 60, flyspd = 120, hornkey = "H", only = {"moc", "sibs"} }
+_G.SB = { spd = 60, flyspd = 120, hornkey = "H", only = { "moc", "gun", "sibs" } }
 ```
 
 | 键 | 默认 | 说明 |
 |---|---|---|
-| `only` | 全部 | 只装这些模块 `{"moc","sibs","drift","hud","log","plane","brick"}` |
-| `spd` / `spdmode` | 16 / `"root"` | 速度值 / 模式 `root` `walk` `cframe` |
-| `flyspd` `jump` `spin` `promptdist` | 50 50 50 1000 | 飞行速度 / 跳力 / 转速(负数反向) / 秒互动距离 |
-| `acc` `grip` `turn` `carfly` | 500 5 2.2 60 | 车: 加速度 / 抓地 / 转向速率 / 飞车速度 |
-| `hornkey` `carclip` | `"H"` false | 喇叭键 / 车穿墙默认关 |
-| `dacc` `dbrake` `drift` | 5 10 true | 漂移推进: 加速 / 刹车 / 开关 |
-| `stats` `arrow` `esp` | true | 数据条 / 速度箭头 / 玩家 ESP |
-| `logint` `logmax` | 2 512 | 日志间隔秒 / 上限 KB |
-| `pall` | false | 飞机侦察全录 Remote |
-| `bbatch` `bint` `bdrain` `bmult` `blevel` | 4 0.08 0.6 99999 9999 | 刷砖参数 |
+| `only` | 全部 | 只装指定模块：`moc` `gun` `sibs` `drift` `log` `plane`（另可选无页签的 `hud`） |
+| `spd` / `spdmode` | 16 / `root` | 速度值 / 模式 `root` `walk` `cframe` |
+| `joyside` | `left` | 速度页「松手即停」按屏幕哪一侧的手指判松手：`left` 左半屏 / `right` 右半屏 / `off` 关（退回等游戏自己的输入归零） |
+| `flyspd` `jump` `spin` `promptdist` | 50 50 50 1000 | 飞行速度 / 跳力 / 转速（负数反向）/ 秒互动距离 |
+| `ammo` | 999 | 弹药回填值 |
+| `acc` `grip` `turn` `carfly` | 500 5 2.2 60 | 车：加速度 / 抓地 / 转向速率 / 飞车速度 |
+| `turncap` `carmaxstuds` | 1 150 | 转向随速度放大上限（0–5）/ 准星锁车最大装配体尺寸（格） |
+| `carauto` `carswap` | true true | 自动绑最近空载具座位 / 锁到锚定件时改绑附近最重自由件 |
+| `carclip` `clipmode` `hornkey` | false `body` `H` | 穿墙开关 / 车身或全穿模式 / 喇叭键 |
+| `drift` / `dacc` / `ddec` | false / 5 / 5 | 踏板增强开关 / 加速度 / 减速度 |
+| `clock` | `12` | 时钟制式（填 `24` 切 24 小时制） |
+| `logint` | 2 | 记录间隔（秒），开启切片时使用自动上限 |
+| `rec` `logdetail` `logslice` | false false true | 持续录制开关 / 录明细开关 / 25MB 自动切片开关 |
+| `pthrust` `presp` `proll` | 200 1.5 90 | 飞机页：力度（格/秒，上限 3000，不看油门：按住加速每秒多走 / 减速每秒少走 / 左右移每秒横着走多少格）/ 响应倍率（1–1.9）/ 滚速（°/秒，5–720） |
 
-面板里改的数值直接生效并写进 `Selfblox.json`（面板位置、上次页签也在里面）。
+### 必要限制
 
-## 模块
+- 目标环境为安卓 Delta 最新版，依赖 `hookmetamethod`、`newcclosure`、`getnamecallmethod`、`UIDragDetector` 与原生 `Highlight`。缺失 `gethui`、`isfile`、`writefile` 时自动退回 `CoreGui` 并跳过存盘。
+- 仅提供触屏界面，不含键盘或手柄路径。
+- 车页保留顶部两行设置。面板展开时按轨道任意位置即转向；折叠后拖动整条可改位置。松手或失焦回中。
+- 漂页优先使用车辆座位的油门输入，也识别原生油门、刹车按钮的常用名称。未识别的输入不施加额外推力。
+- 第三方游戏的伤害、命中、弹药和飞行结果不由本面板保证。旧版行为及历次检查见 CHANGELOG。
+- 取不存在的属性本身就会抛错，加载期取一次整份脚本就不加载。提交前用 `python3 tools/apiscan.py --api <API-Dump.json>` 把脚本里用到的类 / 属性 / 事件 / 方法 / 枚举 / 服务跟官方 API dump 对一遍（dump 不进仓库，取法见脚本开头）。
+- Luau 一个函数里同时在作用域内的局部变量最多 200 个，超了整份脚本编译失败、`loadstring` 返回 nil（真机上就是「直连能访问但没菜单」，140 就是这么死的）。各页分别包在 `(function() ... end)();` 里，主块只占一百出头；新加代码别往主块顶格塞 `local`，提交前跑 `python3 tools/compilecheck.py`（-O0 / -O1 / -O2 三档都要编得过）。
+- 仓库不带假引擎替身，功能行为以 Delta 真机实测为准。使用执行器违反 Roblox 服务条款，脚本按原样提供，风险由使用者自行承担。
 
-| 页签 | 模块 | 内容 |
-|---|---|---|
-| 动 | moc | 速度(3 模式) / 飞行 / 高跳 / 旋转 / 无限跳 / 穿墙 / 夜视 / 秒互动(普通·强制) |
-| 车 | sibs | 上车即控；没上车对准载具按「换车」准星锁定。加速·减速·定速·急刹·穿墙悬浮·飞车·翻转·灯·喇叭；屏幕底部滑条转向，游戏自带油门/方向盘同时生效 |
-| 漂 | drift | 人物 VectorForce 推进，自动绑 `MobilePedals`(左刹右油)，没有就用面板按钮 |
-| 显 | hud | 顶部数据条(延迟/帧率/内存/时间/人数/坐标) / 速度箭头 / 玩家 ESP(原生 Highlight + 名牌距离) |
-| 志 | log | 各模块状态定时追加 `Selfblox_log.txt`，超上限重写 |
-| 机 | plane | 找飞机、判队伍、列 Remote、发/收侦听(`__namecall` 钩子)、高亮、报告写 `plane_debug.txt` + 剪贴板 |
-| 砖 | brick | BitFarmer 刷砖，开关式 |
+### 许可证
 
-## v11 → v12 砍掉的
+Copyright (C) 2026 Sumicya
 
-- 7 个文件 → 1 个；每文件自带的配置/拖拽/输入样板全删，UI 拖拽用原生 `UIDragDetector`
-- sibs 的自动锁车/所有权嗅探/车辆列表/学习缓存 → 只剩「坐着」和「准星换车」
-- 各种人为上限（换车距离、扫描数量、飞行防穿减速、转向门槛、速度地板）全没了，参数随便填
-- 键盘/手柄输入路径（纯触屏；要 PC 说一声）
-- 日志归档、KITCFG2 配置格式、v10 迁移
-- 引擎音调、边缘计数、Drawing 库 ESP
+本程序按 GNU 通用公共许可证第 3 版（GPL-3.0-or-later）分发，不含任何担保，全文见 [LICENSE](LICENSE)。
+
+## 从哪下
+
+当前最新代码位于分支 `arena/47a984c3-selfblox`（尚未合入 `main`），拉取并保存到手机目录 `/storage/emulated/0/Download`：
+
+```bash
+curl -fL "https://raw.githubusercontent.com/Sumicya/Selfblox/arena/47a984c3-selfblox/selfblox.lua" -o "/storage/emulated/0/Download/selfblox.lua" && ls -l "/storage/emulated/0/Download/selfblox.lua"
+```
+
+## 怎么装
+
+### 在线加载
+
+在 Delta 执行器内直接运行当前分支最新脚本：
+
+```lua
+loadstring(game:HttpGet("https://raw.githubusercontent.com/Sumicya/Selfblox/arena/47a984c3-selfblox/selfblox.lua"))()
+```
+
+没菜单时用下面这段代替：编译不过会把原因和实际拿到的字节数打到 Roblox 控制台。
+
+```lua
+local s = game:HttpGet("https://raw.githubusercontent.com/Sumicya/Selfblox/arena/47a984c3-selfblox/selfblox.lua")
+local f, e = loadstring(s)
+if not f then warn(("[Selfblox] 编译失败: %s（拿到 %d 字节）"):format(tostring(e), #s)) return end
+f()
+```
+
+### 离线副本加载
+
+在 Termux（需先执行 `termux-setup-storage` 授权存储）将文件复制到 Delta 工作目录：
+
+```bash
+cp "/storage/emulated/0/Download/selfblox.lua" "/storage/emulated/0/Delta/workspace/selfblox.lua"
+```
+
+随后在 Delta 执行器内运行：
+
+```lua
+loadstring(readfile("selfblox.lua"))()
+```
+
+重复执行会自动先卸载旧实例。面板内修改的数值、位置与当前页签自动存入工作目录下的 `Selfblox.json`。
+
+## 怎么删
+
+游戏内立即卸载（停止循环、断开连接、还原穿墙/弹药/钩子并销毁界面）：
+
+```lua
+_G.SB_UNLOAD()
+```
+
+删除手机本地副本与执行器工作目录中的运行时文件：
+
+```bash
+rm -f "/storage/emulated/0/Download/selfblox.lua"
+rm -f "/storage/emulated/0/Delta/workspace/selfblox.lua" "/storage/emulated/0/Delta/workspace/Selfblox.json" "/storage/emulated/0/Delta/workspace/Selfblox_log.txt" "/storage/emulated/0/Delta/workspace/Selfblox_log.prev.txt" "/storage/emulated/0/Delta/workspace/Selfblox_log_"*.txt "/storage/emulated/0/Delta/workspace/selfblox_dump.txt"
+```
+
+规范指针：[Sumicya/selfs GLOBAL.md](https://github.com/Sumicya/selfs/blob/c84adc066ef86c99d40cca1b00300b1b865c3b49/GLOBAL.md)（生效提交 `main` head `c84adc066ef86c99d40cca1b00300b1b865c3b49`）
