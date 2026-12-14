@@ -7,7 +7,7 @@
 -- 你应当随本程序收到一份 GNU 通用公共许可证副本(仓库里的 LICENSE); 如果没有, 见 <https://www.gnu.org/licenses/>。
 -- 单文件被单独转走时, 这几行是唯一还跟着走的声明, 别删。
 --
--- 用法:  loadstring(game:HttpGet("https://raw.githubusercontent.com/Sumicya/Selfblox/arena/47a984c3-selfblox/selfblox.lua"))()
+-- 用法:  loadstring(game:HttpGet("https://raw.githubusercontent.com/Sumicya/Selfblox/arena/77dffe84-selfblox/selfblox.lua"))()
 -- 覆盖:  执行前 _G.SB = { spd = 60, flyspd = 80, only = {"moc", "sibs"} }; 优先级 _G.SB > Selfblox.json > 默认值
 -- 卸载:  _G.SB_UNLOAD() (重跑会自动先卸载); 版本: 下面的 VERSION 是唯一来源, 面板标题 / 诊断快照 / 启动打印都读它
 -- 核对:  用到的类 / 属性 / 事件 / 方法 / 枚举 / 服务都拿官方 API dump 对过一遍 (tools/apiscan.py)。取不存在的属性本身就会抛错 —— 131 / 132 就是加载期取了 UserInputService.KeyboardInputBegan, 整份脚本没加载。
@@ -16,7 +16,7 @@
 -- 结构:  六页各自包在 (function() ... end)(); 里。Luau 一个函数里同时在作用域内的局部变量最多 200 个, 超了整份脚本编译失败、loadstring 返回 nil (140 就是这么没菜单的);
 --        包起来后主块只占一百出头, 每一页自己也有八九十个的余量。新加代码别往主块顶格塞 local; 提交前跑 tools/compilecheck.py (-O0/-O1/-O2 三档都要编得过)。
 
-local VERSION = "26.12.12.4.165" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8); 157 起 tools/run_*_test.py 会核对这里和 VERSION 文件一致 (156 漏升过, 面板冒充旧版; 162 修仓库 selfblox.lua 停在 v12 的事故, 用法 URL 随分支换到 47a984c3)
+local VERSION = "26.12.14.1.166" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8); 157 起 tools/run_*_test.py 会核对这里和 VERSION 文件一致 (156 漏升过, 面板冒充旧版; 162 修仓库 selfblox.lua 停在 v12 的事故; 166 继承 47a984c3 后用法 URL 随分支换到 77dffe84)
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 

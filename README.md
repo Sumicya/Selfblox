@@ -61,10 +61,10 @@ Copyright (C) 2026 Sumicya
 
 ## 从哪下
 
-当前最新代码位于分支 `arena/47a984c3-selfblox`（尚未合入 `main`），拉取并保存到手机目录 `/storage/emulated/0/Download`：
+当前最新代码位于分支 `arena/77dffe84-selfblox`（尚未合入 `main`），拉取并保存到手机目录 `/storage/emulated/0/Download`：
 
 ```bash
-curl -fL "https://raw.githubusercontent.com/Sumicya/Selfblox/arena/47a984c3-selfblox/selfblox.lua" -o "/storage/emulated/0/Download/selfblox.lua" && ls -l "/storage/emulated/0/Download/selfblox.lua"
+curl -fL "https://raw.githubusercontent.com/Sumicya/Selfblox/arena/77dffe84-selfblox/selfblox.lua" -o "/storage/emulated/0/Download/selfblox.lua" && ls -l "/storage/emulated/0/Download/selfblox.lua"
 ```
 
 ## 怎么装
@@ -74,13 +74,13 @@ curl -fL "https://raw.githubusercontent.com/Sumicya/Selfblox/arena/47a984c3-self
 在 Delta 执行器内直接运行当前分支最新脚本：
 
 ```lua
-loadstring(game:HttpGet("https://raw.githubusercontent.com/Sumicya/Selfblox/arena/47a984c3-selfblox/selfblox.lua"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/Sumicya/Selfblox/arena/77dffe84-selfblox/selfblox.lua"))()
 ```
 
 没菜单时用下面这段代替：编译不过会把原因和实际拿到的字节数打到 Roblox 控制台。
 
 ```lua
-local s = game:HttpGet("https://raw.githubusercontent.com/Sumicya/Selfblox/arena/47a984c3-selfblox/selfblox.lua")
+local s = game:HttpGet("https://raw.githubusercontent.com/Sumicya/Selfblox/arena/77dffe84-selfblox/selfblox.lua")
 local f, e = loadstring(s)
 if not f then warn(("[Selfblox] 编译失败: %s（拿到 %d 字节）"):format(tostring(e), #s)) return end
 f()
