@@ -393,7 +393,7 @@ local WRAP = table.concat({
 	"return function(P)",
 	"local F, S, W, feature, ownTbl, ncAdd, ncDel, toast, fmt, say, weapStatus, planes, logFns = P.F, P.S, P.W, P.feature, P.ownTbl, P.ncAdd, P.ncDel, P.toast, P.fmt, P.say, nil, P.planes, P.logFns",
 	"local RS, Http, warn, os, getgc, task, typeof, clock = P.RS, P.Http, P.warn, P.os, P.getgc, P.task, P.typeof, P.clock",
-	"local me, debug, getconnections, getconstants = P.me, P.debug, P.getconnections, P.getconstants",
+	"local me, debug, getconnections, getconstants, on = P.me, P.debug, P.getconnections, P.getconstants, P.on",
 	WEAP,
 	"return weapStatus",
 	"end",
@@ -421,6 +421,7 @@ local function newCase(o)
 		if e.init then e.init() end -- 真注册表建完控件后调一次
 	end
 	feature({ kind = "page", id = "plane", tab = "机" }) -- 真文件里武器段在飞机页最后: 这里先把飞机页开好
+	local conns = {} -- 167: 假 on: 武器往来挂的 OnClientEvent 处理函数都收在这里 (用例手动推一条)
 	local getgc = W.getgc
 	if o and o.noGetgc then getgc = nil elseif o and o.gcThrows then getgc = function() W.gcCalls += 1; error("getgc 炸了") end end
 	local st = loadstring(WRAP)()({ -- 先调一次拿到那个函数, 再把假环境喂进去
@@ -438,6 +439,7 @@ local function newCase(o)
 		RS = W.RS,
 		planes = W.planes or {},
 		logFns = logFns,
+		on = function(sig, fn) conns[#conns + 1] = fn; return { Disconnect = function() end } end, -- 167: 假信号
 		typeof = myTypeof, -- 假 Instance (带 ClassName 的表) 要让段里认成 Instance
 		Http = { JSONDecode = function(_, s) if W.jsonBad then error("bad json") end; return dec(s) end },
 		warn = function(s) warns[#warns + 1] = s end,
@@ -452,7 +454,9 @@ local function newCase(o)
 	})
 	-- 「探针」和「武器诊断」是录制件: 真脚本里这两个控件注册在志页 (log 块), 武器段里没有; 按同一份函数补注册, 用例照旧点得到
 	feature({ key = "wdiag", label = "武器诊断 (开一炮, 看差在哪)", page = "log", set = function(v) return logFns.setWdiag(v) end })
-	local C = { W = W, F = F, S = S, WUI = WUI, FEATS = FEATS, toasts = toasts, warns = warns, weapStatus = st }
+	local C = { W = W, F = F, S = S, WUI = WUI, FEATS = FEATS, toasts = toasts, warns = warns, weapStatus = st, conns = conns }
+	-- 167: 假装服务器通过 PlaneNet.Weapons 推来一条 (rearmed / 开火广播…)
+	function C.push(...) for _, f in ipairs(conns) do f(...) end end
 	function C.feat(key, kind)
 		for _, e in ipairs(FEATS) do
 			if (e.key == key or (e.kind == "page" and e.id == key)) and (kind == nil or (e.kind or "toggle") == kind) then return e end
@@ -843,6 +847,14 @@ print("── H 武器诊断 (分帧扫描: 开一炮前后差在哪)")
 local function hasA(C) return C.has("weap", "诊断 A: GC 表") end
 local function hasB(C) return C.has("weap", "诊断 B") end
 local function all(C) return table.concat(C.lines("weap"), " | ") end
+-- 167: 武器往来 (全录) 是常开的记录器: 开火就会多一行, 诊断开关的用例只看诊断那些行
+local function probe(C)
+	local kept = {}
+	for _, l in ipairs(C.lines("weap")) do
+		if not tostring(l):find("往来", 1, true) and not tostring(l):find("开火即补", 1, true) then kept[#kept + 1] = l end
+	end
+	return table.concat(kept, " | ")
+end
 local function runUntil(C, fn, maxN) -- 一帧一帧走到 fn() 为真; 跑满 maxN 帧还没成 = -1
 	for i = 1, maxN or 1200 do
 		C.tick()
@@ -887,18 +899,18 @@ do
 	check("H6 弹药数 / 挂点 / 热量 / 设计表 lostMask 都列出来", C.has("weap", "bomb: 2 → 1") and C.has("weap", "4:1: ∅ → true") and C.has("weap", "heat: 0 → 0.7") and C.has("weap", "radials.4.lostMask: ∅ → 1"), all(C))
 	check("H7 跟武器无关的小数不列; 键没了要列", not C.has("weap", "speed: 100.5 → 101.5") and C.has("weap", "a: 1 → ∅"))
 	check("H8 开火没有顶替调用, 没有 warn", #W.weapRem.calls == 1 and #C.warns == 0, table.concat(C.warns, " | "))
-	local before = all(C)
+	local before = probe(C)
 	C.fire(W.weapRem, "bomb", 1, "mk84", 0, 0, 0, "4:1") -- 诊断关着: 再开一炮不拍
 	C.run(60)
-	check("H9 诊断关着: 再开火什么都不做", all(C) == before and F.wdiag == false and W.gcCalls == gc0 + 1)
+	check("H9 诊断关着: 再开火什么都不做 (武器往来照记, 那是全录的事)", probe(C) == before and F.wdiag == false and W.gcCalls == gc0 + 1, all(C):sub(1, 400))
 	C.setToggle("wdiag", true)
 	local n2 = runUntil(C, function() return W.gcCalls >= gc0 + 2 and hasA(C) end) -- 上一份报告还留在探针输出里, 所以等 getgc 再调一次
 	check("H10a 重开诊断: 又拍了一张 A", n2 > 0 and W.gcCalls == gc0 + 2 and F.wdiag == true, `帧 {n2} gc {W.gcCalls}`)
 	C.setToggle("wdiag", false)
-	local gc1, snap = W.gcCalls, all(C)
+	local gc1, snap = W.gcCalls, probe(C)
 	C.fire(W.weapRem, "bomb", 1)
 	C.run(200)
-	check("H10 手动关掉: 快照丢掉, 之后开火不拍 (探针输出一个字不变, 不再调 getgc)", F.wdiag == false and all(C) == snap and W.gcCalls == gc1 and not tostring(C.lines("weap")[1]):find("诊断", 1, true), `开关 {tostring(F.wdiag)} gc {W.gcCalls}/{gc1} 头行 {tostring(C.lines("weap")[1])}`)
+	check("H10 手动关掉: 快照丢掉, 之后开火不拍 (探针输出一个字不变, 不再调 getgc)", F.wdiag == false and probe(C) == snap and W.gcCalls == gc1 and not tostring(C.lines("weap")[1]):find("诊断", 1, true), `开关 {tostring(F.wdiag)} gc {W.gcCalls}/{gc1} 头行 {tostring(C.lines("weap")[1])}`)
 end
 do
 	local C = newCase()
@@ -1368,6 +1380,25 @@ do -- 148: 游戏说在空中: 不问服务器 (145 真机 22 次 + dump-6 那�
 	W.live.bomb = 0; W.refreshHud()
 	C.run(60 * 40)
 	check("V5 在空中: 一次都不问服务器, 状态行 跳(空)", #W.rearmRem.calls == 0 and C.has("weap", "跳(空)"), tostring(#W.rearmRem.calls) .. " | " .. all(C):sub(1, 300))
+end
+
+do -- 167: 武器进全录 —— 开关一个没开, 开火 / 服务器推送也要记进 weap dump (和日志)
+	local C = newCase()
+	local W = C.W
+	C.run(10)
+	C.fire(W.weapRem, "bomb", 1, "mk84", 0, 0, 0, "4:1") -- 开关全关着
+	C.tick()
+	check("W1 开关关着开火也记: dump 里有「往来 发 bomb 1 mk84 …」", C.has("weap", "往来 发 bomb 1 mk84") and C.has("weap", "往来1发0收"), all(C):sub(1, 400))
+	C.push("rearmed", 42, true) -- 服务器推一条
+	C.tick()
+	check("W2 服务器推送也记: dump 里有「往来 收 rearmed 42 true」", C.has("weap", "往来 收 rearmed 42 true") and C.has("weap", "往来1发1收") and #C.conns > 0, all(C):sub(1, 400))
+	C.fire(W.weapRem, "bomb", 1, "mk84", 0, 0, 0, "4:1") -- 同一条再来一次: 合并成 ×2, 不再占一行
+	C.tick()
+	check("W3 一样的行合并 ×N", C.has("weap", "往来 发 bomb 1 mk84 0 0 0 ×2"), all(C):sub(1, 500))
+	C.setToggle("wbomb", true)
+	W.live.bomb = 0
+	C.tick()
+	check("W4 开火即补 (有钉住的表才有得拉): 开关开着不炸, 往来照记", #C.warns == 0 and C.has("weap", "往来2发"), all(C):sub(1, 300))
 end
 
 print(`weap self-test: {NOK} ok, {NFAIL} FAIL`)
