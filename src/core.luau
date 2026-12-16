@@ -84,7 +84,7 @@ local function spawn(fn, ...)
 	return thread
 end
 local function delay(seconds, fn, ...)
-	local thread = delay(seconds, fn, ...)
+	local thread = task.delay(seconds, fn, ...)
 	if thread and task.cancel then activeScope:defer(function() pcall(task.cancel, thread) end) end
 	return thread
 end
