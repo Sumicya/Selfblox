@@ -155,7 +155,8 @@ local WRAP = table.concat({
 local function newCase(o)
 	local G, Enum = newGame(o)
 	local F, S, WUI, FEATS = {}, {}, {}, {}
-	local function feature(e)
+	local function feature(definition)
+		local e = {}; for k, v in pairs(definition) do e[k] = v end
 		local k = e.kind or "toggle"
 		if k == "toggle" then F[e.key] = e.def == true
 		elseif k == "cycle" then F[e.key] = e.def or e.cycle[1]
