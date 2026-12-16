@@ -284,7 +284,37 @@ local function mine(d) local c = me.Character; return c ~= nil and (d == c or d:
 local function isChar(p) local m = p and p:FindFirstAncestorOfClass("Model"); return m ~= nil and m:FindFirstChildOfClass("Humanoid") ~= nil end
 local function root() local c = me.Character; return c and (c:FindFirstChild("HumanoidRootPart") or c:FindFirstChild("Root")) end
 local function flat(v) v = Vector3.new(v.X, 0, v.Z); if v.Magnitude > 1e-3 then return v.Unit end; return nil end
-local function reclipAll(col) for d in pairs(col) do if d.Parent then d.CanCollide = true end end; table.clear(col) end -- 穿墙还原: moc/sibs 原来各写了一份一模一样的
+-- 临时属性补丁: 仅在属性仍等于本脚本最后写入值时还原, 不覆盖游戏/其他脚本后续写入。
+local function patchValue(store, object, property, value)
+	if object == nil then return false end
+	local fields = store[object]
+	if not fields then fields = {}; store[object] = fields end
+	local state = fields[property]
+	if not state then
+		local ok, original = pcall(function() return object[property] end)
+		if not ok then return false end
+		state = { original = original, last = nil, written = false }
+		fields[property] = state
+	end
+	local ok, err = pcall(function() object[property] = value end)
+	if not ok then return false, err end
+	local okRead, actual = pcall(function() return object[property] end)
+	state.last, state.written = if okRead then actual else value, true
+	return true
+end
+local function restorePatches(store)
+	for object, fields in pairs(store) do
+		for property, state in pairs(fields) do
+			if state.written then
+				pcall(function()
+					if object[property] == state.last then object[property] = state.original end
+				end)
+			end
+		end
+	end
+	table.clear(store)
+end
+local function reclipAll(col) restorePatches(col) end -- 角色与载具共用同一套条件恢复
 local function nn(v) return tonumber(v) or 0 end -- 诊断/日志里的引擎数字: 拿不到就 0, 不能因为一个属性缺失把整份 dump 弄炸
 local function hint(name, list) name = name:lower(); for _, h in ipairs(list) do if name:find(h, 1, true) then return h end end; return nil end
 local function idx(t, k) return t[k] end
