@@ -83,7 +83,7 @@ local function validConfig(k, value)
 		return type(value) == "string" and #value <= (schema.max or 128), value
 	end
 	if kind == "enum" then
-		return type(value) == "string" and table.find(schema.values, value) ~= nil, value
+		return table.find(schema.values, value) ~= nil, value
 	end
 	if kind == "keycode" then
 		if type(value) ~= "string" or #value > 32 then return false end
