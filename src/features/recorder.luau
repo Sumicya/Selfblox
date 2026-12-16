@@ -1,5 +1,7 @@
 local function installRecorder(C) -- ═════════ 志: 统一长时录制 / 25MB 自动切片 / 写报告 / 各页的录制控件 ═════════
-	local DUMP, F, Http, LOGFILE, PREVLOG, S, VERSION, btn, clock, dumpKeys, feature, flat, logFns, nn, num, pos, save, saved, say, text = C.DUMP, C.F, C.Http, C.LOGFILE, C.PREVLOG, C.S, C.VERSION, C.btn, C.clock, C.dumpKeys, C.feature, C.flat, C.logFns, C.nn, C.num, C.pos, C.save, C.saved, C.say, C.text
+	local DUMP, F, Http, LOGFILE, PREVLOG, S, VERSION, btn, clock, dumpKeys, feature, flat, logFns, nn, num, pos, save, saved, say, text, runtimeHooks = C.DUMP, C.F, C.Http, C.LOGFILE, C.PREVLOG, C.S, C.VERSION, C.btn, C.clock, C.dumpKeys, C.feature, C.flat, C.logFns, C.nn, C.num, C.pos, C.save, C.saved, C.say, C.text, C.runtimeHooks
+	local pageInfos = function(...) local fn = runtimeHooks.pageInfos; if fn then return fn(...) end; return {} end
+	local dumpNow = function(...) local fn = runtimeHooks.dumpNow; if fn then return fn(...) end end
 	local SLICE_KB = 24000 -- 24000 KiB = 24,576,000 B, 严格低于 25MB 上传上限
 	local count, written, sliceIdx, inited, lastCfg, lastDump = 0, 0, 0, false, nil, {}
 	local function readLog()
