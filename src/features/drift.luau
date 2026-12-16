@@ -1,4 +1,5 @@
-(function() -- ═════════ 漂: 人物推进 (开着就一直沿车头方向推, 不需要油门/刹车) ═════════
+local function installDrift(C) -- ═════════ 漂: 人物推进 (开着就一直沿车头方向推, 不需要油门/刹车) ═════════
+	local F, S, UIS, feature, flat, hum, me, mk, nn, num, on, save, tap = C.F, C.S, C.UIS, C.feature, C.flat, C.hum, C.me, C.mk, C.nn, C.num, C.on, C.save, C.tap
 	local att, vf
 	local pedals = {}
 	local pedalNames = { gas=1, throttle=1, accelerate=1, accelerator=1, brake=-1, decelerate=-1, ["油门"]=1, ["刹车"]=-1 }
@@ -60,5 +61,6 @@
 	feature{ key = "drift", save = "drift", def = false, label = "推进", init = nativePedals, tick = driftTick, off = function() table.clear(pedals); driftOff() end }
 	feature{ kind = "num", key = "dacc", def = 5, label = "加速" }
 	feature{ kind = "num", key = "ddec", def = 5, label = "减速" }
-end)();
+end
+installDrift(C)
 
