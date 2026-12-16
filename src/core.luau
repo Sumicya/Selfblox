@@ -31,7 +31,7 @@ local VIM = game:GetService("VirtualInputManager")
 local me = Players.LocalPlayer
 local rootOk, rootValue = false, nil
 if type(gethui) == "function" then rootOk, rootValue = pcall(gethui) end
-local ROOT = (rootOk and rootValue) or game:GetService("CoreGui") -- gethui 失败或返回 nil 时退回 CoreGui
+local ROOT = (rootOk and typeof(rootValue) == "Instance" and rootValue) or game:GetService("CoreGui") -- gethui 失败/返回无效值时退回 CoreGui
 
 -- ───────── 配置: _G.SB 覆盖 > JSON > 默认 ─────────
 local O = type(rawget(_G, "SB")) == "table" and _G.SB or {}
