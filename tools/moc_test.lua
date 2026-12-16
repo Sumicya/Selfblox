@@ -40,6 +40,21 @@ local CFrame = { new = cf, lookAt = function() return cf() end }
 local Vector2 = { new = function(x, y) return { X = x, Y = y } end }
 
 local function flat(v) v = Vector3.new(v.X, 0, v.Z); if v.Magnitude > 1e-3 then return v.Unit end; return nil end -- selfblox.lua 里的原样
+local function patchValue(store, object, property, value)
+	local fields = store[object]
+	if not fields then fields = {}; store[object] = fields end
+	local state = fields[property]
+	if not state then state = { original = object[property], written = false }; fields[property] = state end
+	object[property] = value
+	state.last, state.written = object[property], true
+	return true
+end
+local function restorePatches(store)
+	for object, fields in pairs(store) do
+		for property, state in pairs(fields) do if state.written and object[property] == state.last then object[property] = state.original end end
+	end
+	table.clear(store)
+end
 local function signal()
 	local s = { h = {} }
 	function s:Connect(fn) self.h[#self.h + 1] = fn; return { Connected = true } end
