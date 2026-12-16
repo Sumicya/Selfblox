@@ -83,8 +83,7 @@ class Lexer:
             raise LexError(f"unterminated {label}", line, column)
         value = self.source[body_start:end]
         self._advance(end + len(closer))
-        if not comment:
-            self._emit("string", start, line, column, value)
+        self._emit("comment" if comment else "string", start, line, column, value)
 
     def _short_string(self) -> None:
         start, line, column = self.index, self.line, self.column
@@ -111,7 +110,9 @@ class Lexer:
         raise LexError("unterminated short string", line, column)
 
     def _backtick_string(self) -> None:
+        start, line, column = self.index, self.line, self.column
         self._advance(self.index + 1)  # opening backtick
+        self._emit("string_delim", start, line, column)
         chunk_start, chunk_line, chunk_column = self.index, self.line, self.column
         while self.index < self.length:
             char = self.source[self.index]
