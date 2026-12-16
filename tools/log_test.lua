@@ -14,7 +14,7 @@ if not LOG:find('feature{ kind = "page", id = "log"', 1, true) then
 	error("这个文件要经 tools/run_log_test.py 合并后再跑 (缺「志」段)")
 end
 
-local WRAP = "return function(E)\nlocal C = E\n" .. LOG .. "\nend"
+local WRAP = "return function(E)\nlocal C = E\nlocal os, game, isfile, readfile, appendfile, writefile = E.os, E.game, E.isfile, E.readfile, E.appendfile, E.writefile\n" .. LOG .. "\nend"
 
 local calls, FEATS, said = {}, {}, {}
 local function note(...) calls[#calls + 1] = table.concat({ ... }, "|") end
