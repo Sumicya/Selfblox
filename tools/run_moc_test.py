@@ -25,7 +25,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "src/features/movement.luau")
 TPL = os.path.join(ROOT, "tools", "moc_test.lua")
 MARK = "--@@MOC@@"
-START = "local function installMovement(C) --"
 
 
 def moc_section(text):
