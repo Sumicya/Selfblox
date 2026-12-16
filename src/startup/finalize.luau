@@ -185,9 +185,7 @@ _G.SB_UNLOAD = function()
 	alive = false
 	for _, release in ipairs(heldReleases) do pcall(release) end -- 按住途中卸载: 把还按着的功能松开 (闪灯循环自己看 alive)
 	for _, e in ipairs(BUILT) do if e.off then pcall(e.off) end end -- 一个功能清理炸了不能拦住其他的
-	for _, c in ipairs(conns) do c:Disconnect() end
-	if FX then FX:Destroy() end
-	gui:Destroy()
+	rootScope:close() -- 连接、实例、定时任务与功能子作用域统一逆序清理
 	_G.SB_DUMP = nil -- 卸载后调它会摸到已经 Destroy 的实例: pageInfos 和各页 DUMP 都不看 alive
 	_G.SB_UNLOAD = nil
 end
