@@ -638,7 +638,11 @@ local KIND = {
 	hold = function(e, p, w)
 		return hold(p, e.label, function(v)
 			if e.key then F[e.key] = v end
-			if e.set then return inFeatureScope(e, function() return e.set(v) end) end
+			if e.set then
+				local applied, failed = inFeatureScope(e, function() return e.set(v) end)
+				if applied == false then if not failed then cleanupFeature(e) end; return false end
+				return applied
+			end
 			return true
 		end, w)
 	end,
