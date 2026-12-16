@@ -22,7 +22,7 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = os.path.join(ROOT, "selfblox.lua")
+SRC = os.path.join(ROOT, "src", "features", "plane.luau")
 TPL = os.path.join(ROOT, "tools", "weap_test.lua")
 MARK = "--@@WEAP@@"
 START = "-- ═════════ 武:"
