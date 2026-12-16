@@ -14,9 +14,9 @@
 
 -- 约定:  一个功能 = 一个顶层函数 + 清单里一行 feature{}; 原生属性优先; 语法基线是 Luau (字符串插值 / 复合赋值 / if 表达式), Lua 5.4 解析不了。
 -- 结构:  六页各自包在 (function() ... end)(); 里。Luau 一个函数里同时在作用域内的局部变量最多 200 个, 超了整份脚本编译失败、loadstring 返回 nil (140 就是这么没菜单的);
---        包起来后主块只占一百出头, 每一页自己也有八九十个的余量。新加代码别往主块顶格塞 local; 提交前跑 tools/compilecheck.py (-O0/-O1/-O2 三档都要编得过)。
+--        显式安装器后主块约 154 个局部; plane 安装器约 165 个 (含上下文参数), 接近 200 上限。新增 plane 逻辑优先抽成局部 helper/独立职责, 不要继续堆顶层 local; 提交前跑 tools/compilecheck.py (-O0/-O1/-O2 三档都要编得过)。
 
-local VERSION = "26.12.16.1.168" -- 单一版本来源; tools/run_*_test.py 会核对这里和 VERSION 文件一致
+local VERSION = "26.12.16.2.169" -- 单一版本来源; tools/run_*_test.py 会核对这里和 VERSION 文件一致
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -618,22 +618,27 @@ local KIND = {
 	btn = function(e, p, w)
 		return btn(p, e.label, function() return inFeatureScope(e, e.fn) end, w)
 	end,
-	cycle = function(e, p, w) -- 一个按钮循环 e.cycle 里的值; e.text 是 值→文字 的表或函数; e.lit = 不在第一个值时亮
+	cycle = function(e, p, w) -- 循环值先应用副作用, 成功后再提交状态与配置
 		local list = e.cycle
 		local function txt(v) if type(e.text) == "function" then return e.text(v) end; return e.text[v] end
-		local inst = btn(p, txt(F[e.key]), function(b)
+		local inst
+		local function apply(v, quiet)
 			local previous = F[e.key]
-			local v = list[(table.find(list, previous) or 0) % #list + 1]
 			F[e.key] = v
-			if e.set and inFeatureScope(e, function() return e.set(v) end) == false then
-				F[e.key], b.Text = previous, txt(previous)
-				if e.lit then lit(b, previous ~= list[1]) end
-				return
+			if not quiet and e.set and inFeatureScope(e, function() return e.set(v) end) == false then
+				F[e.key] = previous
+				if inst then inst.Text = txt(previous); if e.lit then lit(inst, previous ~= list[1]) end end
+				return false
 			end
-			if e.save then save(e.save, v) end
-			b.Text = txt(v)
-			if e.lit then lit(b, v ~= list[1]) end
+			if not quiet and e.save then save(e.save, v) end
+			if inst then inst.Text = txt(v); if e.lit then lit(inst, v ~= list[1]) end end
+			return true
+		end
+		inst = btn(p, txt(F[e.key]), function()
+			local v = list[(table.find(list, F[e.key]) or 0) % #list + 1]
+			apply(v, false)
 		end, w)
+		W[e.key] = apply
 		return inst
 	end,
 	num = function(e, p, w) return num(p, (if e.bare then nil else e.label), S, e.key, w, e.key) end,
@@ -655,108 +660,64 @@ local NOUI = { tick = true, dump = true }
 -- 显式运行上下文: 功能模块只从 C 取得共享依赖, 不再依赖 core 的词法闭包。
 local C = {
 	ACTIVE = ACTIVE,
-	BACKUP_FILE = BACKUP_FILE,
-	BASE = BASE,
 	BG = BG,
-	CLEAR = CLEAR,
-	CLOCK12 = CLOCK12,
-	CONFIG_SCHEMA = CONFIG_SCHEMA,
-	CONFIG_WARNED = CONFIG_WARNED,
 	DUMP = DUMP,
 	DUMPFILE = DUMPFILE,
 	F = F,
 	FEATURES = FEATURES,
 	FEATURE_RUNTIME = FEATURE_RUNTIME,
-	FILE = FILE,
-	FOLDW = FOLDW,
 	FONT = FONT,
-	GuiService = GuiService,
 	Http = Http,
 	KIND = KIND,
 	KNOWN = KNOWN,
-	LIT = LIT,
 	LOGFILE = LOGFILE,
 	Lighting = Lighting,
-	MAIN_THREAD = MAIN_THREAD,
 	NOUI = NOUI,
-	O = O,
 	OFF = OFF,
-	ON = ON,
-	ORD = ORD,
 	PREVLOG = PREVLOG,
-	PW = PW,
 	Players = Players,
 	ROOT = ROOT,
 	ROW = ROW,
 	RS = RS,
 	RunService = RunService,
 	S = S,
-	TS = TS,
 	TS_HEAD = TS_HEAD,
-	TS_TIP = TS_TIP,
 	TS_TITLE = TS_TITLE,
 	UIS = UIS,
 	VERSION = VERSION,
 	VIM = VIM,
 	W = W,
 	WHITE = WHITE,
-	activeScopes = activeScopes,
 	alive = alive,
-	runtimeHooks = runtimeHooks,
-	backupData = backupData,
-	backupFuture = backupFuture,
-	backupLegacy = backupLegacy,
-	backupRevision = backupRevision,
 	body = body,
 	btn = btn,
 	cam0 = cam0,
 	clock = clock,
-	cloneConfig = cloneConfig,
-	configReadOnly = configReadOnly,
-	configRevision = configRevision,
-	configWarning = configWarning,
-	currentScope = currentScope,
 	delay = delay,
-	diskSnapshot = diskSnapshot,
 	down = down,
 	drag = drag,
 	dumpKeys = dumpKeys,
-	encodeConfig = encodeConfig,
 	feature = feature,
+	fitActivePage = fitActivePage,
 	flat = flat,
-	flip = flip,
-	flipT = flipT,
 	fmt = fmt,
 	fold = fold,
 	foldHooks = foldHooks,
-	fitActivePage = fitActivePage,
 	gui = gui,
 	heldReleases = heldReleases,
 	hint = hint,
 	hold = hold,
-	hookCleanupRegistered = hookCleanupRegistered,
 	hum = hum,
 	idx = idx,
-	inFeatureScope = inFeatureScope,
 	isChar = isChar,
 	lit = lit,
 	logFns = logFns,
-	mainData = mainData,
-	mainFuture = mainFuture,
-	mainLegacy = mainLegacy,
-	mainRevision = mainRevision,
 	me = me,
 	mine = mine,
 	mk = mk,
 	ncAdd = ncAdd,
 	ncDel = ncDel,
-	ncDispatch = ncDispatch,
-	ncHandlers = ncHandlers,
-	ncOrder = ncOrder,
-	ncRaw = ncRaw,
-	ncRemoveOrder = ncRemoveOrder,
 	needsConfigMigration = needsConfigMigration,
-	newScope = newScope,
 	nn = nn,
 	num = num,
 	on = on,
@@ -767,32 +728,25 @@ local C = {
 	patchValue = patchValue,
 	persistConfig = persistConfig,
 	pos = pos,
-	readConfig = readConfig,
 	reclipAll = reclipAll,
-	registerConfig = registerConfig,
 	restorePatches = restorePatches,
 	root = root,
-	rootOk = rootOk,
 	rootScope = rootScope,
-	rootValue = rootValue,
 	row = row,
+	runtimeHooks = runtimeHooks,
 	save = save,
 	saved = saved,
 	say = say,
-	setFold = setFold,
 	spawn = spawn,
 	tabs = tabs,
 	tap = tap,
 	text = text,
 	title = title,
 	toast = toast,
-	toastL = toastL,
-	toastN = toastN,
 	toggle = toggle,
-	trackInstance = trackInstance,
 	ui = ui,
-	validConfig = validConfig,
 	vp = vp,
+	wanted = nil,
 	withScope = withScope,
 	withinScope = withinScope,
 }
@@ -3726,7 +3680,13 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		end
 		feature{ group = "保护",  kind = "cycle", key = "oil", save = "oil", def = "fill", cycle = { "off", "fill", "hold" },
 			text = { off = "油 关", fill = "油 补满", hold = "油 不扣" }, lit = true, set = setOil,
-			init = function() pcall(setOil, F.oil or "fill") end } -- 上次存的「不扣」也要在启动时真的接管
+			init = function()
+				local ok, applied = pcall(setOil, F.oil or "fill")
+				if not ok or applied == false then
+					if W.oil then W.oil("off", true) else F.oil = "off" end
+					toast("飞行增强未就绪: 油量模式已退回关闭")
+				end
+			end } -- 上次存的「不扣」也要在启动时真的接管; 钩子不可用时同步回退运行态与 UI
 		feature{ group = "保护",  hidden = true, key = "pfuel", def = true, set = setFlight }
 		feature{ group = "保护",  hidden = true, key = "pfuelHold", set = setHold }
 	feature{ group = "保护",  key = "pguard", label = "飞机不损坏", set = setGuard, off = function() setGuard(false) end }
