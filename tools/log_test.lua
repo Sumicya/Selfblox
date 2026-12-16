@@ -14,11 +14,7 @@ if not LOG:find('feature{ kind = "page", id = "log"', 1, true) then
 	error("这个文件要经 tools/run_log_test.py 合并后再跑 (缺「志」段)")
 end
 
-local NAMES = { "feature", "logFns", "ncDel", "dumpNow", "nn", "S", "F", "say", "LOGFILE", "PREVLOG", "VERSION", "clock", "os", "Http",
-	"saved", "pageInfos", "dumpKeys", "DUMP", "isfile", "readfile", "appendfile", "writefile", "game", "me", "ownGui", "ROOT" }
-local WRAP = "return function(E)\nlocal " .. table.concat(NAMES, ", ") .. " = "
-for i, n in ipairs(NAMES) do WRAP ..= (i > 1 and ", " or "") .. "E." .. n end
-WRAP ..= "\n" .. LOG .. "\nend"
+local WRAP = "return function(E)\nlocal C = E\n" .. LOG .. "\nend"
 
 local calls, FEATS, said = {}, {}, {}
 local function note(...) calls[#calls + 1] = table.concat({ ... }, "|") end
@@ -88,6 +84,7 @@ loadstring(WRAP)()({
 	appendfile = function(p, s) files[p] = (files[p] or "") .. s end,
 	writefile = function(p, s) files[p] = s end,
 	game = { GetService = function(_, n) if n == "CoreGui" then return nil end end },
+	save = function() end, flat = function(v) return v end, text = function() end, btn = function() end, num = function() end, pos = {},
 	me = { FindFirstChildOfClass = function(_, cls) if cls == "PlayerGui" and not pgGone then return pg end end },
 	ownGui = function(g) return g.Name == "自家" end,
 	ROOT = nil,
