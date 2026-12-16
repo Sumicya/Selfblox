@@ -60,7 +60,8 @@ panel._kids = { t1, t2, t3, own }; screen._kids = { panel }; pg._kids = { screen
 local S = { logint = 0.05, logmax = 0 }
 local F = { rec = true, logdetail = false, logslice = true }
 loadstring(WRAP)()({
-	feature = function(e)
+	feature = function(definition)
+		local e = {}; for k, v in pairs(definition) do e[k] = v end
 		local k = e.kind or "toggle"
 		if k == "toggle" then e._v = e.def == true end
 		FEATS[#FEATS + 1] = e
