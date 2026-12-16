@@ -51,7 +51,8 @@ local function patchValue(store, object, property, value)
 end
 local function restorePatches(store)
 	for object, fields in pairs(store) do
-		for property, state in pairs(fields) do if state.written and object[property] == state.last then object[property] = state.original end end
+		local attached = object.__type ~= "Instance" or object.Parent ~= nil
+		if attached then for property, state in pairs(fields) do if state.written and object[property] == state.last then object[property] = state.original end end end
 	end
 	table.clear(store)
 end
