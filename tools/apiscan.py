@@ -81,7 +81,7 @@ class SafeTokens(list):
 
 toks = SafeTokens(
     (_KIND[t.kind], t.value if t.kind == "string" else t.text, t.line)
-    for t in _lexed
+    for t in _lexed if t.kind not in ("comment", "string_delim")
 )
 
 def is_op(index, value):
