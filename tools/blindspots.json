@@ -12,12 +12,12 @@
     },
     {
       "path": "tools/flight_test.lua",
-      "why": "自测用的假游戏：userdata 版 Vector3 / CFrame 桩、getgc 列表、极简积分式模拟器（气动表是输入 / 镜像表是输入 / 两张表都是输出三种模型），只把 selfblox.lua 的飞行段原样抠出来跑（截到飞机页的 plane dump 那一行为止，不含后面的武器段），不随产品分发。",
+      "why": "自测用的假游戏：userdata 版 Vector3 / CFrame 桩、getgc 列表、极简积分式模拟器（气动表是输入 / 镜像表是输入 / 两张表都是输出三种模型），由 tools/run_flight_test.py 从 src/features/plane.luau 抽取飞行增强子路径运行，不随产品分发。",
       "limit": "桩不等于 Roblox/Delta：getgc 列表的形状、执行器对 typeof 的实现、游戏每帧重写哪些字段、气动表是不是模拟器的输入，都只能由真机日志判定。"
     },
     {
       "path": "tools/weap_test.lua",
-      "why": "自测用的假游戏（由 tools/run_weap_test.py 抽取）：把 selfblox.lua 飞机段最后那个 local function installWeapons (武器段) 原样抠出来跑，配假 PlaneNet.{Design, Rearm} Remote、GC 表（自己的活设计表、别人的、三张只差一个字段的同款、冻结的同款、带弹药键的表、噪声表）与 JSON 编解码；不随产品分发。tools/moc_test.lua 与 tools/run_moc_test.py 对「动」段做同样的事。",
+      "why": "自测用的假游戏（由 tools/run_weap_test.py 从 src/features/plane.luau 抽取 installWeapons 子函数）：假 PlaneNet.{Design, Rearm} Remote、GC 表与 JSON 编解码；不随产品分发。",
       "limit": "桩不等于 Roblox/Delta：真机 GC 里设计表与弹药状态表在哪、弹药字段叫什么、服务器是否按自己的设计副本校验发射，都只能由真机日志判定。"
     },
     {
@@ -27,7 +27,7 @@
     },
     {
       "path": "tools/log_test.lua",
-      "why": "自测用的假环境（由 tools/run_log_test.py 抽取）：把 selfblox.lua 的「志」段原样抠出来跑，feature() 只收清单行，logFns 用记调用的桩代替，文件系统是内存里的一张表；另外静态核对录制相关的那 11 个控件只在志页出现一次。",
+      "why": "自测用的假环境：tools/run_log_test.py 直接加载 src/features/recorder.luau 的 installRecorder(C)，feature() 只收清单行，logFns 用记调用的桩代替，文件系统是内存表；不随产品分发。",
       "limit": "桩不等于 Roblox/Delta：只验证清单行的接线与 logTick 写进文件的内容，不验证界面布局（半行配对、整行控件在 184px 宽里放不放得下）与真机文件读写。"
     }
   ],
