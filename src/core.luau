@@ -50,11 +50,61 @@ local function clock(sec) return os.date(((if CLOCK12 then "%I" else "%H")) .. (
 
 -- ───────── 公共 ─────────
 local LOGFILE, PREVLOG, DUMPFILE = "Selfblox_log.txt", "Selfblox_log.prev.txt", "selfblox_dump.txt"
-local alive, conns, DUMP = true, {}, {}
-local ownTbl = setmetatable({ [O] = true, [saved] = true, [DUMP] = true, [KNOWN] = true }, { __mode = "k" }) -- 自家表登记: 避免 gun getgc 扫到 Selfblox 自己的配置/状态表
+local alive, DUMP = true, {}
+-- 所有可释放资源统一归属作用域；清理逆序执行、幂等，单项失败不阻断后续。
+local function newScope(parent)
+	local scope = { closed = false, cleanups = {} }
+	function scope:defer(fn)
+		if self.closed then pcall(fn); return end
+		self.cleanups[#self.cleanups + 1] = fn
+	end
+	function scope:child() return newScope(self) end
+	function scope:close()
+		if self.closed then return end
+		self.closed = true
+		for i = #self.cleanups, 1, -1 do pcall(self.cleanups[i]) end
+		table.clear(self.cleanups)
+	end
+	if parent then parent:defer(function() scope:close() end) end
+	return scope
+end
+local rootScope = newScope()
+local activeScope = rootScope
+local function withScope(scope, fn)
+	local previous = activeScope
+	activeScope = scope
+	local result = table.pack(pcall(fn))
+	activeScope = previous
+	if not result[1] then scope:close(); error(result[2], 0) end
+	return table.unpack(result, 2, result.n)
+end
+local function spawn(fn, ...)
+	local thread = task.spawn(fn, ...)
+	if thread and task.cancel then activeScope:defer(function() pcall(task.cancel, thread) end) end
+	return thread
+end
+local function delay(seconds, fn, ...)
+	local thread = task.delay(seconds, fn, ...)
+	if thread and task.cancel then activeScope:defer(function() pcall(task.cancel, thread) end) end
+	return thread
+end
+local function trackInstance(instance)
+	activeScope:defer(function() pcall(function() instance:Destroy() end) end)
+	return instance
+end
+local ownTbl = setmetatable({ [O] = true, [saved] = true, [DUMP] = true, [KNOWN] = true, [rootScope] = true }, { __mode = "k" }) -- 自家表登记: 避免 GC 扫到 Selfblox 自己的状态表
 local function dumpKeys() local ks = {}; for k in pairs(DUMP) do ks[#ks + 1] = k end; table.sort(ks); return ks end
-local function on(sig, fn) local c = sig:Connect(fn); conns[#conns + 1] = c; return c end
-local function mk(cls, props, parent) local i = Instance.new(cls); for k, v in pairs(props) do i[k] = v end; i.Parent = parent; return i end
+local function on(sig, fn)
+	local connection = sig:Connect(fn)
+	activeScope:defer(function() pcall(function() connection:Disconnect() end) end)
+	return connection
+end
+local function mk(cls, props, parent)
+	local instance = trackInstance(Instance.new(cls))
+	for k, v in pairs(props) do instance[k] = v end
+	instance.Parent = parent
+	return instance
+end
 local function tap(i) return i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 end
 local function hum() local c = me.Character; return c and c:FindFirstChildOfClass("Humanoid") end
 local function mine(d) local c = me.Character; return c ~= nil and (d == c or d:IsDescendantOf(c)) end -- 零件是不是我人物的: 重生那几秒 Character 是 nil, IsDescendantOf(nil) 在真引擎里会抛错
@@ -136,7 +186,7 @@ local BASE = { BackgroundColor3 = OFF, BackgroundTransparency = CLEAR, BorderSiz
 local ORD = 0
 local function ord() ORD = ORD + 1; return ORD end -- UIListLayout 按创建顺序排
 local function ui(cls, parent, w, props) -- w=nil 整行, w=0.5 半行
-	local i = Instance.new(cls)
+	local i = trackInstance(Instance.new(cls))
 	for k, v in pairs(BASE) do i[k] = v end
 	i.Size, i.LayoutOrder = w and UDim2.new(w, 0, 1, 0) or UDim2.new(1, 0, 0, ROW), ord()
 	for k, v in pairs(props or {}) do i[k] = v end
@@ -173,7 +223,9 @@ local function hold(parent, s, fn, w) -- 按住 fn(true) 松开 fn(false)
 			pcall(fn, false)
 		end
 	end
-	heldReleases[#heldReleases + 1] = function() release(nil) end
+	local releaseOnClose = function() release(nil) end
+	heldReleases[#heldReleases + 1] = releaseOnClose
+	activeScope:defer(releaseOnClose)
 	on(b.InputBegan, function(i) if tap(i) and not held then held, input = true, i; lit(b, true); pcall(fn, true) end end)
 	on(b.InputEnded, release)
 	on(UIS.InputEnded, release) -- 全局兜底: 指针在哪儿松手都算
@@ -244,7 +296,7 @@ local function toast(s) -- 卸载后 / 面板已销毁: 直接丢弃, 不往死�
 	local inset = GuiService:GetGuiInset()
 	toastL.Position = UDim2.new(0.5, 0, 0, inset.Y + 8) -- ScreenGui 忽略安全区, 提示手动避开 Roblox 顶栏
 	toastL.Text, toastL.Visible = s, true
-	task.delay(2, function() if alive and toastN == n and toastL.Parent then toastL.Visible = false end end)
+	delay(2, function() if alive and toastN == n and toastL.Parent then toastL.Visible = false end end)
 end
 local dumpNow -- 启动完再赋值; 模块里的按钮闭包先引用这个局部变量
 
