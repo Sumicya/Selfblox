@@ -143,7 +143,7 @@ if not MOC:find("local STICK_DEAD", 1, true) then
 end
 local WRAP = table.concat({
 	"return function(P)",
-	"local F, S, W, feature, on, mk, hum, root, flat, me, workspace, vp, ownGui, ROOT, Lighting, UIS, RunService, Enum, Color3, os = P.F, P.S, P.W, P.feature, P.on, P.mk, P.hum, P.root, P.flat, P.me, P.workspace, P.vp, P.ownGui, P.ROOT, P.Lighting, P.UIS, P.RunService, P.Enum, P.Color3, P.os",
+	"local C = P",
 	"local Vector3, CFrame, Vector2 = P.Vector3, P.CFrame, P.Vector2",
 	MOC,
 	"end",
@@ -171,6 +171,9 @@ local function newCase(o)
 		Lighting = G.Lighting, UIS = G.UIS, RunService = G.RS, Enum = Enum,
 		Color3 = { fromRGB = function() return { R = 0, G = 0, B = 0 } end }, os = { clock = function() return G.t end },
 		Vector3 = Vector3, CFrame = CFrame, Vector2 = Vector2,
+		body = {}, clock = function() return "" end, down = nil, hold = function() end, lit = function() end,
+		num = function() end, patchValue = patchValue, reclipAll = function(store) restorePatches(store) end,
+		restorePatches = restorePatches, save = function() end, text = function() end, ui = function() end,
 	})
 	local initFailed = {} -- 真注册表: 每个功能的 init 都 pcall, 装不上只记一笔
 	for _, e in ipairs(FEATS) do if e.init then local ok, err = pcall(e.init); if not ok then initFailed[#initFailed + 1] = tostring(err) end end end
