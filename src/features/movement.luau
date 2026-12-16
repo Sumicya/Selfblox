@@ -6,8 +6,9 @@
 	local touches, lastTouchT, lastKeyT, relT, pinNow, pinMd = {}, 0, 0, 0, false, 0 -- 屏幕上的手指: InputObject → 位置 / 最近一次触摸 / 最近一次键鼠或手柄输入 / 离开摇杆区的时刻 / 在不在钉住 / 钉住时游戏还想走多快
 	local PIN_MAX = 1.5 -- 手指离开后最多钉住这么久: 游戏输入卡死时不能把人一直冻住
 	local ctrlAlive, mdLive, lastHum = false, false, nil -- 确认输入源是否会归零, 用来判能否直接信摇杆
-	local att, flyLV, flyAO, spinAV, cc, nvSaved
-	local base = setmetatable({}, { __mode = "k" }) -- humanoid -> 原始 WalkSpeed/JumpPower/JumpHeight
+	local att, flyLV, flyAO, spinAV, cc
+	local nvPatches = setmetatable({}, { __mode = "k" })
+	local speedPatches, jumpPatches, flyPatches = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
 	local col = setmetatable({}, { __mode = "k" }) -- 穿墙前 CanCollide=true 的部件
 	local prompts = setmetatable({}, { __mode = "k" }) -- prompt -> 原始属性
 	local function charBody() -- 角色在场才干活: 返回 character, humanoid, root (避开外层 UI frame `body` 同名遮蔽)
@@ -16,21 +17,19 @@
 		return nil, nil, nil
 	end
 
-	local function baseOf(h) local b = base[h]; if not b then b = { h.WalkSpeed, h.JumpPower, h.JumpHeight }; base[h] = b end; return b end
-	-- 分开还原: 原来一个 restore() 三样一起写回, 关「高跳」会把速度也重置掉, 关「速度」会把跳跃也重置掉
-	local function restoreSpeed() local h = hum(); local b = h and base[h]; if b then h.WalkSpeed = b[1] end end
-	local function restoreJump() local h = hum(); local b = h and base[h]; if b then h.JumpPower, h.JumpHeight = b[2], b[3] end end
+	local function restoreSpeed() restorePatches(speedPatches) end
+	local function restoreJump() restorePatches(jumpPatches) end
 	local function attach(r) -- 飞行/旋转的约束都挂在这一个 Attachment 下, 删它就全删
 		if not att or att.Parent ~= r then if att then att:Destroy() end; att = mk("Attachment", { Name = "SB_MOC" }, r); flyLV, flyAO, spinAV = nil, nil, nil end
 		return att
 	end
-	local function stopFly() if flyLV then flyLV:Destroy(); flyAO:Destroy(); flyLV, flyAO = nil, nil end; local h = hum(); if h then h.PlatformStand = false end end
+	local function stopFly() if flyLV then flyLV:Destroy(); flyAO:Destroy(); flyLV, flyAO = nil, nil end; restorePatches(flyPatches) end
 	local function doFly(r, h)
 		local a = attach(r)
 		if not flyLV then
 			flyLV = mk("LinearVelocity", { Attachment0 = a, MaxForce = math.huge, VectorVelocity = Vector3.zero, RelativeTo = Enum.ActuatorRelativeTo.World }, a)
 			flyAO = mk("AlignOrientation", { Attachment0 = a, Mode = Enum.OrientationAlignmentMode.OneAttachment, MaxTorque = math.huge, Responsiveness = 200 }, a)
-			h.PlatformStand = true
+			patchValue(flyPatches, h, "PlatformStand", true)
 		end
 		local cam, md = workspace.CurrentCamera.CFrame, h.MoveDirection
 		local look = flat(cam.LookVector) or Vector3.zAxis
@@ -233,7 +232,7 @@
 		lastMd = md
 		tickN += 1
 		gateOpen, gateSpd, netSpd = false, 0, 0
-		if F.spdmode == "walk" then baseOf(h); h.WalkSpeed = S.spd
+		if F.spdmode == "walk" then patchValue(speedPatches, h, "WalkSpeed", S.spd)
 		elseif F.spdmode == "cframe" then
 			local v = r.AssemblyLinearVelocity
 			r.AssemblyLinearVelocity = Vector3.new(0, v.Y, 0)
@@ -265,7 +264,7 @@
 			end
 		end
 	end
-	local function noclip(c) for _, p in ipairs(c:GetDescendants()) do if p:IsA("BasePart") and p.CanCollide then col[p] = true; p.CanCollide = false end end end
+	local function noclip(c) for _, p in ipairs(c:GetDescendants()) do if p:IsA("BasePart") and p.CanCollide then patchValue(col, p, "CanCollide", false) end end end
 	local function doSpin(r)
 		local a = attach(r)
 		if not spinAV then spinAV = mk("AngularVelocity", { Attachment0 = a, MaxTorque = math.huge, RelativeTo = Enum.ActuatorRelativeTo.World }, a) end
@@ -274,29 +273,29 @@
 	local function stopSpin() if spinAV then spinAV:Destroy(); spinAV = nil end end
 	local function nvOn()
 		local atm = Lighting:FindFirstChildOfClass("Atmosphere")
-		nvSaved = nvSaved or { Lighting.Ambient, Lighting.OutdoorAmbient, Lighting.Brightness, Lighting.FogEnd, Lighting.GlobalShadows, atm and atm.Density }
-		Lighting.Ambient, Lighting.OutdoorAmbient = Color3.fromRGB(160, 160, 160), Color3.fromRGB(160, 160, 160)
-		Lighting.Brightness, Lighting.FogEnd, Lighting.GlobalShadows = math.max(Lighting.Brightness, 2), 1e6, false
-		if atm then atm.Density = 0 end
+		patchValue(nvPatches, Lighting, "Ambient", Color3.fromRGB(160, 160, 160))
+		patchValue(nvPatches, Lighting, "OutdoorAmbient", Color3.fromRGB(160, 160, 160))
+		patchValue(nvPatches, Lighting, "Brightness", math.max(Lighting.Brightness, 2))
+		patchValue(nvPatches, Lighting, "FogEnd", 1e6)
+		patchValue(nvPatches, Lighting, "GlobalShadows", false)
+		if atm then patchValue(nvPatches, atm, "Density", 0) end
 		if not cc or not cc.Parent then cc = mk("ColorCorrectionEffect", { Name = "SB_NV", Brightness = 0.1, Contrast = 0.16, Saturation = 0.15 }, Lighting) end
 	end
 	local function nvOff()
 		if cc then cc:Destroy(); cc = nil end
 		if not nvSaved then return end
-		local atm = Lighting:FindFirstChildOfClass("Atmosphere")
-		Lighting.Ambient, Lighting.OutdoorAmbient, Lighting.Brightness, Lighting.FogEnd, Lighting.GlobalShadows = nvSaved[1], nvSaved[2], nvSaved[3], nvSaved[4], nvSaved[5]
-		if atm and nvSaved[6] then atm.Density = nvSaved[6] end
-		nvSaved = nil
+		restorePatches(nvPatches)
 	end
 	local function patch(p) -- 秒互动: 0 长按 / 超远距离 / 不要视线; 强制模式连 Enabled=false 的也打开
 		if not p:IsA("ProximityPrompt") or prompts[p] or (F.nocd == "normal" and not p.Enabled) then return end
-		prompts[p] = { p.HoldDuration, p.MaxActivationDistance, p.RequiresLineOfSight, p.Enabled }
-		p.HoldDuration, p.MaxActivationDistance, p.RequiresLineOfSight, p.Enabled = 0, math.max(p.MaxActivationDistance, S.promptdist), false, true
+		patchValue(prompts, p, "HoldDuration", 0)
+		patchValue(prompts, p, "MaxActivationDistance", math.max(p.MaxActivationDistance, S.promptdist))
+		patchValue(prompts, p, "RequiresLineOfSight", false)
+		patchValue(prompts, p, "Enabled", true)
 	end
 	local function setNocd(m)
 		F.nocd = m
-		for p, s in pairs(prompts) do if p.Parent then p.HoldDuration, p.MaxActivationDistance, p.RequiresLineOfSight, p.Enabled = s[1], s[2], s[3], s[4] end end
-		table.clear(prompts)
+		restorePatches(prompts)
 		if m ~= "off" then for _, p in ipairs(workspace:GetDescendants()) do patch(p) end end
 	end
 
@@ -321,7 +320,7 @@
 		end
 	end
 	local function flyTick() local _, h, r = charBody(); if h then if h.SeatPart then W.fly(false) else doFly(r, h) end end end
-	local function jumpTick() local _, h = charBody(); if h then baseOf(h); if h.UseJumpPower then h.JumpPower = S.jump else h.JumpHeight = S.jump end end end
+	local function jumpTick() local _, h = charBody(); if h then if h.UseJumpPower then patchValue(jumpPatches, h, "JumpPower", S.jump) else patchValue(jumpPatches, h, "JumpHeight", S.jump) end end end
 	local function spinTick() local _, h, r = charBody(); if h then if h.SeatPart then if spinAV then stopSpin() end else doSpin(r) end end end
 	local function clipTick() local c = charBody(); if c then noclip(c) end end
 	local function nvTick() if charBody() and os.clock() - nvT > 0.5 then nvT = os.clock(); nvOn() end end -- 游戏会重置光照, 半秒补一次
