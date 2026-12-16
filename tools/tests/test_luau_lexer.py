@@ -20,7 +20,9 @@ class LuauLexerTests(unittest.TestCase):
             "local b = 2 --[=[ Enum.Bad.Two ]=]\n"
             "local c = 3 --[==[ Enum.Bad.Three ]==]\n"
         )
+        tokens = tokenize(source)
         self.assertEqual(self.words(source), ["local", "a", "local", "b", "local", "c"])
+        self.assertEqual(sum(t.kind == "comment" for t in tokens), 3)
 
     def test_long_strings_preserve_body_and_line_positions(self):
         source = "local s = [==[first\nsecond]==]\nEnum.Good.Item"
@@ -46,6 +48,11 @@ class LuauLexerTests(unittest.TestCase):
         self.assertEqual([t.text for t in tokens if t.text == "Enum"], ["Enum"])
         self.assertEqual(sum(t.text == "{" for t in tokens), 2)
         self.assertEqual(sum(t.text == "}" for t in tokens), 2)
+
+    def test_interpolated_string_delimiters_are_separate_tokens(self):
+        tokens = tokenize('local s = `literal {x} tail`')
+        self.assertEqual(sum(t.kind == "string_delim" for t in tokens), 2)
+        self.assertEqual([t.text for t in tokens if t.text == "x"], ["x"])
 
     def test_nested_interpolation(self):
         source = 'local s = `outer {f(`inner {Enum.Good.Item}`)} end`'
