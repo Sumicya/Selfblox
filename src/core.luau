@@ -619,10 +619,15 @@ local KIND = {
 		local list = e.cycle
 		local function txt(v) if type(e.text) == "function" then return e.text(v) end; return e.text[v] end
 		local inst = btn(p, txt(F[e.key]), function(b)
-			local v = list[(table.find(list, F[e.key]) or 0) % #list + 1]
+			local previous = F[e.key]
+			local v = list[(table.find(list, previous) or 0) % #list + 1]
 			F[e.key] = v
+			if e.set and inFeatureScope(e, function() return e.set(v) end) == false then
+				F[e.key], b.Text = previous, txt(previous)
+				if e.lit then lit(b, previous ~= list[1]) end
+				return
+			end
 			if e.save then save(e.save, v) end
-			if e.set then inFeatureScope(e, function() return e.set(v) end) end
 			b.Text = txt(v)
 			if e.lit then lit(b, v ~= list[1]) end
 		end, w)
