@@ -74,22 +74,30 @@ local function installGun(C) -- ═════════ 枪: 无限子弹 / 
 		local pruned = false
 		for v in pairs(vals) do
 			if v.Parent then
-				if v.Value < amt and pcall(function() v.Value = amt; valLast[v] = v.Value end) then stat.refills += 1 end
-			else vals[v] = nil; pruned = true end
+				local current, last = v.Value, valLast[v]
+				if last ~= nil and current ~= last then vals[v] = current end
+				if current < amt and pcall(function() v.Value = amt; valLast[v] = v.Value end) then stat.refills += 1 end
+			else vals[v], valLast[v] = nil, nil; pruned = true end
 		end
 		for i, t in pairs(attrs) do
 			if i.Parent then
 				for k in pairs(t) do
-					if (i:GetAttribute(k) or amt) < amt and pcall(function()
+					local current = i:GetAttribute(k)
+					local last = attrLast[i]
+					if last and current ~= last[k] then t[k] = current end
+					if (current or amt) < amt and pcall(function()
 						i:SetAttribute(k, amt)
-						local last = attrLast[i]; if not last then last = {}; attrLast[i] = last end; last[k] = i:GetAttribute(k)
+						local nextLast = attrLast[i]; if not nextLast then nextLast = {}; attrLast[i] = nextLast end; nextLast[k] = i:GetAttribute(k)
 					end) then stat.refills += 1 end
 				end
-			else attrs[i] = nil; pruned = true end
+			else attrs[i], attrLast[i] = nil, nil; pruned = true end
 		end
 		for o, t in pairs(tbls) do
 			for k in pairs(t) do
-				if type(o[k]) == "number" and o[k] < amt and pcall(function() o[k] = amt; local last = tblLast[o]; if not last then last = {}; tblLast[o] = last end; last[k] = o[k] end) then stat.refills += 1 end
+				local current = o[k]
+				local last = tblLast[o]
+				if last and current ~= last[k] then t[k] = current end
+				if type(current) == "number" and current < amt and pcall(function() o[k] = amt; local nextLast = tblLast[o]; if not nextLast then nextLast = {}; tblLast[o] = nextLast end; nextLast[k] = o[k] end) then stat.refills += 1 end
 			end
 		end
 		if pruned then stat.fields = countFields() end
