@@ -47,15 +47,107 @@ if type(isfile) == "function" and type(readfile) == "function" then
 		end
 	end
 end
-local KNOWN = {} -- 本版认得的配置键: opt 读过或 save 写过的, 启动末尾拿它清掉旧版本留在 Selfblox.json 里的死键
-local function opt(k, d) KNOWN[k] = true; local v = O[k]; if v == nil then v = saved[k] end; if v == nil then v = d end; return v end
-local function save(k, v)
+local CONFIG_SCHEMA = {
+	clock = { kind = "enum", values = { "12", "24" } },
+	pos = { kind = "pair" },
+	steerpos = { kind = "pair", optional = true },
+	only = { kind = "string_list", optional = true, max = 16 },
+	tab = { kind = "string", max = 32 },
+	turncap = { kind = "number", min = 0.2, max = 2.5 },
+	carmaxstuds = { kind = "number", min = 1, max = 10000 },
+	hornkey = { kind = "keycode" },
+	ackey = { kind = "keycode" },
+	deckey = { kind = "keycode" },
+}
+local CONFIG_WARNED, KNOWN = {}, {}
+local function registerConfig(k, default)
+	if CONFIG_SCHEMA[k] or default == nil then return end
+	local kind = type(default)
+	if kind == "boolean" or kind == "number" or kind == "string" or kind == "table" then
+		CONFIG_SCHEMA[k] = { kind = kind, max = 128 }
+	end
+end
+local function validConfig(k, value)
+	if value == nil then return true, nil end
+	local schema = CONFIG_SCHEMA[k]
+	if not schema then return false end
+	local kind = schema.kind
+	if kind == "boolean" then return type(value) == "boolean", value end
+	if kind == "number" then
+		if type(value) ~= "number" or value ~= value or value == math.huge or value == -math.huge then return false end
+		if schema.min then value = math.max(schema.min, value) end
+		if schema.max then value = math.min(schema.max, value) end
+		return true, value
+	end
+	if kind == "string" then
+		return type(value) == "string" and #value <= (schema.max or 128), value
+	end
+	if kind == "enum" then
+		return type(value) == "string" and table.find(schema.values, value) ~= nil, value
+	end
+	if kind == "keycode" then
+		if type(value) ~= "string" or #value > 32 then return false end
+		local ok, key = pcall(function() return Enum.KeyCode[value] end)
+		return ok and key ~= nil, value
+	end
+	if kind == "pair" then
+		if type(value) ~= "table" then return false end
+		local x, y = rawget(value, 1), rawget(value, 2)
+		if type(x) ~= "number" or type(y) ~= "number" then return false end
+		if x ~= x or y ~= y or x == math.huge or x == -math.huge or y == math.huge or y == -math.huge then return false end
+		for key in pairs(value) do if key ~= 1 and key ~= 2 then return false end end
+		return true, { x, y }
+	end
+	if kind == "string_list" then
+		if type(value) ~= "table" then return false end
+		local out, n = {}, 0
+		for key, item in pairs(value) do
+			if type(key) ~= "number" or key % 1 ~= 0 or key < 1 or key > (schema.max or 16) then return false end
+			if type(item) ~= "string" or #item > 32 then return false end
+			n += 1
+			out[key] = item
+		end
+		if n ~= #value then return false end
+		return true, out
+	end
+	if kind == "table" then return type(value) == "table", value end
+	return false
+end
+local function configWarning(k)
+	if not CONFIG_WARNED[k] then
+		CONFIG_WARNED[k] = true
+		warn(`[Selfblox] 配置 {k} 类型或取值无效，已回退`)
+	end
+end
+local function opt(k, default)
 	KNOWN[k] = true
-	saved[k] = v
+	registerConfig(k, default)
+	local override = rawget(O, k)
+	if override ~= nil then
+		local ok, value = validConfig(k, override)
+		if ok then return value end
+		configWarning(k)
+	end
+	local stored = rawget(saved, k)
+	if stored ~= nil then
+		local ok, value = validConfig(k, stored)
+		if ok then return value end
+		configWarning(k)
+	end
+	local ok, value = validConfig(k, default)
+	return if ok then value else default
+end
+local function save(k, value)
+	KNOWN[k] = true
+	registerConfig(k, value)
+	local ok, normalized = validConfig(k, value)
+	if not ok then configWarning(k); return false end
+	saved[k] = normalized
 	if writefile then -- 存盘炸了不能连累调用它的那个功能
 		local okw, errw = pcall(function() writefile(FILE, Http:JSONEncode(saved)) end)
 		if not okw then warn(`[Selfblox] 配置保存失败: {tostring(errw)}`) end
 	end
+	return true
 end
 local CLOCK12 = opt("clock", "12") ~= "24" -- 12 小时制默认; _G.SB = { clock = "24" } 切 24
 local function clock(sec) return os.date(((if CLOCK12 then "%I" else "%H")) .. ((if sec then ":%M:%S" else ":%M"))) end
@@ -117,7 +209,7 @@ local function trackInstance(instance)
 	currentScope():defer(function() pcall(function() instance:Destroy() end) end)
 	return instance
 end
-local ownTbl = setmetatable({ [O] = true, [saved] = true, [DUMP] = true, [KNOWN] = true, [rootScope] = true, [activeScopes] = true, [MAIN_THREAD] = true }, { __mode = "k" }) -- 自家表登记: 避免 GC 扫到 Selfblox 自己的状态表
+local ownTbl = setmetatable({ [O] = true, [saved] = true, [DUMP] = true, [KNOWN] = true, [CONFIG_SCHEMA] = true, [CONFIG_WARNED] = true, [rootScope] = true, [activeScopes] = true, [MAIN_THREAD] = true }, { __mode = "k" }) -- 自家表登记: 避免 GC 扫到 Selfblox 自己的状态表
 local function dumpKeys() local ks = {}; for k in pairs(DUMP) do ks[#ks + 1] = k end; table.sort(ks); return ks end
 local function on(sig, fn)
 	local owner = currentScope()
