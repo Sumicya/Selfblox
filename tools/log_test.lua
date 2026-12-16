@@ -64,7 +64,9 @@ loadstring(WRAP)()({
 		local e = {}; for k, v in pairs(definition) do e[k] = v end
 		local k = e.kind or "toggle"
 		if k == "toggle" then e._v = e.def == true end
+		local n = e.num; e.num = nil
 		FEATS[#FEATS + 1] = e
+		if n then local companion = { kind = "num", key = n[1], def = n[2], label = n.label, group = e.group, w = e.w, bare = true }; FEATS[#FEATS + 1] = companion end
 	end,
 	logFns = logFns,
 	ncDel = function(id) note("ncDel", id) end,
@@ -72,7 +74,7 @@ loadstring(WRAP)()({
 	nn = tonumber,
 	S = S, F = F,
 	say = function(k, s) said[k] = s; note("say", k) end,
-	LOGFILE = "Selfblox_log.txt", PREVLOG = "Selfblox_log_prev.txt", VERSION = "26.12.5.2.139",
+	LOGFILE = "Selfblox_log.txt", PREVLOG = "Selfblox_log_prev.txt", VERSION = "26.12.16.1.168",
 	clock = function(h) return h and "12:00:00" or "12:00" end,
 	os = { date = function() return "2026-12-05 " end, clock = function() return 0 end },
 	Http = { JSONEncode = function(_, t) return '{"rec":' .. tostring(t.rec) .. '}' end },
@@ -133,7 +135,7 @@ do
 	take()
 	rec.loop()
 	local txt = files["Selfblox_log.txt"] or ""
-	check("C4 第一轮: 写进日志文件 (启动头 + 轮次 + 配置 + 各页状态)", has(txt, "---- Selfblox 26.12.5.2.139 2026-12-05 12:00:00 ----") and has(txt, "[12:00:00] #0") and has(txt, '配置 {"rec":true}') and has(txt, "moc 速度=false") and has(txt, "plane 飞机=1"), txt:sub(1, 200))
+	check("C4 第一轮: 写进日志文件 (启动头 + 轮次 + 配置 + 各页状态)", has(txt, "---- Selfblox 26.12.16.1.168 2026-12-16 12:00:00 ----") and has(txt, "[12:00:00] #0") and has(txt, '配置 {"rec":true}') and has(txt, "moc 速度=false") and has(txt, "plane 飞机=1"), txt:sub(1, 200))
 	check("C5 第一轮: 状态行 #1 · 明细关", has(said.log_status or "", "#1 · ") and has(said.log_status or "", "简略"), said.log_status)
 	check("C6 录明细关着: dump 不进日志", not has(txt, "-- plane dump"))
 	F.logdetail = true
