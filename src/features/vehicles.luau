@@ -444,7 +444,7 @@
 	local function flash(v) -- 按住就持续闪, 松手还原常亮开关之前的灯状态
 		lampGen += 1; local gen = lampGen
 		if not v then if F.lamp then setLamps(true) else dropLamps() end; return end
-		task.spawn(function()
+		spawn(function()
 			while alive and gen == lampGen and F.flash do
 				if not alive or gen ~= lampGen then return end
 				setLamps(true); task.wait(0.12)
