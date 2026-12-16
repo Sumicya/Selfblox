@@ -480,7 +480,14 @@ local function hold(parent, s, fn, w) -- 按住 fn(true) 松开 fn(false)
 	local releaseOnClose = function() release(nil) end
 	heldReleases[#heldReleases + 1] = releaseOnClose
 	currentScope():defer(releaseOnClose)
-	on(b.InputBegan, function(i) if tap(i) and not held then held, input = true, i; lit(b, true); pcall(fn, true) end end)
+	on(b.InputBegan, function(i)
+		if tap(i) and not held then
+			held, input = true, i
+			lit(b, true)
+			local ok, applied = pcall(fn, true)
+			if not ok or applied == false then release(nil) end
+		end
+	end)
 	on(b.InputEnded, release)
 	on(UIS.InputEnded, release) -- 全局兜底: 指针在哪儿松手都算
 	on(UIS.WindowFocusReleased, function() release(nil) end)
