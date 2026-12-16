@@ -431,8 +431,8 @@ local function lit(b, on) b.BackgroundColor3 = on and ON or OFF; b.TextColor3 = 
 local PW, ROW = 184, 26 -- 面板宽 200 → 184, 半行按钮 100 → 92; 名字避开下面的控件表 W
 local FOLDW = 18 -- 折叠钮占宽 (原 26): 标题栏只放五段版本, 15 字符 × 7px = 105 + 折叠钮 36 = 141 < 184
 local gui = mk("ScreenGui", { Name = "Selfblox", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 99999 }, ROOT)
-local FX -- 显示叠层，卸载时随面板清理
-local function ownGui(g) local p = g; while p do if p == gui or p == FX then return true end; p = p.Parent end; return false end -- 自家界面物件: moc 的界面探针和 grab 的按钮清单共用
+local runtimeHooks = { pageInfos = nil, dumpNow = nil, FX = nil } -- finalize/HUD 填充的晚绑定运行时引用
+local function ownGui(g) local p = g; while p do if p == gui or p == runtimeHooks.FX then return true end; p = p.Parent end; return false end -- 自家界面物件: moc 的界面探针和 grab 的按钮清单共用
 
 -- 167: 字号统一小: 控件 10 / 小字 9 / 组头 10 / 标题 11 (原来 11/12/13/14/16 混着, 挤进 1/3 格的反而更小)
 local TS, TS_TIP, TS_HEAD, TS_TITLE = 10, 9, 10, 11
@@ -552,7 +552,6 @@ local function toast(s) -- 卸载后 / 面板已销毁: 直接丢弃, 不往死�
 	toastL.Text, toastL.Visible = s, true
 	delay(2, function() if alive.value and toastN == n and toastL.Parent then toastL.Visible = false end end)
 end
-local runtimeHooks = { pageInfos = nil, dumpNow = nil } -- finalize 后填充; 模块闭包通过此表晚绑定
 
 -- ═════════ 注册表 (表驱动): 一个功能 = 一个顶层函数 + 这里追加一行 feature{...} ═════════
 -- 建页 / 存盘 / 每帧连接 / 卸载 / 诊断全从这张表生成. 清单顺序 = 页内控件顺序.
