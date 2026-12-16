@@ -92,16 +92,20 @@ do
 				withScope(featureScope, function()
 					ctl = KIND[k](e, parent, controlW)
 					if e.init then e.init(page) end
-					if e.tick then on(e.sig == "render" and RunService.PreRender or RunService.PreSimulation, function(dt)
-						if not e.key or F[e.key] then
-							local okTick, errTick = pcall(function() withScope(featureScope, function() e.tick(dt) end) end)
-							if not okTick then
-								if e.key then F[e.key] = false end
-								if e.off then pcall(e.off) end
-								warn(`[Selfblox] {(e.label or e.key)} tick: {tostring(errTick)}`)
+					if e.tick then
+						local tickConnection
+						tickConnection = on(e.sig == "render" and RunService.PreRender or RunService.PreSimulation, function(dt)
+							if not e.key or F[e.key] then
+								local okTick, errTick = pcall(function() withinScope(featureScope, function() e.tick(dt) end) end)
+								if not okTick then
+									if e.key then F[e.key] = false; if W[e.key] then W[e.key](false, true) end end
+									pcall(function() tickConnection:Disconnect() end)
+									if e.off then pcall(function() withinScope(featureScope, e.off) end) end
+									warn(`[Selfblox] {(e.label or e.key)} tick: {tostring(errTick)}`)
+								end
 							end
-						end
-					end) end
+						end)
+					end
 					if e.loop then spawn(function() -- 慢循环归属功能作用域; 卸载/初始化回滚时可取消
 						while alive and not featureScope.closed do
 							task.wait(type(e.every) == "function" and e.every() or e.every or 1)
