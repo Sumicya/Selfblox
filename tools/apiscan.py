@@ -55,84 +55,34 @@ M = {n: members_of(n) for n in classes}
 ALL = {m for n in classes for (m, _) in M[n]}
 services = {n for n, c in classes.items() if "Service" in (c.get("Tags") or [])}
 
-# ── 词法: 去掉注释, 保留字符串 ────────────────────────────────────────────────
+# ── 词法: 使用与 deadscan 共用的 Luau tokenizer ──────────────────────────────
+try:
+    from .luau_lexer import LexError, tokenize
+except ImportError:  # 直接运行 python3 tools/apiscan.py
+    from luau_lexer import LexError, tokenize
+
 src = open(args.src, encoding="utf-8").read()
-toks = []  # (kind, text, line)  kind: id / str / num / op
-i, n, line = 0, len(src), 1
-while i < n:
-    c = src[i]
-    if c == "\n":
-        line += 1
-        i += 1
-        continue
-    if c in " \t\r":
-        i += 1
-        continue
-    if src.startswith("--", i):
-        if src.startswith("--[[", i):
-            j = src.find("]]", i)
-            line += src.count("\n", i, j)
-            i = j + 2
-        else:
-            j = src.find("\n", i)
-            i = n if j < 0 else j
-        continue
-    m = re.match(r"\[(=*)\[", src[i:])
-    if m:
-        close = "]" + m.group(1) + "]"
-        j = src.find(close, i)
-        body = src[i:j + len(close)]
-        line += body.count("\n")
-        toks.append(("str", body, line))
-        i = j + len(close)
-        continue
-    if c in "\"'`":
-        j = i + 1
-        while j < n:
-            if src[j] == "\\":
-                j += 2
-                continue
-            if src[j] == c:
-                break
-            if src[j] == "\n":
-                line += 1
-            j += 1
-        toks.append(("str", src[i + 1:j], line))
-        i = j + 1
-        continue
-    if c.isalpha() or c == "_":
-        j = i
-        while j < n and (src[j].isalnum() or src[j] == "_"):
-            j += 1
-        toks.append(("id", src[i:j], line))
-        i = j
-        continue
-    if c.isdigit():
-        j = i
-        while j < n and (src[j].isalnum() or src[j] == "."):
-            j += 1
-        toks.append(("num", src[i:j], line))
-        i = j
-        continue
-    two = src[i:i + 2]
-    if two in ("..", "==", "~=", "<=", ">=", "+=", "-=", "*=", "/=", "%=", "^=", "::", "->"):
-        toks.append(("op", two, line))
-        i += 2
-        continue
-    if src.startswith("...", i):
-        toks.append(("op", "...", line))
-        i += 3
-        continue
-    toks.append(("op", c, line))
-    i += 1
+try:
+    _lexed = tokenize(src)
+except LexError as exc:
+    sys.exit(f"Luau 词法错误: {exc}")
+
+_KIND = {"id": "id", "string": "str", "number": "num", "symbol": "op", "eof": "eof"}
+_EOF = ("eof", "", _lexed[-1].line)
 
 
-def is_op(k, s):
-    return k < len(toks) and toks[k][0] == "op" and toks[k][1] == s
+class SafeTokens(list):
+    """越界与负索引统一返回 EOF，扫描器不会因截断表达式抛 IndexError。"""
+    def __getitem__(self, index):
+        if isinstance(index, int) and (index < 0 or index >= len(self)):
+            return _EOF
+        return super().__getitem__(index)
 
 
-def is_id(k, s):
-    return k < len(toks) and toks[k][0] == "id" and toks[k][1] == s
+toks = SafeTokens(
+    (_KIND[t.kind], t.value if t.kind == "string" else t.text, t.line)
+    for t in _lexed
+)
 
 
 problems = []
