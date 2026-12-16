@@ -15,5 +15,5 @@
     "src/features/hud.luau",
     "src/startup/finalize.luau"
   ],
-  "note": "Phase A preserves current IIFE closure boundaries for behavior preservation; explicit context injection is a later migration stage."
+  "note": "Phase B: feature and startup installers receive the explicit shared context C; feature definitions are copied at registration and runtime page/scope state lives in FEATURE_RUNTIME. The root delivery remains a deterministic single-file concatenation."
 }
