@@ -1290,7 +1290,7 @@ do
 	local replaced = C6.W.reg["wing:2"]
 	rawset(replaced, "g", "game-owned")
 	C6.run(1)
-	check("V8 游戏把被接管字段换成非数字: 保留外部值并停止接管该键", replaced.g == "game-owned", tostring(replaced.g))
+	check("V7a 游戏把被接管字段换成非数字: 保留外部值并停止接管该键", replaced.g == "game-owned", tostring(replaced.g))
 	C6.setToggle("pfuelHold", false)
 	check("V9 关闭不覆盖游戏替换的字段", replaced.g == "game-owned", tostring(replaced.g))
 	local C7 = newCase({})
