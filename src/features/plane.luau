@@ -1600,14 +1600,17 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			return true
 		end
 		feature{ group = "保护",  kind = "cycle", key = "oil", save = "oil", def = "fill", cycle = { "off", "fill", "hold" },
-			text = { off = "油 关", fill = "油 补满", hold = "油 不扣" }, lit = true, set = setOil,
+			text = { off = "油 关", fill = "油 补满", hold = "油 不扣" }, lit = true, set = setOil, off = function() setOil("off") end,
 			init = function()
 				local ok, applied = pcall(setOil, F.oil or "fill")
 				if not ok or applied == false then
+					setOil("off")
+					if W.pfuel then W.pfuel(false, true) end
+					if W.pfuelHold then W.pfuelHold(false, true) end
 					if W.oil then W.oil("off", true) else F.oil = "off" end
 					toast("飞行增强未就绪: 油量模式已退回关闭")
 				end
-			end } -- 上次存的「不扣」也要在启动时真的接管; 钩子不可用时同步回退运行态与 UI
+			end } -- 启动失败回退; 卸载时先解除油量表接管并恢复原元表
 		feature{ group = "保护",  hidden = true, key = "pfuel", def = true, set = setFlight }
 		feature{ group = "保护",  hidden = true, key = "pfuelHold", set = setHold }
 	feature{ group = "保护",  key = "pguard", label = "飞机不损坏", set = setGuard, off = function() setGuard(false) end }
@@ -1627,7 +1630,13 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		end
 	end }
 	feature{ group = "保护",  kind = "text", key = "plane_status", label = "就绪 · 录制开关在志页", init = function()
-		if F.pfuel and not setFlight(true) then F.pfuel = false; if W.pfuel then W.pfuel(false, true) end end -- 无限油默认开: 开关是开着的, 存档钩子得跟着装上
+		if F.pfuel and not setFlight(true) then
+			setOil("off")
+			if W.pfuel then W.pfuel(false, true) end
+			if W.pfuelHold then W.pfuelHold(false, true) end
+			if W.oil then W.oil("off", true) end
+			toast("飞行增强未就绪: 油量模式已退回关闭")
+		end -- 默认开关要安装 hook; 失败时同步关闭油量模式并恢复接管状态
 		pcall(scan)
 	end }
 	feature{ kind = "dump", key = "plane", dump = planeLines }
