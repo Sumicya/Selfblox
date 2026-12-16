@@ -120,7 +120,9 @@ class Lexer:
                 if self.index > chunk_start:
                     value = self.source[chunk_start:self.index]
                     self._emit("string", chunk_start, chunk_line, chunk_column, value)
+                start, line, column = self.index, self.line, self.column
                 self._advance(self.index + 1)
+                self._emit("string_delim", start, line, column)
                 return
             if char == "\\":
                 if self.index + 1 >= self.length:
@@ -152,8 +154,10 @@ class Lexer:
                     self._advance(self.index + 2)
                     self._long_body(comment=True)
                 else:
+                    start, line, column = self.index, self.line, self.column
                     end = self.source.find("\n", self.index)
                     self._advance(self.length if end < 0 else end)
+                    self._emit("comment", start, line, column)
                 continue
             break
 
