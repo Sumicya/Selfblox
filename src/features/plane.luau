@@ -2400,7 +2400,7 @@
 			if not r then if manual then toast("没有 PlaneNet.Rearm") end return false end
 			rearmN += 1
 			wRec("发", "Rearm", if manual then "手动" else "自动")
-			task.spawn(function()
+			spawn(function()
 				local ok, res = pcall(function() return r:InvokeServer() end)
 				rearmRes = ok and fmt(res, 0, 80) or tostring(res)
 				wRec("收", "Rearm 返回", rearmRes)
