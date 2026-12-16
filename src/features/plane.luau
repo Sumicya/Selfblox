@@ -1144,6 +1144,7 @@
 		-- 不拦的: 名字带 crash / wreck / touch 的 (游戏自己的坠毁流程, 拦了会卡在「已判坠毁但没变残骸」) —— 撞地还是会坠毁。装了哪些函数、拦下 / 放行了哪些调用, 记在 dump 的「飞机不损坏」那几行里。
 		-- (单独一个函数: 飞机段这一个块里的局部变量已顶到 Luau 的 200 个上限, 再加就编不过)
 		local gHooks, gNotes, gSeen, gSeenP, gBlocked, gPassed, gParts, gAt, gWrapped, gSeenK, gStoreN = {}, {}, {}, {}, 0, 0, setmetatable({}, { __mode = "k" }), -1e9, setmetatable({}, { __mode = "k" }), {}, 0
+		local gModule, gModuleTable
 		ownTbl[gHooks], ownTbl[gNotes], ownTbl[gSeen], ownTbl[gSeenP], ownTbl[gWrapped], ownTbl[gSeenK] = true, true, true, true, true, true
 		local function gNote(s) if #gNotes < 40 then gNotes[#gNotes + 1] = s end end
 		local function args(...) -- 前 4 个参数的类型: 备注里看游戏是怎么调它的
@@ -1262,20 +1263,31 @@
 						if ok and type(b) == "function" then o = b else o, hk2 = f, false end
 					else o = f end
 					t[k] = h
-					local e = { t = t, k = k, f = f, o = o, hk = hk2, n = n }
+					local e = { t = t, k = k, f = f, h = h, o = o, hk = hk2, n = n }
 					ownTbl[e] = true
 					gHooks[#gHooks + 1] = e
 				elseif type(f) == "table" and depth < 2 then wrap(f, depth + 1, hk, names) end
 			end
+		end
+		local function clearHooks()
+			for _, e in ipairs(gHooks) do
+				if e.t[e.k] == e.h then e.t[e.k] = e.f end
+				if e.hk then pcall(hookfunction, e.f, e.o) end
+			end
+			table.clear(gHooks); table.clear(gWrapped)
+			gModule, gModuleTable = nil, nil
 		end
 		local function install()
 			local ms = RS:FindFirstChild("Damage", true)
 			if not (ms and ms:IsA("ModuleScript")) then return false, "RS 里找不到 Damage 模块" end
 			local ok, M = pcall(require, ms)
 			if not ok or type(M) ~= "table" then return false, `require 不了 Damage 模块 ({tostring(M)})` end
+			if M == gModuleTable and #gHooks > 0 then return true, "already installed" end
+			if #gHooks > 0 then clearHooks() end
 			local names, hk = {}, hookOK()
 			table.clear(gSeen); table.clear(gSeenP); table.clear(gWrapped)
 			wrap(M, 1, hk, names)
+			gModule, gModuleTable = ms, M
 			gNote(`{ms:GetFullName()}: {hk and "hookfunction + 表字段" or "只换表字段"}; {#gHooks} 个函数: {table.concat(names, ", "):sub(1, 300)}`)
 			pcall(function() -- 上值名字: 看它内部的状态叫什么 (有的环境没 debug.getupvalue)
 				for i = 1, math.min(#gHooks, 24) do
@@ -1313,14 +1325,9 @@
 				toast(if ok and a then "保护已请求，效果未验证" else "保护未启动：" .. tostring(ok and b or a))
 				return ok and a == true
 			end
-			for _, e in ipairs(gHooks) do
-				e.t[e.k] = e.f
-				if e.hk then pcall(hookfunction, e.f, e.o) end
-			end
 			if #gHooks > 0 then gNote(`关: {#gHooks} 个钩子已换回原函数`) end
-			table.clear(gHooks); table.clear(gWrapped)
-			for d in pairs(gParts) do if d.Parent then d.CanQuery = true end end
-			table.clear(gParts)
+			clearHooks()
+			restorePatches(gParts)
 			return true
 		end
 		-- 167: 在不在飞 —— 有存档看存档; 还没存过档 (刚上飞机 / 存档没发出来) 就看游戏的飞行界面在不在,
@@ -1335,7 +1342,7 @@
 			local now = os.clock()
 			if now - gAt < 0.5 then return end
 			gAt = now
-			if #gHooks == 0 and now - gReAt > 10 then -- 167: 换飞机 / 重生把 Damage 模块换了: 钩子跟着重装 (原来只在开开关那一刻装一次)
+			if now - gReAt > 10 then -- 定期检查模块实例; Damage 被替换时先卸旧包装再装新包装
 				gReAt = now
 				local ok, a, b = pcall(install)
 				if ok and a then gNote("换机后重装钩子") else gNote(`重装钩子没成: {tostring(ok and b or a)}`) end
@@ -1348,15 +1355,14 @@
 							for _, d in ipairs(p.model:GetDescendants()) do
 								if d:IsA("BasePart") and d.CanQuery then
 									if isStore(d, p.model) then gStoreN += 1 -- 143: 弹药模型留着, 别的零件照旧关掉
-									else d.CanQuery = false; gParts[d] = true end
+									else patchValue(gParts, d, "CanQuery", false) end
 								end
 							end
 						end
 					end
 				end)
 			elseif next(gParts) then
-				for d in pairs(gParts) do if d.Parent then d.CanQuery = true end end
-				table.clear(gParts)
+				restorePatches(gParts)
 			end
 		end }
 		guardLines = function(L)
