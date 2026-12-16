@@ -430,6 +430,12 @@ local function newCase(o)
 		end
 		error("没有开关 " .. key)
 	end
+	function C.off(key)
+		for _, e in ipairs(FEATS) do
+			if e.key == key and e.off then e.off(); return end
+		end
+		error("没有清理入口 " .. key)
+	end
 	function C.hold(key, v)
 		for _, e in ipairs(FEATS) do
 			if e.key == key and e.kind == "hold" then F[key] = v; if e.set then e.set(v) end; return end
@@ -1319,6 +1325,12 @@ do
 	C4.save(); C4.run(2)
 	C4.invoke("flight", "clear") -- 换飞机: 接管中的表全部还原
 	check("V12 clear: 接管中的表全部还原 (元表摘掉, 数值是接管时那个满的)", getmetatable(C4.W.tanks["wing:1"]) == nil and near(C4.W.tanks["wing:1"].liquid, 2399.0827, 1e-9) and C4.stat().pins == 0, d2(C4.W.tanks["wing:1"].liquid))
+	local C5 = newCase({})
+	C5.setToggle("pfuel", true); C5.save(); C5.run(2); C5.setToggle("pfuelHold", true)
+	local heldTank = C5.W.tanks["wing:1"]
+	check("V13 油量不扣模式已接管", getmetatable(heldTank) ~= nil and C5.F.pfuelHold == true)
+	C5.off("oil")
+	check("V14 卸载油量功能会摘除接管元表并还原字段", getmetatable(heldTank) == nil and heldTank.liquid ~= nil and C5.F.pfuel == false and C5.F.pfuelHold == false, tostring(heldTank.liquid))
 end
 
 do
