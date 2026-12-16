@@ -81,39 +81,49 @@ local function newScope(parent)
 	return scope
 end
 local rootScope = newScope()
-local activeScope = rootScope
-local function withinScope(scope, fn)
-	local previous = activeScope
-	activeScope = scope
-	local result = table.pack(pcall(fn))
-	activeScope = previous
+-- 作用域按 coroutine 绑定，回调/任务即使 yield 也不会污染其他线程的资源归属。
+local activeScopes = setmetatable({}, { __mode = "k" })
+local function currentScope()
+	return activeScopes[coroutine.running()] or rootScope
+end
+local function withinScope(scope, fn, ...)
+	local thread = coroutine.running()
+	local previous = activeScopes[thread]
+	activeScopes[thread] = scope
+	local result = table.pack(pcall(fn, ...))
+	activeScopes[thread] = previous
 	if not result[1] then error(result[2], 0) end
 	return table.unpack(result, 2, result.n)
 end
-local function withScope(scope, fn)
-	local result = table.pack(pcall(withinScope, scope, fn))
+local function withScope(scope, fn, ...)
+	local result = table.pack(pcall(withinScope, scope, fn, ...))
 	if not result[1] then scope:close(); error(result[2], 0) end
 	return table.unpack(result, 2, result.n)
 end
 local function spawn(fn, ...)
-	local thread = task.spawn(fn, ...)
-	if thread and task.cancel then activeScope:defer(function() pcall(task.cancel, thread) end) end
+	local owner = currentScope()
+	local thread = task.spawn(function(...) if not owner.closed then return withinScope(owner, fn, ...) end end, ...)
+	if thread and task.cancel then owner:defer(function() pcall(task.cancel, thread) end) end
 	return thread
 end
 local function delay(seconds, fn, ...)
-	local thread = task.delay(seconds, fn, ...)
-	if thread and task.cancel then activeScope:defer(function() pcall(task.cancel, thread) end) end
+	local owner = currentScope()
+	local thread = task.delay(seconds, function(...) if not owner.closed then return withinScope(owner, fn, ...) end end, ...)
+	if thread and task.cancel then owner:defer(function() pcall(task.cancel, thread) end) end
 	return thread
 end
 local function trackInstance(instance)
-	activeScope:defer(function() pcall(function() instance:Destroy() end) end)
+	currentScope():defer(function() pcall(function() instance:Destroy() end) end)
 	return instance
 end
-local ownTbl = setmetatable({ [O] = true, [saved] = true, [DUMP] = true, [KNOWN] = true, [rootScope] = true }, { __mode = "k" }) -- 自家表登记: 避免 GC 扫到 Selfblox 自己的状态表
+local ownTbl = setmetatable({ [O] = true, [saved] = true, [DUMP] = true, [KNOWN] = true, [rootScope] = true, [activeScopes] = true }, { __mode = "k" }) -- 自家表登记: 避免 GC 扫到 Selfblox 自己的状态表
 local function dumpKeys() local ks = {}; for k in pairs(DUMP) do ks[#ks + 1] = k end; table.sort(ks); return ks end
 local function on(sig, fn)
-	local connection = sig:Connect(fn)
-	activeScope:defer(function() pcall(function() connection:Disconnect() end) end)
+	local owner = currentScope()
+	local connection = sig:Connect(function(...)
+		if not owner.closed then return withinScope(owner, fn, ...) end
+	end)
+	owner:defer(function() pcall(function() connection:Disconnect() end) end)
 	return connection
 end
 local function mk(cls, props, parent)
