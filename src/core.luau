@@ -583,17 +583,29 @@ local function feature(definition)
 	FEATURES[#FEATURES + 1] = e
 	if n then feature({ kind = "num", key = n[1], def = n[2], label = n.label, group = e.group, w = e.w, bare = true }) end
 end
+local function cleanupFeature(e)
+	if not e.off then return end
+	local state = FEATURE_RUNTIME[e]
+	pcall(withinScope, state and state.scope or rootScope, e.off)
+end
 local function inFeatureScope(e, fn, ...)
 	local state = FEATURE_RUNTIME[e]
 	local scope = state and state.scope or rootScope
-	local result = table.pack(pcall(withScope, scope, fn, ...))
+	local result = table.pack(pcall(withinScope, scope, fn, ...))
 	if not result[1] then
-		if e.key and e.kind ~= "cycle" then
-			F[e.key] = false
-			if type(W[e.key]) == "function" then W[e.key](false, true) end
-		end -- 循环值由 KIND.cycle 的事务回滚; false 不是合法枚举值
+		cleanupFeature(e)
+		scope:close()
+		if e.key then
+			if e.kind == "cycle" then
+				F[e.key] = e.cycle[1]
+				if type(W[e.key]) == "function" then pcall(W[e.key], e.cycle[1], true) end
+			else
+				F[e.key] = false
+				if type(W[e.key]) == "function" then pcall(W[e.key], false, true) end
+			end
+		end
 		warn(`[Selfblox] {(e.label or e.key or e.kind or "feature")} callback: {tostring(result[2])}`)
-		return false
+		return false, true
 	end
 	return table.unpack(result, 2, result.n)
 end
@@ -601,10 +613,14 @@ local KIND = {
 	toggle = function(e, p, w)
 		local set, inst = toggle(p, e.label, F[e.key], function(v)
 			F[e.key] = v
-			if e.set and inFeatureScope(e, function() return e.set(v) end) == false then
-				F[e.key] = false
-				if W[e.key] then W[e.key](false, true) end
-				return
+			if e.set then
+				local applied, failed = inFeatureScope(e, function() return e.set(v) end)
+				if applied == false then
+					if not failed then cleanupFeature(e) end
+					F[e.key] = false
+					if W[e.key] then W[e.key](false, true) end
+					return
+				end
 			end
 			if e.save then save(e.save, v) end
 			if not v and e.off then inFeatureScope(e, e.off) end
@@ -615,7 +631,8 @@ local KIND = {
 	hold = function(e, p, w)
 		return hold(p, e.label, function(v)
 			if e.key then F[e.key] = v end
-			if e.set then inFeatureScope(e, function() return e.set(v) end) end
+			if e.set then return inFeatureScope(e, function() return e.set(v) end) end
+			return true
 		end, w)
 	end,
 	btn = function(e, p, w)
@@ -628,10 +645,15 @@ local KIND = {
 		local function apply(v, quiet)
 			local previous = F[e.key]
 			F[e.key] = v
-			if not quiet and e.set and inFeatureScope(e, function() return e.set(v) end) == false then
-				F[e.key] = previous
-				if inst then inst.Text = txt(previous); if e.lit then lit(inst, previous ~= list[1]) end end
-				return false
+			if not quiet and e.set then
+				local applied, failed = inFeatureScope(e, function() return e.set(v) end)
+				if applied == false then
+					if not failed then cleanupFeature(e) end
+					local rollback = if failed then list[1] else previous
+					F[e.key] = rollback
+					if inst then inst.Text = txt(rollback); if e.lit then lit(inst, rollback ~= list[1]) end end
+					return false
+				end
 			end
 			if not quiet and e.save then save(e.save, v) end
 			if inst then inst.Text = txt(v); if e.lit then lit(inst, v ~= list[1]) end end
