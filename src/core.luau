@@ -108,6 +108,7 @@ local function validConfig(k, value)
 			out[key] = item
 		end
 		if n ~= #value then return false end
+		for i = 1, n do if rawget(value, i) == nil then return false end end
 		return true, out
 	end
 	if kind == "table" then return type(value) == "table", value end
@@ -473,6 +474,7 @@ local function say(key, s) local w = W[key]; if w then w.Text = s end end
 local function feature(e)
 	local k = e.kind or "toggle"
 	if k == "hold" and e.key then F[e.key] = false end -- 157: 没按过也显示 false, 诊断里不再冒出 "按住加速=nil"
+	if k == "cycle" and e.save then CONFIG_SCHEMA[e.save] = { kind = "enum", values = e.cycle } end
 	if k == "toggle" or k == "cycle" then
 		local v = e.def
 		if e.save then v = opt(e.save, e.def) end
