@@ -1,4 +1,5 @@
-(function() -- ═════════ 枪: 无限子弹 / 子弹穿墙 / 重扫字段 ═════════
+local function installGun(C) -- ═════════ 枪: 无限子弹 / 子弹穿墙 / 重扫字段 ═════════
+	local F, S, btn, feature, fmt, hint, isChar, me, ncAdd, ncDel, nn, num, ownTbl, say, text, toast = C.F, C.S, C.btn, C.feature, C.fmt, C.hint, C.isChar, C.me, C.ncAdd, C.ncDel, C.nn, C.num, C.ownTbl, C.say, C.text, C.toast
 	local AK = { "ammo", "clip", "magazine", "cartridge" } -- 弹药字段名 hint (不匹配伤害/射速等调参字段)
 	local AK_BAD = { "noammo", "no_ammo", "needammo", "ammocost", "ammoprice", "ammosound", "ammoicon", "ammotext", "ammolabel", "ammotype", "ammomodel", "ammogui", "ammoui" } -- 排除非弹药数量字段 (实测 26.11.21 扫到过 NoAmmo=80)
 	local vals, valLast = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" }) -- ValueBase -> 原值 / 最后写入值
@@ -198,5 +199,6 @@
 	feature{ group = "子弹",  kind = "text", key = "gun_status", label = "拿上武器开无限子弹; 没效果去志页写报告" }
 	feature{ kind = "dump", key = "gun", dump = gunLines }
 	feature{ kind = "tick", tick = gunTick }
-end)();
+end
+installGun(C)
 
