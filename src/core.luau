@@ -46,8 +46,9 @@ local function readConfig(path)
 	if not okDecode or type(decoded) ~= "table" then return nil end
 	local meta = rawget(decoded, "_selfblox")
 	if meta ~= nil then
+		if type(meta) ~= "table" then return nil end
 		local data, revision = rawget(decoded, "data"), rawget(meta, "revision")
-		if type(meta) ~= "table" or rawget(meta, "schema") ~= 1 or type(data) ~= "table" then return nil end
+		if rawget(meta, "schema") ~= 1 or type(data) ~= "table" then return nil end
 		if type(revision) ~= "number" or revision < 0 or revision % 1 ~= 0 or revision == math.huge then return nil end
 		return data, revision, false
 	end
