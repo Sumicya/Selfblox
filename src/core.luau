@@ -207,7 +207,7 @@ local function clock(sec) return os.date(((if CLOCK12 then "%I" else "%H")) .. (
 
 -- ───────── 公共 ─────────
 local LOGFILE, PREVLOG, DUMPFILE = "Selfblox_log.txt", "Selfblox_log.prev.txt", "selfblox_dump.txt"
-local alive, DUMP = true, {}
+local alive, DUMP = { value = true }, {}
 -- 所有可释放资源统一归属作用域；清理逆序执行、幂等，单项失败不阻断后续。
 local function newScope(parent)
 	local scope = { closed = false, cleanups = {} }
@@ -545,14 +545,14 @@ local toastL = mk("TextLabel", { Name = "SB_Toast", AnchorPoint = Vector2.new(0.
 mk("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }, toastL)
 local toastN = 0
 local function toast(s) -- 卸载后 / 面板已销毁: 直接丢弃, 不往死标签上写字
-	if not alive or not toastL.Parent then return end
+	if not alive.value or not toastL.Parent then return end
 	toastN = toastN + 1; local n = toastN
 	local inset = GuiService:GetGuiInset()
 	toastL.Position = UDim2.new(0.5, 0, 0, inset.Y + 8) -- ScreenGui 忽略安全区, 提示手动避开 Roblox 顶栏
 	toastL.Text, toastL.Visible = s, true
-	delay(2, function() if alive and toastN == n and toastL.Parent then toastL.Visible = false end end)
+	delay(2, function() if alive.value and toastN == n and toastL.Parent then toastL.Visible = false end end)
 end
-local dumpNow -- 启动完再赋值; 模块里的按钮闭包先引用这个局部变量
+local runtimeHooks = { pageInfos = nil, dumpNow = nil } -- finalize 后填充; 模块闭包通过此表晚绑定
 
 -- ═════════ 注册表 (表驱动): 一个功能 = 一个顶层函数 + 这里追加一行 feature{...} ═════════
 -- 建页 / 存盘 / 每帧连接 / 卸载 / 诊断全从这张表生成. 清单顺序 = 页内控件顺序.
@@ -561,7 +561,8 @@ local F, S, W, FEATURES, ACTIVE = {}, {}, {}, {}, {} -- F 开关 / S 数值 / W 
 local FEATURE_RUNTIME = setmetatable({}, { __mode = "k" }) -- 描述保持不可变; 页/作用域等运行态单独存放
 ownTbl[F], ownTbl[S], ownTbl[W], ownTbl[FEATURES], ownTbl[ACTIVE], ownTbl[ncHandlers], ownTbl[ncOrder] = true, true, true, true, true, true, true
 ownTbl[FEATURE_RUNTIME] = true
-local pageInfos -- 启动完再赋值 (日志模块先引用)
+ownTbl[alive], ownTbl[runtimeHooks] = true, true
+
 local logFns = {} -- 志页日志写入、参数变化与武器诊断
 local function say(key, s) local w = W[key]; if w then w.Text = s end end
 local function feature(definition)
@@ -701,7 +702,7 @@ local C = {
 	W = W,
 	WHITE = WHITE,
 	activeScopes = activeScopes,
-	alive = alive,
+	alive = alive,	runtimeHooks = runtimeHooks,
 	backupData = backupData,
 	backupFuture = backupFuture,
 	backupLegacy = backupLegacy,
