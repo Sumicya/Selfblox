@@ -86,9 +86,23 @@ do
 				else parent, controlW, full = row(curGroup or page, ROW), 1, true end
 			end
 			local ctl
+			local featureScope = rootScope:child()
+			ownTbl[featureScope] = true
 			local ok, err = pcall(function()
-				ctl = KIND[k](e, parent, controlW)
-				if e.init then e.init(page) end
+				withScope(featureScope, function()
+					ctl = KIND[k](e, parent, controlW)
+					if e.init then e.init(page) end
+					if e.tick then on(e.sig == "render" and RunService.PreRender or RunService.PreSimulation, function(dt) if not e.key or F[e.key] then e.tick(dt) end end) end
+					if e.loop then spawn(function() -- 慢循环归属功能作用域; 卸载/初始化回滚时可取消
+						while alive do
+							task.wait(type(e.every) == "function" and e.every() or e.every or 1)
+							if alive and (not e.key or F[e.key]) then
+								local ok2, err2 = pcall(e.loop)
+								if not ok2 then if e.onerr then e.onerr(err2) else warn(`[Selfblox] {(e.label or e.key)}: {tostring(err2)}`) end end
+							end
+						end
+					end) end
+				end)
 			end)
 			if ok then
 				e._page = pid
@@ -96,18 +110,11 @@ do
 					if full then closeRow() elseif curKids and ctl then curKids[#curKids + 1] = ctl end
 				end
 				BUILT[#BUILT + 1] = e
+				e._scope = featureScope
 				if e.dump then DUMP[e.key] = e.dump end
-				if e.tick then on(e.sig == "render" and RunService.PreRender or RunService.PreSimulation, function(dt) if not e.key or F[e.key] then e.tick(dt) end end) end
-				if e.loop then task.spawn(function() -- 慢循环: 每 every 秒一轮, 开关开着才跑; 每一轮 pcall (task.spawn 里的错不会自己恢复)
-					while alive do
-						task.wait(type(e.every) == "function" and e.every() or e.every or 1)
-						if alive and (not e.key or F[e.key]) then
-							local ok2, err2 = pcall(e.loop)
-							if not ok2 then if e.onerr then e.onerr(err2) else warn(`[Selfblox] {(e.label or e.key)}: {tostring(err2)}`) end end
-						end
-					end
-				end) end
 			else
+				featureScope:close()
+				if e.off then pcall(e.off) end
 				local what = e.label or e.key or k
 				FAILED[#FAILED + 1] = `{pid} {what}: {tostring(err)}`
 				warn(`[Selfblox] {FAILED[#FAILED]}`)
