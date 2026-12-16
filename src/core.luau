@@ -304,11 +304,18 @@ local function patchValue(store, object, property, value)
 end
 local function restorePatches(store)
 	for object, fields in pairs(store) do
-		for property, state in pairs(fields) do
-			if state.written then
-				pcall(function()
-					if object[property] == state.last then object[property] = state.original end
-				end)
+		local attached = true
+		if typeof(object) == "Instance" then
+			local okParent, parent = pcall(function() return object.Parent end)
+			attached = okParent and parent ~= nil
+		end
+		if attached then
+			for property, state in pairs(fields) do
+				if state.written then
+					pcall(function()
+						if object[property] == state.last then object[property] = state.original end
+					end)
+				end
 			end
 		end
 	end
