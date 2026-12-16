@@ -290,11 +290,13 @@ local function patchValue(store, object, property, value)
 	local fields = store[object]
 	if not fields then fields = {}; store[object] = fields end
 	local state = fields[property]
+	local okRead, current = pcall(function() return object[property] end)
+	if not okRead then return false end
 	if not state then
-		local ok, original = pcall(function() return object[property] end)
-		if not ok then return false end
-		state = { original = original, last = nil, written = false }
+		state = { original = current, last = nil, written = false }
 		fields[property] = state
+	elseif state.written and current ~= state.last then
+		state.original = current -- 游戏在两次补丁之间改值: 将最新外部值作为恢复基线
 	end
 	local ok, err = pcall(function() object[property] = value end)
 	if not ok then return false, err end
