@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""跑飞行增强自测: 把 selfblox.lua 的飞行段抠出来, 塞进 tools/flight_test.lua 的 --@@FLIGHT@@, 再用 luau 跑合并出来的临时文件。
+"""跑飞行增强自测: 从 src/features/plane.luau 读取飞行增强子路径, 塞进 tools/flight_test.lua 的 --@@FLIGHT@@, 再用 luau 跑合并出来的临时文件。
 
 用法 (仓库根目录):
     python3 tools/run_flight_test.py [--luau /path/to/luau]
