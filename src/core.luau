@@ -83,11 +83,12 @@ end
 local rootScope = newScope()
 -- 作用域按 coroutine 绑定，回调/任务即使 yield 也不会污染其他线程的资源归属。
 local activeScopes = setmetatable({}, { __mode = "k" })
+local MAIN_THREAD = {}
 local function currentScope()
-	return activeScopes[coroutine.running()] or rootScope
+	return activeScopes[coroutine.running() or MAIN_THREAD] or rootScope
 end
 local function withinScope(scope, fn, ...)
-	local thread = coroutine.running()
+	local thread = coroutine.running() or MAIN_THREAD
 	local previous = activeScopes[thread]
 	activeScopes[thread] = scope
 	local result = table.pack(pcall(fn, ...))
@@ -116,7 +117,7 @@ local function trackInstance(instance)
 	currentScope():defer(function() pcall(function() instance:Destroy() end) end)
 	return instance
 end
-local ownTbl = setmetatable({ [O] = true, [saved] = true, [DUMP] = true, [KNOWN] = true, [rootScope] = true, [activeScopes] = true }, { __mode = "k" }) -- 自家表登记: 避免 GC 扫到 Selfblox 自己的状态表
+local ownTbl = setmetatable({ [O] = true, [saved] = true, [DUMP] = true, [KNOWN] = true, [rootScope] = true, [activeScopes] = true, [MAIN_THREAD] = true }, { __mode = "k" }) -- 自家表登记: 避免 GC 扫到 Selfblox 自己的状态表
 local function dumpKeys() local ks = {}; for k in pairs(DUMP) do ks[#ks + 1] = k end; table.sort(ks); return ks end
 local function on(sig, fn)
 	local owner = currentScope()
