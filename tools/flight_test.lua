@@ -345,6 +345,7 @@ local WRAP = table.concat({
 	local patchValue, restorePatches = P.patchValue, P.restorePatches",
 		"local os, getgc, typeof, Vector3, CFrame, VIM, Enum = P.os, P.getgc, P.typeof, P.Vector3, P.CFrame, P.VIM, P.Enum",
 	"local require, hookfunction, newcclosure, debug = P.require, P.hookfunction, P.newcclosure, P.debug or debug",
+	"local game = {}",
 	"local scan, envSummary, uiSummary, gcProbe, envKey, tot, fmtEntry = function() end, function() return {} end, function() return {} end, function() return {} end, function() return '' end, function() return 0 end, function() end",
 	"local CAP, planes, remotes, sent, got, hadLoading, needRescan = 2000, P.planes or {}, {}, {}, {}, false, false",
 	"local lastEnv, lastEnvS, lastPS, lastUS, lastRemN, lastRescanAt, logScan, logRev, scanVer, scanAt, wsN = {}, '', '', '', 0, 0, 1, 0, 1, '测试', 0",
