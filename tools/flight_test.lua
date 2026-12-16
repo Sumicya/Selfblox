@@ -1299,7 +1299,7 @@ do
 	local foreignMeta = { __index = function(_, key) if key == "foreign" then return true end end }
 	setmetatable(tank, foreignMeta)
 	C7.setToggle("pfuelHold", false)
-	check("V10 游戏替换接管元表: 卸载保留外部元表并写回字段", getmetatable(tank) == foreignMeta and tank.liquid ~= nil and tank.foreign == true, tostring(tank.liquid))
+	check("V7c 游戏替换接管元表: 卸载保留外部元表并写回字段", getmetatable(tank) == foreignMeta and tank.liquid ~= nil and tank.foreign == true, tostring(tank.liquid))
 	C.run(30)
 	check("V8 关了之后: 每帧补回, 但游戏烧得掉 (只差最后一步)", near(W.tanks["wing:2"].liquid, 216.8564 - 2 / 60, 1e-6), d2(W.tanks["wing:2"].liquid))
 	local C2 = newCase({})
