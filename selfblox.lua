@@ -7,7 +7,7 @@
 -- 你应当随本程序收到一份 GNU 通用公共许可证副本(仓库里的 LICENSE); 如果没有, 见 <https://www.gnu.org/licenses/>。
 -- 单文件被单独转走时, 这几行是唯一还跟着走的声明, 别删。
 --
--- 用法:  loadstring(game:HttpGet("https://raw.githubusercontent.com/Sumicya/Selfblox/arena/77dffe84-selfblox/selfblox.lua"))()
+-- 用法:  loadstring(game:HttpGet("https://raw.githubusercontent.com/Sumicya/Selfblox/refactor/2026-12-16/selfblox.lua"))()
 -- 覆盖:  执行前 _G.SB = { spd = 60, flyspd = 80, only = {"moc", "sibs"} }; 优先级 _G.SB > Selfblox.json > 默认值
 -- 卸载:  _G.SB_UNLOAD() (重跑会自动先卸载); 版本: 下面的 VERSION 是唯一来源, 面板标题 / 诊断快照 / 启动打印都读它
 -- 核对:  用到的类 / 属性 / 事件 / 方法 / 枚举 / 服务都拿官方 API dump 对过一遍 (tools/apiscan.py)。取不存在的属性本身就会抛错 —— 131 / 132 就是加载期取了 UserInputService.KeyboardInputBegan, 整份脚本没加载。
@@ -16,7 +16,7 @@
 -- 结构:  六页各自包在 (function() ... end)(); 里。Luau 一个函数里同时在作用域内的局部变量最多 200 个, 超了整份脚本编译失败、loadstring 返回 nil (140 就是这么没菜单的);
 --        包起来后主块只占一百出头, 每一页自己也有八九十个的余量。新加代码别往主块顶格塞 local; 提交前跑 tools/compilecheck.py (-O0/-O1/-O2 三档都要编得过)。
 
-local VERSION = "26.12.15.1.167" -- 单一版本来源: 五段 yy.m.d.当日序号.总序号 (日期按 UTC+8); 157 起 tools/run_*_test.py 会核对这里和 VERSION 文件一致 (156 漏升过, 面板冒充旧版; 162 修仓库 selfblox.lua 停在 v12 的事故; 166 继承 47a984c3 后用法 URL 随分支换到 77dffe84)
+local VERSION = "26.12.16.1.168" -- 单一版本来源; tools/run_*_test.py 会核对这里和 VERSION 文件一致
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -284,7 +284,44 @@ local function mine(d) local c = me.Character; return c ~= nil and (d == c or d:
 local function isChar(p) local m = p and p:FindFirstAncestorOfClass("Model"); return m ~= nil and m:FindFirstChildOfClass("Humanoid") ~= nil end
 local function root() local c = me.Character; return c and (c:FindFirstChild("HumanoidRootPart") or c:FindFirstChild("Root")) end
 local function flat(v) v = Vector3.new(v.X, 0, v.Z); if v.Magnitude > 1e-3 then return v.Unit end; return nil end
-local function reclipAll(col) for d in pairs(col) do if d.Parent then d.CanCollide = true end end; table.clear(col) end -- 穿墙还原: moc/sibs 原来各写了一份一模一样的
+-- 临时属性补丁: 仅在属性仍等于本脚本最后写入值时还原, 不覆盖游戏/其他脚本后续写入。
+local function patchValue(store, object, property, value)
+	if object == nil then return false end
+	local fields = store[object]
+	if not fields then fields = {}; store[object] = fields end
+	local state = fields[property]
+	if not state then
+		local ok, original = pcall(function() return object[property] end)
+		if not ok then return false end
+		state = { original = original, last = nil, written = false }
+		fields[property] = state
+	end
+	local ok, err = pcall(function() object[property] = value end)
+	if not ok then return false, err end
+	local okRead, actual = pcall(function() return object[property] end)
+	state.last, state.written = if okRead then actual else value, true
+	return true
+end
+local function restorePatches(store)
+	for object, fields in pairs(store) do
+		local attached = true
+		if typeof(object) == "Instance" then
+			local okParent, parent = pcall(function() return object.Parent end)
+			attached = okParent and parent ~= nil
+		end
+		if attached then
+			for property, state in pairs(fields) do
+				if state.written then
+					pcall(function()
+						if object[property] == state.last then object[property] = state.original end
+					end)
+				end
+			end
+		end
+	end
+	table.clear(store)
+end
+local function reclipAll(col) restorePatches(col) end -- 角色与载具共用同一套条件恢复
 local function nn(v) return tonumber(v) or 0 end -- 诊断/日志里的引擎数字: 拿不到就 0, 不能因为一个属性缺失把整份 dump 弄炸
 local function hint(name, list) name = name:lower(); for _, h in ipairs(list) do if name:find(h, 1, true) then return h end end; return nil end
 local function idx(t, k) return t[k] end
@@ -519,30 +556,41 @@ local dumpNow -- 启动完再赋值; 模块里的按钮闭包先引用这个局�
 -- 建页 / 存盘 / 每帧连接 / 卸载 / 诊断全从这张表生成. 清单顺序 = 页内控件顺序.
 -- 行字段: id 页名 · kind 控件种类 (缺省 toggle) · key 状态键 · label 文字 · w 宽 (缺省半行, text 整行) · h 行高 · save 存盘键 · def 默认值 · num={键, 默认} 紧跟的数字框 · set(v) 变了调 (返回 false = 弹回关) · tick(dt) 开着每帧调 (sig="render" 走 PreRender) · off() 关掉/卸载调 · init(page) 建好后调一次 · fn 按钮回调 · dump 诊断提供者 · info() 页状态追加
 local F, S, W, FEATURES, ACTIVE = {}, {}, {}, {}, {} -- F 开关 / S 数值 / W 控件 (开关存 set 句柄, 文字行存 TextLabel) / 清单 / 装上的页
+local FEATURE_RUNTIME = setmetatable({}, { __mode = "k" }) -- 描述保持不可变; 页/作用域等运行态单独存放
 ownTbl[F], ownTbl[S], ownTbl[W], ownTbl[FEATURES], ownTbl[ACTIVE], ownTbl[ncHandlers], ownTbl[ncOrder] = true, true, true, true, true, true, true
+ownTbl[FEATURE_RUNTIME] = true
 local pageInfos -- 启动完再赋值 (日志模块先引用)
 local logFns = {} -- 志页日志写入、参数变化与武器诊断
 local function say(key, s) local w = W[key]; if w then w.Text = s end end
-local function feature(e)
+local function feature(definition)
+	local e = {}
+	for k, v in pairs(definition) do e[k] = v end -- 调用方描述不被注册器改写
+	FEATURE_RUNTIME[e] = {}
 	local k = e.kind or "toggle"
-	if k == "hold" and e.key then F[e.key] = false end -- 157: 没按过也显示 false, 诊断里不再冒出 "按住加速=nil"
-	if k == "cycle" and e.save then CONFIG_SCHEMA[e.save] = { kind = "enum", values = e.cycle } end
+	if k == "hold" and e.key then F[e.key] = false end
+	if k == "cycle" and e.save then CONFIG_SCHEMA[e.save] = { kind = "enum", values = e.cycle }
 	if k == "toggle" or k == "cycle" then
 		local v = e.def
 		if e.save then v = opt(e.save, e.def) end
 		if v == nil then if k == "toggle" then v = false else v = e.cycle[1] end end
 		F[e.key] = v
-	elseif k == "num" or k == "str" then S[e.key] = opt(e.key, e.def) end -- str 是文本框 (num 只收数字)
+	elseif k == "num" or k == "str" then S[e.key] = opt(e.key, e.def) end
 	local n = e.num
 	e.num = nil
-	-- 167: 开关 + 伴生数字是一格「单元」: 本行放不下两格就整单元换行, 不能把开关和它的数字拆到两行
 	if n and e.kind ~= "num" and e.kind ~= "str" then e.unitW = math.min(1, (e.w or 1/3) * 2) end
 	FEATURES[#FEATURES + 1] = e
-	-- 167: 伴生数字框紧跟在开关后面, 同宽同行 (一行三格: 开关 / 数值 / 功能); 框里只放数字, 名字由旁边的开关给
 	if n then feature({ kind = "num", key = n[1], def = n[2], label = n.label, group = e.group, w = e.w, bare = true }) end
 end
-local function inFeatureScope(e, fn)
-	return withScope(e._scope or rootScope, fn)
+local function inFeatureScope(e, fn, ...)
+	local state = FEATURE_RUNTIME[e]
+	local scope = state and state.scope or rootScope
+	local result = table.pack(pcall(withScope, scope, fn, ...))
+	if not result[1] then
+		if e.key then F[e.key] = false; if type(W[e.key]) == "function" then W[e.key](false, true) end end
+		warn(`[Selfblox] {(e.label or e.key or e.kind or "feature")} callback: {tostring(result[2])}`)
+		return false
+	end
+	return table.unpack(result, 2, result.n)
 end
 local KIND = {
 	toggle = function(e, p, w)
@@ -572,10 +620,15 @@ local KIND = {
 		local list = e.cycle
 		local function txt(v) if type(e.text) == "function" then return e.text(v) end; return e.text[v] end
 		local inst = btn(p, txt(F[e.key]), function(b)
-			local v = list[(table.find(list, F[e.key]) or 0) % #list + 1]
+			local previous = F[e.key]
+			local v = list[(table.find(list, previous) or 0) % #list + 1]
 			F[e.key] = v
+			if e.set and inFeatureScope(e, function() return e.set(v) end) == false then
+				F[e.key], b.Text = previous, txt(previous)
+				if e.lit then lit(b, previous ~= list[1]) end
+				return
+			end
 			if e.save then save(e.save, v) end
-			if e.set then inFeatureScope(e, function() return e.set(v) end) end
 			b.Text = txt(v)
 			if e.lit then lit(b, v ~= list[1]) end
 		end, w)
@@ -597,8 +650,153 @@ local KIND = {
 	tick = function() end, dump = function() end, -- 没有控件的行: 只挂每帧 / 诊断
 }
 local NOUI = { tick = true, dump = true }
+-- 显式运行上下文: 功能模块只从 C 取得共享依赖, 不再依赖 core 的词法闭包。
+local C = {
+	ACTIVE = ACTIVE,
+	BACKUP_FILE = BACKUP_FILE,
+	BASE = BASE,
+	BG = BG,
+	CLEAR = CLEAR,
+	CLOCK12 = CLOCK12,
+	CONFIG_SCHEMA = CONFIG_SCHEMA,
+	CONFIG_WARNED = CONFIG_WARNED,
+	DUMP = DUMP,
+	DUMPFILE = DUMPFILE,
+	F = F,
+	FEATURES = FEATURES,
+	FEATURE_RUNTIME = FEATURE_RUNTIME,
+	FILE = FILE,
+	FOLDW = FOLDW,
+	FONT = FONT,
+	GuiService = GuiService,
+	Http = Http,
+	KIND = KIND,
+	KNOWN = KNOWN,
+	LIT = LIT,
+	LOGFILE = LOGFILE,
+	Lighting = Lighting,
+	MAIN_THREAD = MAIN_THREAD,
+	NOUI = NOUI,
+	O = O,
+	OFF = OFF,
+	ON = ON,
+	ORD = ORD,
+	PREVLOG = PREVLOG,
+	PW = PW,
+	Players = Players,
+	ROOT = ROOT,
+	ROW = ROW,
+	RS = RS,
+	RunService = RunService,
+	S = S,
+	TS = TS,
+	TS_HEAD = TS_HEAD,
+	TS_TIP = TS_TIP,
+	TS_TITLE = TS_TITLE,
+	UIS = UIS,
+	VERSION = VERSION,
+	VIM = VIM,
+	W = W,
+	WHITE = WHITE,
+	activeScopes = activeScopes,
+	alive = alive,
+	backupData = backupData,
+	backupFuture = backupFuture,
+	backupLegacy = backupLegacy,
+	backupRevision = backupRevision,
+	body = body,
+	btn = btn,
+	cam0 = cam0,
+	clock = clock,
+	cloneConfig = cloneConfig,
+	configReadOnly = configReadOnly,
+	configRevision = configRevision,
+	configWarning = configWarning,
+	currentScope = currentScope,
+	delay = delay,
+	diskSnapshot = diskSnapshot,
+	down = down,
+	drag = drag,
+	dumpKeys = dumpKeys,
+	encodeConfig = encodeConfig,
+	feature = feature,
+	flat = flat,
+	flip = flip,
+	flipT = flipT,
+	fmt = fmt,
+	fold = fold,
+	foldHooks = foldHooks,
+	gui = gui,
+	heldReleases = heldReleases,
+	hint = hint,
+	hold = hold,
+	hookCleanupRegistered = hookCleanupRegistered,
+	hum = hum,
+	idx = idx,
+	inFeatureScope = inFeatureScope,
+	isChar = isChar,
+	lit = lit,
+	logFns = logFns,
+	mainData = mainData,
+	mainFuture = mainFuture,
+	mainLegacy = mainLegacy,
+	mainRevision = mainRevision,
+	me = me,
+	mine = mine,
+	mk = mk,
+	ncAdd = ncAdd,
+	ncDel = ncDel,
+	ncDispatch = ncDispatch,
+	ncHandlers = ncHandlers,
+	ncOrder = ncOrder,
+	ncRaw = ncRaw,
+	ncRemoveOrder = ncRemoveOrder,
+	needsConfigMigration = needsConfigMigration,
+	newScope = newScope,
+	nn = nn,
+	num = num,
+	on = on,
+	opt = opt,
+	ord = ord,
+	ownGui = ownGui,
+	ownTbl = ownTbl,
+	patchValue = patchValue,
+	persistConfig = persistConfig,
+	pos = pos,
+	readConfig = readConfig,
+	reclipAll = reclipAll,
+	registerConfig = registerConfig,
+	restorePatches = restorePatches,
+	root = root,
+	rootOk = rootOk,
+	rootScope = rootScope,
+	rootValue = rootValue,
+	row = row,
+	save = save,
+	saved = saved,
+	say = say,
+	setFold = setFold,
+	spawn = spawn,
+	tabs = tabs,
+	tap = tap,
+	text = text,
+	title = title,
+	toast = toast,
+	toastL = toastL,
+	toastN = toastN,
+	toggle = toggle,
+	trackInstance = trackInstance,
+	ui = ui,
+	validConfig = validConfig,
+	vp = vp,
+	withScope = withScope,
+	withinScope = withinScope,
+}
+ownTbl[C] = true
 
-(function() -- ═════════ 动: 角色 (速度 / 飞行 / 高跳 / 旋转 / 无限跳 / 穿墙 / 夜视 / 秒互动) ═════════
+
+local function installMovement(C) -- ═════════ 动: 角色 (速度 / 飞行 / 高跳 / 旋转 / 无限跳 / 穿墙 / 夜视 / 秒互动) ═════════
+	local F, Lighting, ROOT, RunService, S, UIS, W, body, clock, down, feature, flat, hold, hum, lit, me, mk, num, on, ownGui, patchValue, reclipAll, restorePatches, root, save, text, ui, vp = C.F, C.Lighting, C.ROOT, C.RunService, C.S, C.UIS, C.W, C.body, C.clock, C.down, C.feature, C.flat, C.hold, C.hum, C.lit, C.me, C.mk, C.num, C.on, C.ownGui, C.patchValue, C.reclipAll, C.restorePatches, C.root, C.save, C.text, C.ui, C.vp
 	local STICK_DEAD = 0.05 -- 摇杆死区: 滤掉触屏松手尾抖, 又保住轻推灵敏度
 	local moving, nvT, stopT, lastMd = false, 0, 0, Vector3.zero
 	local pushN, tickN = 0, 0 -- 诊断: cframe 真推了几帧 / doSpeed 跑了几帧
@@ -606,8 +804,9 @@ local NOUI = { tick = true, dump = true }
 	local touches, lastTouchT, lastKeyT, relT, pinNow, pinMd = {}, 0, 0, 0, false, 0 -- 屏幕上的手指: InputObject → 位置 / 最近一次触摸 / 最近一次键鼠或手柄输入 / 离开摇杆区的时刻 / 在不在钉住 / 钉住时游戏还想走多快
 	local PIN_MAX = 1.5 -- 手指离开后最多钉住这么久: 游戏输入卡死时不能把人一直冻住
 	local ctrlAlive, mdLive, lastHum = false, false, nil -- 确认输入源是否会归零, 用来判能否直接信摇杆
-	local att, flyLV, flyAO, spinAV, cc, nvSaved
-	local base = setmetatable({}, { __mode = "k" }) -- humanoid -> 原始 WalkSpeed/JumpPower/JumpHeight
+	local att, flyLV, flyAO, spinAV, cc
+	local nvPatches = setmetatable({}, { __mode = "k" })
+	local speedPatches, jumpPatches, flyPatches = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
 	local col = setmetatable({}, { __mode = "k" }) -- 穿墙前 CanCollide=true 的部件
 	local prompts = setmetatable({}, { __mode = "k" }) -- prompt -> 原始属性
 	local function charBody() -- 角色在场才干活: 返回 character, humanoid, root (避开外层 UI frame `body` 同名遮蔽)
@@ -616,21 +815,19 @@ local NOUI = { tick = true, dump = true }
 		return nil, nil, nil
 	end
 
-	local function baseOf(h) local b = base[h]; if not b then b = { h.WalkSpeed, h.JumpPower, h.JumpHeight }; base[h] = b end; return b end
-	-- 分开还原: 原来一个 restore() 三样一起写回, 关「高跳」会把速度也重置掉, 关「速度」会把跳跃也重置掉
-	local function restoreSpeed() local h = hum(); local b = h and base[h]; if b then h.WalkSpeed = b[1] end end
-	local function restoreJump() local h = hum(); local b = h and base[h]; if b then h.JumpPower, h.JumpHeight = b[2], b[3] end end
+	local function restoreSpeed() restorePatches(speedPatches) end
+	local function restoreJump() restorePatches(jumpPatches) end
 	local function attach(r) -- 飞行/旋转的约束都挂在这一个 Attachment 下, 删它就全删
 		if not att or att.Parent ~= r then if att then att:Destroy() end; att = mk("Attachment", { Name = "SB_MOC" }, r); flyLV, flyAO, spinAV = nil, nil, nil end
 		return att
 	end
-	local function stopFly() if flyLV then flyLV:Destroy(); flyAO:Destroy(); flyLV, flyAO = nil, nil end; local h = hum(); if h then h.PlatformStand = false end end
+	local function stopFly() if flyLV then flyLV:Destroy(); flyAO:Destroy(); flyLV, flyAO = nil, nil end; restorePatches(flyPatches) end
 	local function doFly(r, h)
 		local a = attach(r)
 		if not flyLV then
 			flyLV = mk("LinearVelocity", { Attachment0 = a, MaxForce = math.huge, VectorVelocity = Vector3.zero, RelativeTo = Enum.ActuatorRelativeTo.World }, a)
 			flyAO = mk("AlignOrientation", { Attachment0 = a, Mode = Enum.OrientationAlignmentMode.OneAttachment, MaxTorque = math.huge, Responsiveness = 200 }, a)
-			h.PlatformStand = true
+			patchValue(flyPatches, h, "PlatformStand", true)
 		end
 		local cam, md = workspace.CurrentCamera.CFrame, h.MoveDirection
 		local look = flat(cam.LookVector) or Vector3.zAxis
@@ -833,7 +1030,7 @@ local NOUI = { tick = true, dump = true }
 		lastMd = md
 		tickN += 1
 		gateOpen, gateSpd, netSpd = false, 0, 0
-		if F.spdmode == "walk" then baseOf(h); h.WalkSpeed = S.spd
+		if F.spdmode == "walk" then patchValue(speedPatches, h, "WalkSpeed", S.spd)
 		elseif F.spdmode == "cframe" then
 			local v = r.AssemblyLinearVelocity
 			r.AssemblyLinearVelocity = Vector3.new(0, v.Y, 0)
@@ -865,7 +1062,7 @@ local NOUI = { tick = true, dump = true }
 			end
 		end
 	end
-	local function noclip(c) for _, p in ipairs(c:GetDescendants()) do if p:IsA("BasePart") and p.CanCollide then col[p] = true; p.CanCollide = false end end end
+	local function noclip(c) for _, p in ipairs(c:GetDescendants()) do if p:IsA("BasePart") and p.CanCollide then patchValue(col, p, "CanCollide", false) end end end
 	local function doSpin(r)
 		local a = attach(r)
 		if not spinAV then spinAV = mk("AngularVelocity", { Attachment0 = a, MaxTorque = math.huge, RelativeTo = Enum.ActuatorRelativeTo.World }, a) end
@@ -874,29 +1071,28 @@ local NOUI = { tick = true, dump = true }
 	local function stopSpin() if spinAV then spinAV:Destroy(); spinAV = nil end end
 	local function nvOn()
 		local atm = Lighting:FindFirstChildOfClass("Atmosphere")
-		nvSaved = nvSaved or { Lighting.Ambient, Lighting.OutdoorAmbient, Lighting.Brightness, Lighting.FogEnd, Lighting.GlobalShadows, atm and atm.Density }
-		Lighting.Ambient, Lighting.OutdoorAmbient = Color3.fromRGB(160, 160, 160), Color3.fromRGB(160, 160, 160)
-		Lighting.Brightness, Lighting.FogEnd, Lighting.GlobalShadows = math.max(Lighting.Brightness, 2), 1e6, false
-		if atm then atm.Density = 0 end
+		patchValue(nvPatches, Lighting, "Ambient", Color3.fromRGB(160, 160, 160))
+		patchValue(nvPatches, Lighting, "OutdoorAmbient", Color3.fromRGB(160, 160, 160))
+		patchValue(nvPatches, Lighting, "Brightness", math.max(Lighting.Brightness, 2))
+		patchValue(nvPatches, Lighting, "FogEnd", 1e6)
+		patchValue(nvPatches, Lighting, "GlobalShadows", false)
+		if atm then patchValue(nvPatches, atm, "Density", 0) end
 		if not cc or not cc.Parent then cc = mk("ColorCorrectionEffect", { Name = "SB_NV", Brightness = 0.1, Contrast = 0.16, Saturation = 0.15 }, Lighting) end
 	end
 	local function nvOff()
 		if cc then cc:Destroy(); cc = nil end
-		if not nvSaved then return end
-		local atm = Lighting:FindFirstChildOfClass("Atmosphere")
-		Lighting.Ambient, Lighting.OutdoorAmbient, Lighting.Brightness, Lighting.FogEnd, Lighting.GlobalShadows = nvSaved[1], nvSaved[2], nvSaved[3], nvSaved[4], nvSaved[5]
-		if atm and nvSaved[6] then atm.Density = nvSaved[6] end
-		nvSaved = nil
+		restorePatches(nvPatches)
 	end
 	local function patch(p) -- 秒互动: 0 长按 / 超远距离 / 不要视线; 强制模式连 Enabled=false 的也打开
 		if not p:IsA("ProximityPrompt") or prompts[p] or (F.nocd == "normal" and not p.Enabled) then return end
-		prompts[p] = { p.HoldDuration, p.MaxActivationDistance, p.RequiresLineOfSight, p.Enabled }
-		p.HoldDuration, p.MaxActivationDistance, p.RequiresLineOfSight, p.Enabled = 0, math.max(p.MaxActivationDistance, S.promptdist), false, true
+		patchValue(prompts, p, "HoldDuration", 0)
+		patchValue(prompts, p, "MaxActivationDistance", math.max(p.MaxActivationDistance, S.promptdist))
+		patchValue(prompts, p, "RequiresLineOfSight", false)
+		patchValue(prompts, p, "Enabled", true)
 	end
 	local function setNocd(m)
 		F.nocd = m
-		for p, s in pairs(prompts) do if p.Parent then p.HoldDuration, p.MaxActivationDistance, p.RequiresLineOfSight, p.Enabled = s[1], s[2], s[3], s[4] end end
-		table.clear(prompts)
+		restorePatches(prompts)
 		if m ~= "off" then for _, p in ipairs(workspace:GetDescendants()) do patch(p) end end
 	end
 
@@ -921,7 +1117,7 @@ local NOUI = { tick = true, dump = true }
 		end
 	end
 	local function flyTick() local _, h, r = charBody(); if h then if h.SeatPart then W.fly(false) else doFly(r, h) end end end
-	local function jumpTick() local _, h = charBody(); if h then baseOf(h); if h.UseJumpPower then h.JumpPower = S.jump else h.JumpHeight = S.jump end end end
+	local function jumpTick() local _, h = charBody(); if h then if h.UseJumpPower then patchValue(jumpPatches, h, "JumpPower", S.jump) else patchValue(jumpPatches, h, "JumpHeight", S.jump) end end end
 	local function spinTick() local _, h, r = charBody(); if h then if h.SeatPart then if spinAV then stopSpin() end else doSpin(r) end end end
 	local function clipTick() local c = charBody(); if c then noclip(c) end end
 	local function nvTick() if charBody() and os.clock() - nvT > 0.5 then nvT = os.clock(); nvOn() end end -- 游戏会重置光照, 半秒补一次
@@ -969,16 +1165,18 @@ local NOUI = { tick = true, dump = true }
 		-- 录明细时按 PlaceId+滑块有无去重: 避免切换商店/建造子面板就反复重写 1.3 万行 650KB 全清单 (手点写报告仍全吐)
 		return L, (if forLog then `{game.PlaceId}:{next(uiFound) ~= nil}` else nil)
 	end }
-end)();
+end
+installMovement(C)
 
-(function() -- ═════════ 枪: 无限子弹 / 子弹穿墙 / 重扫字段 ═════════
+local function installGun(C) -- ═════════ 枪: 无限子弹 / 子弹穿墙 / 重扫字段 ═════════
+	local F, S, btn, feature, fmt, hint, isChar, me, ncAdd, ncDel, nn, num, ownTbl, say, text, toast = C.F, C.S, C.btn, C.feature, C.fmt, C.hint, C.isChar, C.me, C.ncAdd, C.ncDel, C.nn, C.num, C.ownTbl, C.say, C.text, C.toast
 	local AK = { "ammo", "clip", "magazine", "cartridge" } -- 弹药字段名 hint (不匹配伤害/射速等调参字段)
 	local AK_BAD = { "noammo", "no_ammo", "needammo", "ammocost", "ammoprice", "ammosound", "ammoicon", "ammotext", "ammolabel", "ammotype", "ammomodel", "ammogui", "ammoui" } -- 排除非弹药数量字段 (实测 26.11.21 扫到过 NoAmmo=80)
-	local vals = setmetatable({}, { __mode = "k" }) -- NumberValue/IntValue -> 原值
-	local attrs = setmetatable({}, { __mode = "k" }) -- Instance -> { key = 原值 }
-	local tbls = setmetatable({}, { __mode = "k" }) -- 配置表 -> { key = 原值 }
+	local vals, valLast = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" }) -- ValueBase -> 原值 / 最后写入值
+	local attrs, attrLast = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" }) -- Instance -> { key = 原值/最后写入值 }
+	local tbls, tblLast = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" }) -- 配置表 -> { key = 原值/最后写入值 }
 	local stat = { refills = 0, fields = 0, rays = 0, pierced = 0, wallHits = 0, misses = 0, inc = 0 }
-	ownTbl[vals], ownTbl[attrs], ownTbl[tbls], ownTbl[stat], ownTbl[AK], ownTbl[AK_BAD] = true, true, true, true, true, true
+	ownTbl[vals], ownTbl[valLast], ownTbl[attrs], ownTbl[attrLast], ownTbl[tbls], ownTbl[tblLast], ownTbl[stat], ownTbl[AK], ownTbl[AK_BAD] = true, true, true, true, true, true, true, true, true
 	local hooked, gunAcc = false, 0
 
 	local function isAmmoName(n)
@@ -1046,28 +1244,40 @@ end)();
 		local pruned = false
 		for v in pairs(vals) do
 			if v.Parent then
-				if v.Value < amt and pcall(function() v.Value = amt end) then stat.refills += 1 end
+				if v.Value < amt and pcall(function() v.Value = amt; valLast[v] = v.Value end) then stat.refills += 1 end
 			else vals[v] = nil; pruned = true end
 		end
 		for i, t in pairs(attrs) do
 			if i.Parent then
 				for k in pairs(t) do
-					if (i:GetAttribute(k) or amt) < amt and pcall(function() i:SetAttribute(k, amt) end) then stat.refills += 1 end
+					if (i:GetAttribute(k) or amt) < amt and pcall(function()
+						i:SetAttribute(k, amt)
+						local last = attrLast[i]; if not last then last = {}; attrLast[i] = last end; last[k] = i:GetAttribute(k)
+					end) then stat.refills += 1 end
 				end
 			else attrs[i] = nil; pruned = true end
 		end
 		for o, t in pairs(tbls) do
 			for k in pairs(t) do
-				if type(o[k]) == "number" and o[k] < amt and pcall(function() o[k] = amt end) then stat.refills += 1 end
+				if type(o[k]) == "number" and o[k] < amt and pcall(function() o[k] = amt; local last = tblLast[o]; if not last then last = {}; tblLast[o] = last end; last[k] = o[k] end) then stat.refills += 1 end
 			end
 		end
 		if pruned then stat.fields = countFields() end
 	end
 	local function restore()
-		for v, orig in pairs(vals) do if v.Parent then pcall(function() v.Value = orig end) end end
-		for i, t in pairs(attrs) do if i.Parent then for k, x in pairs(t) do pcall(function() i:SetAttribute(k, x) end) end end end
-		for o, t in pairs(tbls) do for k, x in pairs(t) do pcall(function() o[k] = x end) end end
-		table.clear(vals); table.clear(attrs); table.clear(tbls)
+		for v, orig in pairs(vals) do
+			local last = valLast[v]
+			if last ~= nil then pcall(function() if v.Value == last then v.Value = orig end end) end
+		end
+		for i, t in pairs(attrs) do
+			local last = attrLast[i]
+			if last then for k, orig in pairs(t) do pcall(function() if i:GetAttribute(k) == last[k] then i:SetAttribute(k, orig) end end) end end
+		end
+		for o, t in pairs(tbls) do
+			local last = tblLast[o]
+			if last then for k, orig in pairs(t) do pcall(function() if o[k] == last[k] then o[k] = orig end end) end end
+		end
+		table.clear(vals); table.clear(valLast); table.clear(attrs); table.clear(attrLast); table.clear(tbls); table.clear(tblLast)
 		stat.fields = 0
 	end
 
@@ -1159,9 +1369,11 @@ end)();
 	feature{ group = "子弹",  kind = "text", key = "gun_status", label = "拿上武器开无限子弹; 没效果去志页写报告" }
 	feature{ kind = "dump", key = "gun", dump = gunLines }
 	feature{ kind = "tick", tick = gunTick }
-end)();
+end
+installGun(C)
 
-(function() -- 武页：只读当前装备，未标记的工具不猜作投掷物。
+local function installWeaponStatus(C) -- 武页：只读当前装备，未标记的工具不猜作投掷物。
+	local feature, me, say, text = C.feature, C.me, C.say, C.text
 	local function update()
 		local c = me.Character
 		local tool = c and c:FindFirstChildOfClass("Tool")
@@ -1170,13 +1382,16 @@ end)();
 	end
 	feature{ group = "投掷", kind = "text", key = "throw_status", label = "未识别投掷工具", init = update }
 	feature{ kind = "tick", loop = update, every = 0.5 }
-end)();
+end
+installWeaponStatus(C)
 
-(function() -- ═════════ 车: 载具 (坐着 = 控制座位所在装配体; 没坐 = 准星"换车"锁定 / 自动绑最近的空座位) ═════════
+local function installVehicles(C) -- ═════════ 车: 载具 (坐着 = 控制座位所在装配体; 没坐 = 准星"换车"锁定 / 自动绑最近的空座位) ═════════
+	local BG, F, S, UIS, VIM, W, alive, body, btn, clock, feature, flat, foldHooks, gui, hold, hum, isChar, lit, me, mine, mk, nn, num, on, opt, patchValue, reclipAll, restorePatches, root, save, say, spawn, tap, text, toast, vp = C.BG, C.F, C.S, C.UIS, C.VIM, C.W, C.alive, C.body, C.btn, C.clock, C.feature, C.flat, C.foldHooks, C.gui, C.hold, C.hum, C.isChar, C.lit, C.me, C.mine, C.mk, C.nn, C.num, C.on, C.opt, C.patchValue, C.reclipAll, C.restorePatches, C.root, C.save, C.say, C.spawn, C.tap, C.text, C.toast, C.vp
 	S.turncap, S.hornkey, S.carmaxstuds, S.carswap = opt("turncap", 1), opt("hornkey", "H"), opt("carmaxstuds", 150), opt("carswap", true) -- 只读配置 (没有面板控件): maxstuds = 装配体外径超过这个数就不当成车
-	local picked, pickSeat, pickPath, autoPick, curSeat, curMax, att, vf, lv, clipCar, lastCar, lastAnch
+	local picked, pickSeat, pickPath, autoPick, curSeat, att, vf, lv, clipCar, lastCar, lastAnch
 	local target, statT, autoT, swapT, brakeArmed = 0, 0, 0, 0, false
-	local lamps, lampSaved, col = {}, setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
+	local lamps, lampSaved = {}, setmetatable({}, { __mode = "k" })
+	local lampPatches, seatPatches, col = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
 	local lampGen = 0 -- 闪灯按住循环的代号: 松手/卸载时让旧循环当场作废
 	local rp = RaycastParams.new()
 	rp.FilterType = Enum.RaycastFilterType.Exclude
@@ -1289,9 +1504,13 @@ end)();
 			end
 			if not full and #fresh > 0 then rejudge() end
 		end
-		for _, d in ipairs(clipList) do if d.Parent and d.CanCollide and (full or not clipKeep[d]) then col[d] = true; d.CanCollide = false end end
+		for _, d in ipairs(clipList) do if d.Parent and d.CanCollide and (full or not clipKeep[d]) then patchValue(col, d, "CanCollide", false) end end
 	end
-	local function dropLamps() for _, l in ipairs(lamps) do if lampSaved[l] ~= nil then l.Enabled = lampSaved[l] else l:Destroy() end end; table.clear(lamps) end
+	local function dropLamps()
+		restorePatches(lampPatches)
+		for _, l in ipairs(lamps) do if lampSaved[l] == nil then l:Destroy() end end
+		table.clear(lamps); table.clear(lampSaved)
+	end
 	local function asm(p) return p:GetConnectedParts(true) end -- 本车装配体的所有部件 (不是整个 Model 容器, 免得动到别人的车)
 	local function setLamps(v)
 		local p = part()
@@ -1300,7 +1519,7 @@ end)();
 		if v and #lamps == 0 then
 			for _, d in ipairs(asm(p)) do -- 先接车自己带的灯 (SpotLight/PointLight/SurfaceLight)
 				if not mine(d) then
-					for _, c in ipairs(d:GetChildren()) do if c:IsA("Light") then lampSaved[c] = c.Enabled; lamps[#lamps + 1] = c end end
+					for _, c in ipairs(d:GetChildren()) do if c:IsA("Light") then lampSaved[c] = true; lamps[#lamps + 1] = c end end
 				end
 			end
 			if #lamps == 0 then -- 车上本来没灯: 装到车头/车尾部件上, 不装座位; 车头朝向和车相反就照背面
@@ -1321,7 +1540,7 @@ end)();
 				lamps[2] = mk("SpotLight", { Name = "SB_Tail", Brightness = 8, Range = 80, Angle = 75, Face = hf == Enum.NormalId.Front and Enum.NormalId.Back or Enum.NormalId.Front, Color = Color3.fromRGB(255, 40, 40) }, tail)
 			end
 		end
-		for _, l in ipairs(lamps) do l.Enabled = v end
+		for _, l in ipairs(lamps) do if lampSaved[l] then patchValue(lampPatches, l, "Enabled", v) else l.Enabled = v end end
 	end
 	local okHorn, HORN = pcall(function() return Enum.KeyCode[S.hornkey] end) -- 存档里 hornkey 大小写写错时 Enum 索引直接抛错; horn 在卸载路径上, 不能让它炸
 	if not okHorn or not HORN then HORN = Enum.KeyCode.H end
@@ -1441,9 +1660,9 @@ end)();
 	local function syncVehicle() -- 座位限速接管、自动绑车、锚定件改绑、状态提示与诊断快照缓存
 		local s = seat()
 		if s ~= curSeat then -- 换座: 还原旧座限速, 新座解限速, 灯重挂
-			if curSeat and curMax then curSeat.MaxSpeed = curMax end
-			curSeat, curMax = s, s and s:IsA("VehicleSeat") and s.MaxSpeed or nil
-			if curMax then s.MaxSpeed = math.huge end
+			restorePatches(seatPatches)
+			curSeat = s
+			if s and s:IsA("VehicleSeat") then patchValue(seatPatches, s, "MaxSpeed", math.huge) end
 			dropLamps()
 			if F.lamp then setLamps(true) end
 		end
@@ -1595,7 +1814,7 @@ end)();
 		end
 		return `抓地={S.grip}/转向={S.turn}/过弯上限={S.turncap} 部件=-{seatInfo(nil)} 定速={tostring(F.cruise)}@{math.floor(target)} 飞车={tostring(F.cfly)} 穿墙={tostring(F.carclip)} 全穿={tostring((F.carclip and F.clipmode == "all"))} 急刹={tostring(F.brake)}{holdInfo()}`
 	end
-	local function carStop() brakeArmed = false; detach(); reclip(); dropLamps(); horn(false); if curSeat and curMax then curSeat.MaxSpeed = curMax end end
+	local function carStop() brakeArmed = false; detach(); reclip(); dropLamps(); restorePatches(seatPatches); curSeat = nil; horn(false) end
 	feature{ kind = "page", id = "sibs", tab = "车", info = carInfo }
 	feature{ group = "驾驶",  kind = "num", w = 0.5, key = "acc", def = 500, label = "加速" }
 	feature{ group = "驾驶",  kind = "num", w = 0.5, key = "carfly", def = 60, label = "飞速" }
@@ -1640,9 +1859,11 @@ end)();
 	feature{ group = "控制",  kind = "text", key = "car_status", label = "上车即控; 没车对准按换车" }
 	feature{ kind = "dump", key = "car", dump = carLines }
 	feature{ kind = "tick", tick = carTick, init = wheelInit, off = carStop }
-end)();
+end
+installVehicles(C)
 
-(function() -- ═════════ 漂: 人物推进 (开着就一直沿车头方向推, 不需要油门/刹车) ═════════
+local function installDrift(C) -- ═════════ 漂: 人物推进 (开着就一直沿车头方向推, 不需要油门/刹车) ═════════
+	local F, S, UIS, feature, flat, hum, me, mk, nn, num, on, save, tap = C.F, C.S, C.UIS, C.feature, C.flat, C.hum, C.me, C.mk, C.nn, C.num, C.on, C.save, C.tap
 	local att, vf
 	local pedals = {}
 	local pedalNames = { gas=1, throttle=1, accelerate=1, accelerator=1, brake=-1, decelerate=-1, ["油门"]=1, ["刹车"]=-1 }
@@ -1704,9 +1925,11 @@ end)();
 	feature{ key = "drift", save = "drift", def = false, label = "推进", init = nativePedals, tick = driftTick, off = function() table.clear(pedals); driftOff() end }
 	feature{ kind = "num", key = "dacc", def = 5, label = "加速" }
 	feature{ kind = "num", key = "ddec", def = 5, label = "减速" }
-end)();
+end
+installDrift(C)
 
-(function() -- ═════════ 志: 统一长时录制 / 25MB 自动切片 / 写报告 / 各页的录制控件 ═════════
+local function installRecorder(C) -- ═════════ 志: 统一长时录制 / 25MB 自动切片 / 写报告 / 各页的录制控件 ═════════
+	local DUMP, F, Http, LOGFILE, PREVLOG, S, VERSION, btn, clock, dumpKeys, feature, flat, logFns, nn, num, pos, save, saved, say, text = C.DUMP, C.F, C.Http, C.LOGFILE, C.PREVLOG, C.S, C.VERSION, C.btn, C.clock, C.dumpKeys, C.feature, C.flat, C.logFns, C.nn, C.num, C.pos, C.save, C.saved, C.say, C.text
 	local SLICE_KB = 24000 -- 24000 KiB = 24,576,000 B, 严格低于 25MB 上传上限
 	local count, written, sliceIdx, inited, lastCfg, lastDump = 0, 0, 0, false, nil, {}
 	local function readLog()
@@ -1883,9 +2106,11 @@ end)();
 	feature{ group = "录制",  key = "logslice", save = "logslice", def = true, label = "25MB切片" }
 	-- 录制相关的控件全在这一页: 下面这些原来在 机 / 枪 页, 函数还在各自的块里, 通过 logFns 调
 	feature{ group = "武器诊断",  key = "wdiag", label = "武器诊断", set = function(v) if not logFns.setWdiag then return false end; return logFns.setWdiag(v) end }
-end)();
+end
+installRecorder(C)
 
-(function() -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / 机体结构 / UI 实时读数 / GC 气动表; 录制控件在志页) ═════════
+local function installPlane(C) -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / 机体结构 / UI 实时读数 / GC 气动表; 录制控件在志页) ═════════
+	local F, Http, KIND, OFF, Players, RS, S, VIM, W, body, btn, clock, delay, down, drag, feature, fmt, hint, hold, idx, lit, logFns, me, mine, ncAdd, ncDel, nn, num, on, opt, ord, ownTbl, patchValue, pos, restorePatches, root, save, say, spawn, text, toast, toggle = C.F, C.Http, C.KIND, C.OFF, C.Players, C.RS, C.S, C.VIM, C.W, C.body, C.btn, C.clock, C.delay, C.down, C.drag, C.feature, C.fmt, C.hint, C.hold, C.idx, C.lit, C.logFns, C.me, C.mine, C.ncAdd, C.ncDel, C.nn, C.num, C.on, C.opt, C.ord, C.ownTbl, C.patchValue, C.pos, C.restorePatches, C.root, C.save, C.say, C.spawn, C.text, C.toast, C.toggle
 	local WING_REMOTES = { "planenet", "plane", "blueprint", "cargo", "runner", "weapon", "raid", "war", "boss", "crash", "rearm", "qops", "admin", "playerstats" }
 	local WING_PARTS = { "wing", "tailplane", "fin", "canard", "cockpit", "fuselage", "intake", "engine", "fuel", "pylon", "cone", "coupler", "aileron", "rudder", "elevator", "flap", "propeller", "rotor", "stabilizer" }
 	local GC_KEYS = { "thrust", "stall", "lift", "drag", "canard", "airspeed", "aoa", "gforce", "wing", "flap", "aileron", "elevator", "rudder", "fuel", "planenet", "blueprint", "rearm", "climb", "mach", "ryanj", "mass", "centre", "center", "tailarea", "tiptwist", "sweep", "span", "taper", "flaptravel", "incidence", "tailplane", "airbrake", "altitude", "tanks", "controls", "wings", "chord", "dihedral", "engine", "throttle", "balance", "maxthrust", "isp", "bypass", "afterburner", "drythrust", "wetthrust", "fuelburn", "airdensity", "cd0", "clmax", "stallangle", "wingarea", "aspectratio", "loadfactor", "maxg", "maxspeed", "gimbal", "vector" }
@@ -2135,6 +2360,7 @@ end)();
 	local tankC, tankR = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" }) -- 143: 油箱表 / 登记项候选: 分帧过 GC 收下来的 (弱键: 游戏把表换掉就自己没了)
 	local tankJob, tankAt, tankStale, tankWalks, tankHits, tankN = nil, -1e9, true, 0, 0, 0 -- 143: 正在分帧过的 GC 名单 / 上次走完的时刻 / 该重走了 / 走了几遍 / 存档认领累计几处 / 手上几张油箱表
 	local held = setmetatable({}, { __mode = "k" }) -- 143: 真·不扣油接管中的表 → { [键] = 值 }
+	local heldMeta = setmetatable({}, { __mode = "k" }) -- 只撤销仍由本模块持有的元表, 不覆盖游戏后续安装的元表
 	local holdN, holdFail = 0, 0 -- 接管了几处 / 想接管没接成的
 	local TANK_STEP, TANK_BUDGET, TANK_EVERY = 24000, 0.003, 120 -- 一帧最多过这么多对象 / 这么多秒 / 每隔这么久重走一遍 (换飞机时 clear / resume 会立刻重走)
 	ownTbl[tankC], ownTbl[tankR], ownTbl[held] = true, true, true
@@ -2280,7 +2506,7 @@ end)();
 		if h then h[k] = v; rawset(t, k, nil); return true end
 		if getmetatable(t) ~= nil then return false end -- 表自己带元表 (类 / 只读保护): 不碰
 		h = { [k] = v }
-		local ok = pcall(setmetatable, t, {
+		local mt = {
 			__index = function(_, key) return h[key] end,
 			__newindex = function(tt, key, val)
 				local cur = h[key]
@@ -2290,24 +2516,31 @@ end)();
 				end
 				rawset(tt, key, val)
 			end,
-		})
+		}
+		local ok = pcall(setmetatable, t, mt)
 		if not ok then return false end
 		rawset(t, k, nil)
-		held[t] = h
+		held[t], heldMeta[t] = h, mt
 		return true
 	end
-	local function holdOff(t) -- 还原: 数值写回表里, 元表摘掉
+	local function holdOff(t) -- 还原字段; 仅在元表仍归本模块所有时摘除它
 		local h = held[t]
 		if not h then return end
-		held[t] = nil
-		pcall(setmetatable, t, nil)
+		local mt = heldMeta[t]
+		held[t], heldMeta[t] = nil, nil
+		if mt and getmetatable(t) == mt then pcall(setmetatable, t, nil) end
 		for k, v in pairs(h) do pcall(rawset, t, k, v) end
 	end
 	local function holdKeyOff(t, k) -- 只放掉一个键 (表上别的键还接管着)
 		local h = held[t]
 		if not h or h[k] == nil then return end
+		-- 调用方发现游戏已把字段换成非数字; 保留这次外部写入, 只停止接管该键
 		h[k] = nil
-		if next(h) == nil then held[t] = nil; pcall(setmetatable, t, nil) end
+		if next(h) == nil then
+			local mt = heldMeta[t]
+			held[t], heldMeta[t] = nil, nil
+			if mt and getmetatable(t) == mt then pcall(setmetatable, t, nil) end
+		end
 	end
 	local function pin(t, k, n, g, tank, kind)
 		if table.isfrozen and table.isfrozen(t) then return end
@@ -3024,6 +3257,7 @@ end)();
 		-- 不拦的: 名字带 crash / wreck / touch 的 (游戏自己的坠毁流程, 拦了会卡在「已判坠毁但没变残骸」) —— 撞地还是会坠毁。装了哪些函数、拦下 / 放行了哪些调用, 记在 dump 的「飞机不损坏」那几行里。
 		-- (单独一个函数: 飞机段这一个块里的局部变量已顶到 Luau 的 200 个上限, 再加就编不过)
 		local gHooks, gNotes, gSeen, gSeenP, gBlocked, gPassed, gParts, gAt, gWrapped, gSeenK, gStoreN = {}, {}, {}, {}, 0, 0, setmetatable({}, { __mode = "k" }), -1e9, setmetatable({}, { __mode = "k" }), {}, 0
+		local gModule, gModuleTable
 		ownTbl[gHooks], ownTbl[gNotes], ownTbl[gSeen], ownTbl[gSeenP], ownTbl[gWrapped], ownTbl[gSeenK] = true, true, true, true, true, true
 		local function gNote(s) if #gNotes < 40 then gNotes[#gNotes + 1] = s end end
 		local function args(...) -- 前 4 个参数的类型: 备注里看游戏是怎么调它的
@@ -3035,7 +3269,10 @@ end)();
 			if type(hookfunction) ~= "function" then return false end
 			local a, b = function() return 1 end, function() return 2 end
 			local ok, o = pcall(hookfunction, a, b)
-			return ok and type(o) == "function" and select(2, pcall(o)) == 1
+			if not ok or type(o) ~= "function" then return false end
+			local okCall, result = pcall(o)
+			local okRestore = pcall(hookfunction, a, o)
+			return okCall and result == 1 and okRestore
 		end
 		local HIT = { "hit", "damage", "hurt", "break", "destroy", "burn", "blast", "explode", "strike", "ignite", "detach", "sever", "overheat", "scorch", "smash", "shatter", "rupture", "inflict", "collide", "impact", "detonate" } -- 名字里带这些就算「让零件坏掉」
 		local SAFE = { "report", "summary", "card", "callout", "feed", "percent", "ratio", "share", "text", "label", "format", "color", "icon", "sound", "hud", "log", "count", "total", "info" } -- 带这些的是给界面看的, 拦了界面会炸
@@ -3138,24 +3375,40 @@ end)();
 						return o(...)
 					end)
 					if hk2 then
-						local ok, b = pcall(hookfunction, f, h)
-						if ok and type(b) == "function" then o = b else o, hk2 = f, false end
+						local ok, original = pcall(hookfunction, f, h)
+						if ok and type(original) == "function" then o = original else o, hk2 = f, false end
 					else o = f end
-					t[k] = h
-					local e = { t = t, k = k, f = f, o = o, hk = hk2, n = n }
+					local okSet, setErr = pcall(function() t[k] = h end)
+					if not okSet then
+						if hk2 then pcall(hookfunction, f, o) end
+						error(`无法替换 Damage.{n}: {tostring(setErr)}`)
+					end
+					local e = { t = t, k = k, f = f, h = h, o = o, hk = hk2, n = n }
 					ownTbl[e] = true
 					gHooks[#gHooks + 1] = e
 				elseif type(f) == "table" and depth < 2 then wrap(f, depth + 1, hk, names) end
 			end
+		end
+		local function clearHooks()
+			for _, e in ipairs(gHooks) do
+				pcall(function() if e.t[e.k] == e.h then e.t[e.k] = e.f end end)
+				if e.hk then pcall(hookfunction, e.f, e.o) end
+			end
+			table.clear(gHooks); table.clear(gWrapped)
+			gModule, gModuleTable = nil, nil
 		end
 		local function install()
 			local ms = RS:FindFirstChild("Damage", true)
 			if not (ms and ms:IsA("ModuleScript")) then return false, "RS 里找不到 Damage 模块" end
 			local ok, M = pcall(require, ms)
 			if not ok or type(M) ~= "table" then return false, `require 不了 Damage 模块 ({tostring(M)})` end
+			if M == gModuleTable and #gHooks > 0 then return true, "already installed" end
+			if #gHooks > 0 then clearHooks() end
 			local names, hk = {}, hookOK()
 			table.clear(gSeen); table.clear(gSeenP); table.clear(gWrapped)
-			wrap(M, 1, hk, names)
+			local okWrap, wrapErr = pcall(wrap, M, 1, hk, names)
+			if not okWrap then clearHooks(); return false, `Damage 包装失败: {tostring(wrapErr)}` end
+			gModule, gModuleTable = ms, M
 			gNote(`{ms:GetFullName()}: {hk and "hookfunction + 表字段" or "只换表字段"}; {#gHooks} 个函数: {table.concat(names, ", "):sub(1, 300)}`)
 			pcall(function() -- 上值名字: 看它内部的状态叫什么 (有的环境没 debug.getupvalue)
 				for i = 1, math.min(#gHooks, 24) do
@@ -3193,14 +3446,9 @@ end)();
 				toast(if ok and a then "保护已请求，效果未验证" else "保护未启动：" .. tostring(ok and b or a))
 				return ok and a == true
 			end
-			for _, e in ipairs(gHooks) do
-				e.t[e.k] = e.f
-				if e.hk then pcall(hookfunction, e.f, e.o) end
-			end
 			if #gHooks > 0 then gNote(`关: {#gHooks} 个钩子已换回原函数`) end
-			table.clear(gHooks); table.clear(gWrapped)
-			for d in pairs(gParts) do if d.Parent then d.CanQuery = true end end
-			table.clear(gParts)
+			clearHooks()
+			restorePatches(gParts)
 			return true
 		end
 		-- 167: 在不在飞 —— 有存档看存档; 还没存过档 (刚上飞机 / 存档没发出来) 就看游戏的飞行界面在不在,
@@ -3215,7 +3463,7 @@ end)();
 			local now = os.clock()
 			if now - gAt < 0.5 then return end
 			gAt = now
-			if #gHooks == 0 and now - gReAt > 10 then -- 167: 换飞机 / 重生把 Damage 模块换了: 钩子跟着重装 (原来只在开开关那一刻装一次)
+			if now - gReAt > 10 then -- 定期检查模块实例; Damage 被替换时先卸旧包装再装新包装
 				gReAt = now
 				local ok, a, b = pcall(install)
 				if ok and a then gNote("换机后重装钩子") else gNote(`重装钩子没成: {tostring(ok and b or a)}`) end
@@ -3228,15 +3476,14 @@ end)();
 							for _, d in ipairs(p.model:GetDescendants()) do
 								if d:IsA("BasePart") and d.CanQuery then
 									if isStore(d, p.model) then gStoreN += 1 -- 143: 弹药模型留着, 别的零件照旧关掉
-									else d.CanQuery = false; gParts[d] = true end
+									else patchValue(gParts, d, "CanQuery", false) end
 								end
 							end
 						end
 					end
 				end)
 			elseif next(gParts) then
-				for d in pairs(gParts) do if d.Parent then d.CanQuery = true end end
-				table.clear(gParts)
+				restorePatches(gParts)
 			end
 		end }
 		guardLines = function(L)
@@ -4778,13 +5025,21 @@ end)();
 		end
 	end -- ═════════ 武 完 ═════════
 	installWeapons()
-end)();
+end
+installPlane(C)
 
--- ───────── 启动: 按清单建页 / 控件 / 每帧连接; 一个功能装不上不拖累别的 (记下来, 页里写一行) ─────────
+local function installPrelude(C)
+	local opt, F = C.opt, C.F
 local only = opt("only", nil) -- _G.SB.only = {"moc","sibs"} 只装一部分
 local function wanted(id) return type(only) ~= "table" or table.find(only, id) ~= nil end
 -- 显示叠层独立于页签；保留旧配置及 only 中的 hud 模块名。
 F.stats, F.arrow, F.esp = opt("stats", true), opt("arrow", true), opt("esp", true)
+	C.wanted = wanted
+end
+installPrelude(C)
+local function installHud(C)
+	local wanted = C.wanted
+	local clock, on, mk, hum, root, Players, RunService, me, ROOT, FONT, WHITE, gui, TS_TITLE, pos, F = C.clock, C.on, C.mk, C.hum, C.root, C.Players, C.RunService, C.me, C.ROOT, C.FONT, C.WHITE, C.gui, C.TS_TITLE, C.pos, C.F
 if wanted("hud") and (F.stats or F.arrow or F.esp) then
 	local Stats = game:GetService("Stats")
 	FX = mk("Folder", { Name = "Selfblox_FX" }, ROOT)
@@ -4850,6 +5105,12 @@ if wanted("hud") and (F.stats or F.arrow or F.esp) then
 	hudInit()
 	on(RunService.PreRender, hudRender)
 end
+
+end
+installHud(C)
+local function installFinalize(C)
+	local ACTIVE, DUMP, DUMPFILE, F, FEATURES, FEATURE_RUNTIME, Http, KIND, KNOWN, LOGFILE, NOUI, ROW, RunService, S, TS_HEAD, VERSION, W, alive, body, btn, cam0, clock, dumpKeys, fold, gui, heldReleases, hum, lit, me, mk, needsConfigMigration, num, on, opt, ord, ownTbl, persistConfig, pos, root, rootScope, row, save, saved, spawn, tabs, text, title, toast, toggle, ui, vp, withScope, withinScope = C.ACTIVE, C.DUMP, C.DUMPFILE, C.F, C.FEATURES, C.FEATURE_RUNTIME, C.Http, C.KIND, C.KNOWN, C.LOGFILE, C.NOUI, C.ROW, C.RunService, C.S, C.TS_HEAD, C.VERSION, C.W, C.alive, C.body, C.btn, C.cam0, C.clock, C.dumpKeys, C.fold, C.gui, C.heldReleases, C.hum, C.lit, C.me, C.mk, C.needsConfigMigration, C.num, C.on, C.opt, C.ord, C.ownTbl, C.persistConfig, C.pos, C.root, C.rootScope, C.row, C.save, C.saved, C.spawn, C.tabs, C.text, C.title, C.toast, C.toggle, C.ui, C.vp, C.withScope, C.withinScope
+	local opt, persistConfig, save, clock, withinScope, withScope, spawn, dumpKeys, on, mk, hum, root, lit, ord, ui, row, text, btn, toggle, num, toast, VERSION, RunService, Http, me, saved, needsConfigMigration, KNOWN, LOGFILE, DUMPFILE, alive, DUMP, rootScope, ownTbl, ROW, gui, TS_HEAD, heldReleases, cam0, vp, pos, title, body, fold, tabs, F, S, W, FEATURES, ACTIVE, KIND, NOUI = C.opt, C.persistConfig, C.save, C.clock, C.withinScope, C.withScope, C.spawn, C.dumpKeys, C.on, C.mk, C.hum, C.root, C.lit, C.ord, C.ui, C.row, C.text, C.btn, C.toggle, C.num, C.toast, C.VERSION, C.RunService, C.Http, C.me, C.saved, C.needsConfigMigration, C.KNOWN, C.LOGFILE, C.DUMPFILE, C.alive, C.DUMP, C.rootScope, C.ownTbl, C.ROW, C.gui, C.TS_HEAD, C.heldReleases, C.cam0, C.vp, C.pos, C.title, C.body, C.fold, C.tabs, C.F, C.S, C.W, C.FEATURES, C.ACTIVE, C.KIND, C.NOUI
 for _, e in ipairs(FEATURES) do if e.kind == "page" and wanted(e.id) then ACTIVE[#ACTIVE + 1] = e end end
 local pages, tabBtns, BUILT, FAILED = {}, {}, {}, {}
 local activePage
@@ -4953,6 +5214,7 @@ do
 									if e.key then F[e.key] = false; if type(W[e.key]) == "function" then W[e.key](false, true) end end
 									pcall(function() tickConnection:Disconnect() end)
 									if e.off then pcall(function() withinScope(featureScope, e.off) end) end
+									featureScope:close()
 									warn(`[Selfblox] {(e.label or e.key)} tick: {tostring(errTick)}`)
 								end
 							end
@@ -4970,16 +5232,16 @@ do
 				end)
 			end)
 			if ok then
-				e._page = pid
+				local runtime = FEATURE_RUNTIME[e] or {}; runtime.page, runtime.scope = pid, featureScope; FEATURE_RUNTIME[e] = runtime
 				if not NOUI[k] then
 					if full then closeRow() elseif curKids and ctl then curKids[#curKids + 1] = ctl end
 				end
 				BUILT[#BUILT + 1] = e
-				e._scope = featureScope
+
 				if e.dump then DUMP[e.key] = e.dump end
 			else
+				if e.off then pcall(function() withinScope(featureScope, e.off) end) end
 				featureScope:close()
-				if e.off then pcall(e.off) end
 				local what = e.label or e.key or k
 				FAILED[#FAILED + 1] = `{pid} {what}: {tostring(err)}`
 				warn(`[Selfblox] {FAILED[#FAILED]}`)
@@ -5002,7 +5264,8 @@ pageInfos = function() -- 各页状态, 一页一行 (给日志 / 诊断快照�
 		local ok, v = pcall(function()
 			local t = {}
 			for _, e in ipairs(BUILT) do
-				if e._page == p.id then
+				local runtime = FEATURE_RUNTIME[e]
+				if runtime and runtime.page == p.id then
 					local k = e.kind or "toggle"
 					if k == "toggle" then t[#t + 1] = `{e.label}={tostring(F[e.key])}`
 					elseif k == "num" then t[#t + 1] = `{e.key}={tostring(S[e.key])}`
@@ -5049,9 +5312,12 @@ _G.SB_UNLOAD = function()
 	if not alive then return end -- 重入保护: 连着卸两次, 第二遍会在已经 Destroy 的 gui 上炸
 	alive = false
 	for _, release in ipairs(heldReleases) do pcall(release) end -- 按住途中卸载: 把还按着的功能松开 (闪灯循环自己看 alive)
-	for _, e in ipairs(BUILT) do if e.off then pcall(function() withScope(e._scope or rootScope, e.off) end) end end -- 一个功能清理炸了不能拦住其他的
+	for _, e in ipairs(BUILT) do if e.off then local runtime = FEATURE_RUNTIME[e]; pcall(function() withScope(runtime and runtime.scope or rootScope, e.off) end) end end -- 一个功能清理炸了不能拦住其他的
 	rootScope:close() -- 连接、实例、定时任务与功能子作用域统一逆序清理
 	_G.SB_DUMP = nil -- 卸载后调它会摸到已经 Destroy 的实例: pageInfos 和各页 DUMP 都不看 alive
 	_G.SB_UNLOAD = nil
 end
 print(`[Selfblox] {VERSION} · {#ACTIVE} 模块 · _G.SB_UNLOAD() 卸载`)
+
+end
+installFinalize(C)
