@@ -92,12 +92,17 @@ do
 				withScope(featureScope, function()
 					ctl = KIND[k](e, parent, controlW)
 					if e.init then e.init(page) end
-					if e.tick then on(e.sig == "render" and RunService.PreRender or RunService.PreSimulation, function(dt) if not e.key or F[e.key] then e.tick(dt) end end) end
+					if e.tick then on(e.sig == "render" and RunService.PreRender or RunService.PreSimulation, function(dt)
+						if not e.key or F[e.key] then
+							local okTick, errTick = pcall(function() withScope(featureScope, function() e.tick(dt) end) end)
+							if not okTick then warn(`[Selfblox] {(e.label or e.key)} tick: {tostring(errTick)}`) end
+						end
+					end) end
 					if e.loop then spawn(function() -- 慢循环归属功能作用域; 卸载/初始化回滚时可取消
-						while alive do
+						while alive and not featureScope.closed do
 							task.wait(type(e.every) == "function" and e.every() or e.every or 1)
-							if alive and (not e.key or F[e.key]) then
-								local ok2, err2 = pcall(e.loop)
+							if alive and not featureScope.closed and (not e.key or F[e.key]) then
+								local ok2, err2 = pcall(function() return withinScope(featureScope, e.loop) end)
 								if not ok2 then if e.onerr then e.onerr(err2) else warn(`[Selfblox] {(e.label or e.key)}: {tostring(err2)}`) end end
 							end
 						end
