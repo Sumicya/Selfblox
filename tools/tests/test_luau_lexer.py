@@ -33,7 +33,7 @@ class LuauLexerTests(unittest.TestCase):
 
     def test_short_string_escapes_do_not_end_literal(self):
         tokens = tokenize(r'''local s = "quote: \" and slash: \\"; Enum.Good.Item''')
-        self.assertIn("Enum", self.words(" ".join(t.text for t in tokens)))
+        self.assertEqual([t.text for t in tokens if t.text == "Enum"], ["Enum"])
 
     def test_varargs_and_concat_are_distinct(self):
         symbols = [t.text for t in tokenize("function f(...) return ... .. x end") if t.kind == "symbol"]
