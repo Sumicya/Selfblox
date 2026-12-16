@@ -29,32 +29,255 @@ local Lighting = game:GetService("Lighting")
 local RS = game:GetService("ReplicatedStorage")
 local VIM = game:GetService("VirtualInputManager")
 local me = Players.LocalPlayer
-local ROOT = (pcall(gethui) and gethui()) or game:GetService("CoreGui") -- gethui 没有/报错都得能起面板, 退回 CoreGui
+local rootOk, rootValue = false, nil
+if type(gethui) == "function" then rootOk, rootValue = pcall(gethui) end
+local ROOT = (rootOk and typeof(rootValue) == "Instance" and rootValue) or game:GetService("CoreGui") -- gethui 失败/返回无效值时退回 CoreGui
 
 -- ───────── 配置: _G.SB 覆盖 > JSON > 默认 ─────────
 local O = type(rawget(_G, "SB")) == "table" and _G.SB or {}
-local FILE, saved = "Selfblox.json", {}
-if isfile and isfile(FILE) then local okf, d = pcall(Http.JSONDecode, Http, readfile(FILE)); if okf and type(d) == "table" then saved = d end end -- 配置文件坏了不能连面板一起死
-local KNOWN = {} -- 本版认得的配置键: opt 读过或 save 写过的, 启动末尾拿它清掉旧版本留在 Selfblox.json 里的死键
-local function opt(k, d) KNOWN[k] = true; local v = O[k]; if v == nil then v = saved[k] end; if v == nil then v = d end; return v end
-local function save(k, v)
-	KNOWN[k] = true
-	saved[k] = v
-	if writefile then -- 存盘炸了不能连累调用它的那个功能
-		local okw, errw = pcall(function() writefile(FILE, Http:JSONEncode(saved)) end)
-		if not okw then warn(`[Selfblox] 配置保存失败: {tostring(errw)}`) end
+local FILE, BACKUP_FILE, saved = "Selfblox.json", "Selfblox.json.bak", {}
+local function readConfig(path)
+	if type(isfile) ~= "function" or type(readfile) ~= "function" then return nil end
+	local okExists, exists = pcall(isfile, path)
+	if not okExists or not exists then return nil end
+	local okRead, raw = pcall(readfile, path)
+	if not okRead or type(raw) ~= "string" then return nil end
+	local okDecode, decoded = pcall(Http.JSONDecode, Http, raw)
+	if not okDecode or type(decoded) ~= "table" then return nil end
+	local schema = rawget(decoded, "_selfblox_schema")
+	if schema ~= nil then
+		if type(schema) ~= "number" then return nil end
+		if schema > 1 then return nil, nil, false, true end -- 新版本配置不被旧脚本覆盖
+		if schema ~= 1 then return nil end
+		local revision = rawget(decoded, "_selfblox_revision")
+		if type(revision) ~= "number" or revision < 0 or revision % 1 ~= 0 or revision == math.huge then return nil end
+		local data = {}
+		for key, value in pairs(decoded) do
+			if key ~= "_selfblox_schema" and key ~= "_selfblox_revision" then data[key] = value end
+		end
+		return data, revision, false
 	end
+	return decoded, 0, true -- 旧版直接保存配置对象
+end
+local mainData, mainRevision, mainLegacy, mainFuture = readConfig(FILE)
+local backupData, backupRevision, backupLegacy, backupFuture = readConfig(BACKUP_FILE)
+local configRevision, needsConfigMigration = 0, false
+local configReadOnly = mainFuture == true or (not mainData and backupFuture == true)
+if mainData and not mainLegacy then
+	saved, configRevision = mainData, mainRevision
+elseif backupData and not backupLegacy then
+	saved, configRevision, needsConfigMigration = backupData, backupRevision, true
+elseif mainData then
+	saved, configRevision, needsConfigMigration = mainData, mainRevision, true
+elseif backupData then
+	saved, configRevision, needsConfigMigration = backupData, backupRevision, true
+end
+local function cloneConfig(data)
+	local copy = {}
+	for k, v in pairs(data) do copy[k] = v end
+	return copy
+end
+local diskSnapshot = cloneConfig(saved)
+local CONFIG_SCHEMA = {
+	clock = { kind = "enum", values = { "12", "24" } },
+	pos = { kind = "pair" },
+	steerpos = { kind = "pair", optional = true },
+	only = { kind = "string_list", optional = true, max = 16 },
+	tab = { kind = "string", max = 32 },
+	turncap = { kind = "number", min = 0.2, max = 2.5 },
+	carmaxstuds = { kind = "number", min = 1, max = 10000 },
+	hornkey = { kind = "keycode" },
+	ackey = { kind = "keycode" },
+	deckey = { kind = "keycode" },
+}
+local CONFIG_WARNED, KNOWN = {}, {}
+local function registerConfig(k, default)
+	if CONFIG_SCHEMA[k] or default == nil then return end
+	local kind = type(default)
+	if kind == "boolean" or kind == "number" or kind == "string" or kind == "table" then
+		CONFIG_SCHEMA[k] = { kind = kind, max = 128 }
+	end
+end
+local function validConfig(k, value)
+	if value == nil then return true, nil end
+	local schema = CONFIG_SCHEMA[k]
+	if not schema then return false end
+	local kind = schema.kind
+	if kind == "boolean" then return type(value) == "boolean", value end
+	if kind == "number" then
+		if type(value) ~= "number" or value ~= value or value == math.huge or value == -math.huge then return false end
+		if schema.min then value = math.max(schema.min, value) end
+		if schema.max then value = math.min(schema.max, value) end
+		return true, value
+	end
+	if kind == "string" then
+		return type(value) == "string" and #value <= (schema.max or 128), value
+	end
+	if kind == "enum" then
+		return table.find(schema.values, value) ~= nil, value
+	end
+	if kind == "keycode" then
+		if type(value) ~= "string" or #value > 32 then return false end
+		local ok, key = pcall(function() return Enum.KeyCode[value] end)
+		return ok and key ~= nil, value
+	end
+	if kind == "pair" then
+		if type(value) ~= "table" then return false end
+		local x, y = rawget(value, 1), rawget(value, 2)
+		if type(x) ~= "number" or type(y) ~= "number" then return false end
+		if x ~= x or y ~= y or x == math.huge or x == -math.huge or y == math.huge or y == -math.huge then return false end
+		for key in pairs(value) do if key ~= 1 and key ~= 2 then return false end end
+		return true, { x, y }
+	end
+	if kind == "string_list" then
+		if type(value) ~= "table" then return false end
+		local out, n = {}, 0
+		for key, item in pairs(value) do
+			if type(key) ~= "number" or key % 1 ~= 0 or key < 1 or key > (schema.max or 16) then return false end
+			if type(item) ~= "string" or #item > 32 then return false end
+			n += 1
+			out[key] = item
+		end
+		if n ~= #value then return false end
+		for i = 1, n do if rawget(value, i) == nil then return false end end
+		return true, out
+	end
+	if kind == "table" then return type(value) == "table", value end
+	return false
+end
+local function configWarning(k)
+	if not CONFIG_WARNED[k] then
+		CONFIG_WARNED[k] = true
+		warn(`[Selfblox] 配置 {k} 类型或取值无效，已回退`)
+	end
+end
+local function opt(k, default)
+	KNOWN[k] = true
+	registerConfig(k, default)
+	local override = rawget(O, k)
+	if override ~= nil then
+		local ok, value = validConfig(k, override)
+		if ok then return value end
+		configWarning(k)
+	end
+	local stored = rawget(saved, k)
+	if stored ~= nil then
+		local ok, value = validConfig(k, stored)
+		if ok then return value end
+		configWarning(k)
+	end
+	local ok, value = validConfig(k, default)
+	return if ok then value else default
+end
+local function encodeConfig(data, revision)
+	local payload = cloneConfig(data)
+	payload._selfblox_schema, payload._selfblox_revision = 1, revision
+	return Http:JSONEncode(payload)
+end
+local function persistConfig()
+	if configReadOnly then warn("[Selfblox] 配置来自更新版本，只读运行，不覆盖配置文件"); return false end
+	if type(writefile) ~= "function" then return false end
+	local nextRevision = configRevision + 1
+	local okBackupEncode, backupText = pcall(encodeConfig, diskSnapshot, configRevision)
+	local okMainEncode, mainText = pcall(encodeConfig, saved, nextRevision)
+	if not okBackupEncode or not okMainEncode then
+		warn("[Selfblox] 配置编码失败，保留上次有效文件")
+		return false
+	end
+	-- 先写入上次确认有效的数据作为备份；备份失败时不覆盖主文件。
+	local okBackup, backupError = pcall(writefile, BACKUP_FILE, backupText)
+	if not okBackup then warn(`[Selfblox] 配置备份失败: {tostring(backupError)}`); return false end
+	local okMain, mainError = pcall(writefile, FILE, mainText)
+	if not okMain then warn(`[Selfblox] 配置保存失败: {tostring(mainError)}`); return false end
+	diskSnapshot = cloneConfig(saved)
+	configRevision, needsConfigMigration = nextRevision, false
+	return true
+end
+local function save(k, value)
+	KNOWN[k] = true
+	registerConfig(k, value)
+	local ok, normalized = validConfig(k, value)
+	if not ok then configWarning(k); return false end
+	saved[k] = normalized
+	persistConfig()
+	return true
 end
 local CLOCK12 = opt("clock", "12") ~= "24" -- 12 小时制默认; _G.SB = { clock = "24" } 切 24
 local function clock(sec) return os.date(((if CLOCK12 then "%I" else "%H")) .. ((if sec then ":%M:%S" else ":%M"))) end
 
 -- ───────── 公共 ─────────
 local LOGFILE, PREVLOG, DUMPFILE = "Selfblox_log.txt", "Selfblox_log.prev.txt", "selfblox_dump.txt"
-local alive, conns, DUMP = true, {}, {}
-local ownTbl = setmetatable({ [O] = true, [saved] = true, [DUMP] = true, [KNOWN] = true }, { __mode = "k" }) -- 自家表登记: 避免 gun getgc 扫到 Selfblox 自己的配置/状态表
+local alive, DUMP = true, {}
+-- 所有可释放资源统一归属作用域；清理逆序执行、幂等，单项失败不阻断后续。
+local function newScope(parent)
+	local scope = { closed = false, cleanups = {} }
+	function scope:defer(fn)
+		if self.closed then pcall(fn); return end
+		self.cleanups[#self.cleanups + 1] = fn
+	end
+	function scope:child() return newScope(self) end
+	function scope:close()
+		if self.closed then return end
+		self.closed = true
+		for i = #self.cleanups, 1, -1 do pcall(self.cleanups[i]) end
+		table.clear(self.cleanups)
+	end
+	if parent then parent:defer(function() scope:close() end) end
+	return scope
+end
+local rootScope = newScope()
+-- 作用域按 coroutine 绑定，回调/任务即使 yield 也不会污染其他线程的资源归属。
+local activeScopes = setmetatable({}, { __mode = "k" })
+local MAIN_THREAD = {}
+local function currentScope()
+	return activeScopes[coroutine.running() or MAIN_THREAD] or rootScope
+end
+local function withinScope(scope, fn, ...)
+	local thread = coroutine.running() or MAIN_THREAD
+	local previous = activeScopes[thread]
+	activeScopes[thread] = scope
+	local result = table.pack(pcall(fn, ...))
+	activeScopes[thread] = previous
+	if not result[1] then error(result[2], 0) end
+	return table.unpack(result, 2, result.n)
+end
+local function withScope(scope, fn, ...)
+	local result = table.pack(pcall(withinScope, scope, fn, ...))
+	if not result[1] then scope:close(); error(result[2], 0) end
+	return table.unpack(result, 2, result.n)
+end
+local function spawn(fn, ...)
+	local owner = currentScope()
+	local thread = task.spawn(function(...) if not owner.closed then return withinScope(owner, fn, ...) end end, ...)
+	if thread and task.cancel then owner:defer(function() pcall(task.cancel, thread) end) end
+	return thread
+end
+local function delay(seconds, fn, ...)
+	local owner = currentScope()
+	local thread = task.delay(seconds, function(...) if not owner.closed then return withinScope(owner, fn, ...) end end, ...)
+	if thread and task.cancel then owner:defer(function() pcall(task.cancel, thread) end) end
+	return thread
+end
+local function trackInstance(instance)
+	currentScope():defer(function() pcall(function() instance:Destroy() end) end)
+	return instance
+end
+local ownTbl = setmetatable({ [O] = true, [saved] = true, [diskSnapshot] = true, [DUMP] = true, [KNOWN] = true, [CONFIG_SCHEMA] = true, [CONFIG_WARNED] = true, [rootScope] = true, [activeScopes] = true, [MAIN_THREAD] = true }, { __mode = "k" }) -- 自家表登记: 避免 GC 扫到 Selfblox 自己的状态表
 local function dumpKeys() local ks = {}; for k in pairs(DUMP) do ks[#ks + 1] = k end; table.sort(ks); return ks end
-local function on(sig, fn) local c = sig:Connect(fn); conns[#conns + 1] = c; return c end
-local function mk(cls, props, parent) local i = Instance.new(cls); for k, v in pairs(props) do i[k] = v end; i.Parent = parent; return i end
+local function on(sig, fn)
+	local owner = currentScope()
+	local connection = sig:Connect(function(...)
+		if not owner.closed then return withinScope(owner, fn, ...) end
+	end)
+	owner:defer(function() pcall(function() connection:Disconnect() end) end)
+	return connection
+end
+local function mk(cls, props, parent)
+	local instance = trackInstance(Instance.new(cls))
+	for k, v in pairs(props) do instance[k] = v end
+	instance.Parent = parent
+	return instance
+end
 local function tap(i) return i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 end
 local function hum() local c = me.Character; return c and c:FindFirstChildOfClass("Humanoid") end
 local function mine(d) local c = me.Character; return c ~= nil and (d == c or d:IsDescendantOf(c)) end -- 零件是不是我人物的: 重生那几秒 Character 是 nil, IsDescendantOf(nil) 在真引擎里会抛错
@@ -87,36 +310,78 @@ local function fmt(v, depth, lim)
 end
 
 -- ───────── 共享 __namecall 钩子: 各模块登记 handler, 最后一个撤掉时才还原, 避免多模块互相覆盖 ─────────
-local ncHandlers, ncRaw = {}, nil
-local function ncDispatch(self, m, ...)
-	for id, h in pairs(ncHandlers) do
-		if h.methods[m] then
-			local ok, rep = pcall(h.fn, self, m, ...)
-			if ok and rep ~= nil then return table.unpack(rep, 1, rep.n) end
-			if not ok and not h.warned then h.warned = true; warn(`[Selfblox] namecall handler {id}: {tostring(rep)}`) end
+local ncHandlers, ncOrder, ncRaw = {}, {}, nil
+local hookCleanupRegistered = false
+local function ncDispatch(self, method, ...)
+	for _, id in ipairs(ncOrder) do
+		local handler = ncHandlers[id]
+		if handler and handler.methods[method] then
+			local ok, packed = pcall(handler.fn, self, method, ...)
+			if ok and packed ~= nil then return table.unpack(packed, 1, packed.n) end
+			if not ok and not handler.warned then
+				handler.warned = true
+				warn(`[Selfblox] namecall handler {id}: {tostring(packed)}`)
+			end
 		end
 	end
-	local ok, f = pcall(idx, self, m) -- 直接取方法原函数调用, 不依赖执行器对 namecall 寄存器的保持
-	if ok and type(f) == "function" then return f(self, ...) end
-	return ncRaw(self, ...)
+	local ok, methodFn = pcall(idx, self, method) -- 保留原有直接方法回退路径
+	if ok and type(methodFn) == "function" then return methodFn(self, ...) end
+	if type(ncRaw) == "function" then return ncRaw(self, ...) end
+	return nil
 end
-local function ncAdd(id, methods, fn)
-	ncHandlers[id] = { methods = methods, fn = fn }
-	if not ncRaw then
-		if not (hookmetamethod and getnamecallmethod) then ncHandlers[id] = nil; return false end
-		local wrap = newcclosure or function(f) return f end
-		ncRaw = hookmetamethod(game, "__namecall", wrap(function(self, ...)
-			return ncDispatch(self, getnamecallmethod(), ...)
-		end))
+local function ncRemoveOrder(id)
+	for i = #ncOrder, 1, -1 do
+		if ncOrder[i] == id then table.remove(ncOrder, i) end
 	end
-	return true
 end
 local function ncDel(id)
 	ncHandlers[id] = nil
+	ncRemoveOrder(id)
 	if ncRaw and next(ncHandlers) == nil then
-		hookmetamethod(game, "__namecall", ncRaw)
-		ncRaw = nil
+		local ok, err = pcall(hookmetamethod, game, "__namecall", ncRaw)
+		if ok then ncRaw = nil else warn(`[Selfblox] namecall hook restore: {tostring(err)}`) end
 	end
+end
+local function ncAdd(id, methods, fn)
+	if not ncHandlers[id] then ncOrder[#ncOrder + 1] = id end
+	ncHandlers[id] = { methods = methods, fn = fn }
+	if not ncRaw then
+		if type(hookmetamethod) ~= "function" or type(getnamecallmethod) ~= "function" then
+			ncHandlers[id] = nil; ncRemoveOrder(id); return false
+		end
+		local callback = function(self, ...)
+			local ok, method = pcall(getnamecallmethod)
+			if not ok then
+				if type(ncRaw) == "function" then return ncRaw(self, ...) end
+				return nil
+			end
+			return ncDispatch(self, method, ...)
+		end
+		local wrapped = callback
+		if type(newcclosure) == "function" then
+			local ok, closure = pcall(newcclosure, callback)
+			if ok and type(closure) == "function" then wrapped = closure end
+		end
+		local ok, original = pcall(hookmetamethod, game, "__namecall", wrapped)
+		if not ok or type(original) ~= "function" then
+			ncHandlers[id] = nil; ncRemoveOrder(id)
+			warn(`[Selfblox] namecall hook install failed: {tostring(original)}`)
+			return false
+		end
+		ncRaw = original
+		if not hookCleanupRegistered then
+			hookCleanupRegistered = true
+			rootScope:defer(function()
+				table.clear(ncHandlers)
+				table.clear(ncOrder)
+				if ncRaw then
+					local restored = pcall(hookmetamethod, game, "__namecall", ncRaw)
+					if restored then ncRaw = nil end
+				end
+			end)
+		end
+	end
+	return true
 end
 
 -- ───────── UI: 一个 ScreenGui, 标题条(原生 UIDragDetector 拖) + 页签 + 每模块一页 ─────────
@@ -136,7 +401,7 @@ local BASE = { BackgroundColor3 = OFF, BackgroundTransparency = CLEAR, BorderSiz
 local ORD = 0
 local function ord() ORD = ORD + 1; return ORD end -- UIListLayout 按创建顺序排
 local function ui(cls, parent, w, props) -- w=nil 整行, w=0.5 半行
-	local i = Instance.new(cls)
+	local i = trackInstance(Instance.new(cls))
 	for k, v in pairs(BASE) do i[k] = v end
 	i.Size, i.LayoutOrder = w and UDim2.new(w, 0, 1, 0) or UDim2.new(1, 0, 0, ROW), ord()
 	for k, v in pairs(props or {}) do i[k] = v end
@@ -173,7 +438,9 @@ local function hold(parent, s, fn, w) -- 按住 fn(true) 松开 fn(false)
 			pcall(fn, false)
 		end
 	end
-	heldReleases[#heldReleases + 1] = function() release(nil) end
+	local releaseOnClose = function() release(nil) end
+	heldReleases[#heldReleases + 1] = releaseOnClose
+	activeScope:defer(releaseOnClose)
 	on(b.InputBegan, function(i) if tap(i) and not held then held, input = true, i; lit(b, true); pcall(fn, true) end end)
 	on(b.InputEnded, release)
 	on(UIS.InputEnded, release) -- 全局兜底: 指针在哪儿松手都算
@@ -244,7 +511,7 @@ local function toast(s) -- 卸载后 / 面板已销毁: 直接丢弃, 不往死�
 	local inset = GuiService:GetGuiInset()
 	toastL.Position = UDim2.new(0.5, 0, 0, inset.Y + 8) -- ScreenGui 忽略安全区, 提示手动避开 Roblox 顶栏
 	toastL.Text, toastL.Visible = s, true
-	task.delay(2, function() if alive and toastN == n and toastL.Parent then toastL.Visible = false end end)
+	delay(2, function() if alive and toastN == n and toastL.Parent then toastL.Visible = false end end)
 end
 local dumpNow -- 启动完再赋值; 模块里的按钮闭包先引用这个局部变量
 
@@ -252,13 +519,14 @@ local dumpNow -- 启动完再赋值; 模块里的按钮闭包先引用这个局�
 -- 建页 / 存盘 / 每帧连接 / 卸载 / 诊断全从这张表生成. 清单顺序 = 页内控件顺序.
 -- 行字段: id 页名 · kind 控件种类 (缺省 toggle) · key 状态键 · label 文字 · w 宽 (缺省半行, text 整行) · h 行高 · save 存盘键 · def 默认值 · num={键, 默认} 紧跟的数字框 · set(v) 变了调 (返回 false = 弹回关) · tick(dt) 开着每帧调 (sig="render" 走 PreRender) · off() 关掉/卸载调 · init(page) 建好后调一次 · fn 按钮回调 · dump 诊断提供者 · info() 页状态追加
 local F, S, W, FEATURES, ACTIVE = {}, {}, {}, {}, {} -- F 开关 / S 数值 / W 控件 (开关存 set 句柄, 文字行存 TextLabel) / 清单 / 装上的页
-ownTbl[F], ownTbl[S], ownTbl[W], ownTbl[FEATURES], ownTbl[ACTIVE], ownTbl[ncHandlers] = true, true, true, true, true, true
+ownTbl[F], ownTbl[S], ownTbl[W], ownTbl[FEATURES], ownTbl[ACTIVE], ownTbl[ncHandlers], ownTbl[ncOrder] = true, true, true, true, true, true, true
 local pageInfos -- 启动完再赋值 (日志模块先引用)
 local logFns = {} -- 志页日志写入、参数变化与武器诊断
 local function say(key, s) local w = W[key]; if w then w.Text = s end end
 local function feature(e)
 	local k = e.kind or "toggle"
 	if k == "hold" and e.key then F[e.key] = false end -- 157: 没按过也显示 false, 诊断里不再冒出 "按住加速=nil"
+	if k == "cycle" and e.save then CONFIG_SCHEMA[e.save] = { kind = "enum", values = e.cycle } end
 	if k == "toggle" or k == "cycle" then
 		local v = e.def
 		if e.save then v = opt(e.save, e.def) end
@@ -273,23 +541,33 @@ local function feature(e)
 	-- 167: 伴生数字框紧跟在开关后面, 同宽同行 (一行三格: 开关 / 数值 / 功能); 框里只放数字, 名字由旁边的开关给
 	if n then feature({ kind = "num", key = n[1], def = n[2], label = n.label, group = e.group, w = e.w, bare = true }) end
 end
+local function inFeatureScope(e, fn)
+	return withScope(e._scope or rootScope, fn)
+end
 local KIND = {
 	toggle = function(e, p, w)
 		local set, inst = toggle(p, e.label, F[e.key], function(v)
 			F[e.key] = v
-			if e.set and e.set(v) == false then
+			if e.set and inFeatureScope(e, function() return e.set(v) end) == false then
 				F[e.key] = false
 				if W[e.key] then W[e.key](false, true) end
 				return
 			end
 			if e.save then save(e.save, v) end
-			if not v and e.off then e.off() end
+			if not v and e.off then inFeatureScope(e, e.off) end
 		end, w)
 		W[e.key] = set
 		return inst
 	end,
-	hold = function(e, p, w) return hold(p, e.label, function(v) if e.key then F[e.key] = v end; if e.set then e.set(v) end end, w) end,
-	btn = function(e, p, w) return btn(p, e.label, e.fn, w) end,
+	hold = function(e, p, w)
+		return hold(p, e.label, function(v)
+			if e.key then F[e.key] = v end
+			if e.set then inFeatureScope(e, function() return e.set(v) end) end
+		end, w)
+	end,
+	btn = function(e, p, w)
+		return btn(p, e.label, function() return inFeatureScope(e, e.fn) end, w)
+	end,
 	cycle = function(e, p, w) -- 一个按钮循环 e.cycle 里的值; e.text 是 值→文字 的表或函数; e.lit = 不在第一个值时亮
 		local list = e.cycle
 		local function txt(v) if type(e.text) == "function" then return e.text(v) end; return e.text[v] end
@@ -297,7 +575,7 @@ local KIND = {
 			local v = list[(table.find(list, F[e.key]) or 0) % #list + 1]
 			F[e.key] = v
 			if e.save then save(e.save, v) end
-			if e.set then e.set(v) end
+			if e.set then inFeatureScope(e, function() return e.set(v) end) end
 			b.Text = txt(v)
 			if e.lit then lit(b, v ~= list[1]) end
 		end, w)
@@ -308,7 +586,10 @@ local KIND = {
 		local f = mk("Frame", { Size = w and UDim2.new(w, 0, 1, 0) or UDim2.new(1, 0, 0, ROW), LayoutOrder = ord(), BackgroundColor3 = OFF, BackgroundTransparency = CLEAR, BorderSizePixel = 0 }, p)
 		ui("TextLabel", f, nil, { Text = e.label, BackgroundTransparency = 1, Size = UDim2.fromScale(0.5, 1) })
 		local tb = mk("TextBox", { Size = UDim2.fromScale(0.5, 1), Position = UDim2.fromScale(0.5, 0), BackgroundTransparency = 1, Font = FONT, TextSize = TS, TextColor3 = Color3.fromRGB(255, 225, 140), Text = tostring(S[e.key] or ""), TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center, ClearTextOnFocus = false }, f)
-		on(tb.FocusLost, function() S[e.key] = tb.Text; save(e.key, tb.Text) end) -- 文本不做数字校验, 空串照存
+		on(tb.FocusLost, function()
+			local value = tb.Text
+			if save(e.key, value) then S[e.key] = value else tb.Text = tostring(S[e.key] or "") end
+		end) -- 文本键仍允许空串，但拒绝超长/错误类型输入
 		W[e.key] = tb
 		return f
 	end,
@@ -1337,7 +1618,7 @@ end)();
 	local function flash(v) -- 按住就持续闪, 松手还原常亮开关之前的灯状态
 		lampGen += 1; local gen = lampGen
 		if not v then if F.lamp then setLamps(true) else dropLamps() end; return end
-		task.spawn(function()
+		spawn(function()
 			while alive and gen == lampGen and F.flash do
 				if not alive or gen ~= lampGen then return end
 				setLamps(true); task.wait(0.12)
@@ -3886,7 +4167,7 @@ end)();
 			end
 			if called == 0 then replayOff = true; replayWhy = "处理函数全报错"; return false end
 			replayN += 1
-			task.delay(0.6, function()
+			delay(0.6, function()
 				local rose = false
 				for k, v in pairs(uiCounts(false)) do if (before[k] or 0) < v then rose = true end end
 				for k, v in pairs(lineCounts()) do if (lbefore[k] or 0) < v then rose = true end end
@@ -3939,14 +4220,14 @@ end)();
 						local ssw = sw or SHAPE_SW[v] -- 142: trigger (按住 / 松开机炮) 也算开了一炮
 						if type(v) == "string" and (FIRE[v] or not NOFIRE[v]) and ((ssw and F[ssw]) or F.wdiag) then shotWin = { till = os.clock() + SHAPE_WIN, sw = ssw, verb = v }; shotAt = os.clock() end
 						if ssw and F[ssw] then -- 167: 开火即补 (当刻一次, 0.35 秒后再补一次: 有的表是开火之后才减的)
-							task.delay(0.03, function() pcall(fireFix, ssw) end)
-							task.delay(0.35, function() pcall(fireFix, ssw) end)
+							delay(0.03, function() pcall(fireFix, ssw) end)
+							delay(0.35, function() pcall(fireFix, ssw) end)
 						end
 						if type(v) == "string" and (FIRE[v] or not NOFIRE[v]) and not shotVerb then -- 诊断开着: 这一炮之后再拍一张 (没见过的首参也当开火, 免得导弹的动词猜错)
 								if snapA and not job then
 										shotVerb = v
 										local g = diagGen
-										task.delay(0.4, function()
+										delay(0.4, function()
 												if g ~= diagGen then return end -- 这期间开关被关过 / 重开过: 这一炮不算
 											local ok, err = pcall(beginB, v)
 											if not ok then warn(`[Selfblox] 武器诊断: {tostring(err)}`) end
@@ -4006,7 +4287,7 @@ end)();
 			if not r then if manual then toast("没有 PlaneNet.Rearm") end return false end
 			rearmN += 1
 			wRec("发", "Rearm", if manual then "手动" else "自动")
-			task.spawn(function()
+			spawn(function()
 				local ok, res = pcall(function() return r:InvokeServer() end)
 				rearmRes = ok and fmt(res, 0, 80) or tostring(res)
 				wRec("收", "Rearm 返回", rearmRes)
@@ -4270,7 +4551,7 @@ end)();
 		local hotA = {}; ownTbl[hotA] = true -- A 快照里带武器字样的表 (短的在前, 最多 25 条)
 		local function hotLine(s) return "  热 " .. s:sub(2, 280):gsub("[\1\3]", " "):gsub("\2", "=") end
 		armExpiry = function() -- 2 分钟没开火: 快照丢掉, 开关弹回关
-			task.delay(120, function()
+			delay(120, function()
 				if snapA and not job and os.clock() - snapAt > 119 then
 					snapA, attrA, shotVerb = nil, nil, nil
 					F.wdiag = false
@@ -4657,9 +4938,36 @@ do
 				else parent, controlW, full = row(curGroup or page, ROW), 1, true end
 			end
 			local ctl
+			local featureScope = rootScope:child()
+			ownTbl[featureScope] = true
 			local ok, err = pcall(function()
-				ctl = KIND[k](e, parent, controlW)
-				if e.init then e.init(page) end
+				withScope(featureScope, function()
+					ctl = KIND[k](e, parent, controlW)
+					if e.init then e.init(page) end
+					if e.tick then
+						local tickConnection
+						tickConnection = on(e.sig == "render" and RunService.PreRender or RunService.PreSimulation, function(dt)
+							if not e.key or F[e.key] then
+								local okTick, errTick = pcall(function() withinScope(featureScope, function() e.tick(dt) end) end)
+								if not okTick then
+									if e.key then F[e.key] = false; if type(W[e.key]) == "function" then W[e.key](false, true) end end
+									pcall(function() tickConnection:Disconnect() end)
+									if e.off then pcall(function() withinScope(featureScope, e.off) end) end
+									warn(`[Selfblox] {(e.label or e.key)} tick: {tostring(errTick)}`)
+								end
+							end
+						end)
+					end
+					if e.loop then spawn(function() -- 慢循环归属功能作用域; 卸载/初始化回滚时可取消
+						while alive and not featureScope.closed do
+							task.wait(type(e.every) == "function" and e.every() or e.every or 1)
+							if alive and not featureScope.closed and (not e.key or F[e.key]) then
+								local ok2, err2 = pcall(function() return withinScope(featureScope, e.loop) end)
+								if not ok2 then if e.onerr then e.onerr(err2) else warn(`[Selfblox] {(e.label or e.key)}: {tostring(err2)}`) end end
+							end
+						end
+					end) end
+				end)
 			end)
 			if ok then
 				e._page = pid
@@ -4667,18 +4975,11 @@ do
 					if full then closeRow() elseif curKids and ctl then curKids[#curKids + 1] = ctl end
 				end
 				BUILT[#BUILT + 1] = e
+				e._scope = featureScope
 				if e.dump then DUMP[e.key] = e.dump end
-				if e.tick then on(e.sig == "render" and RunService.PreRender or RunService.PreSimulation, function(dt) if not e.key or F[e.key] then e.tick(dt) end end) end
-				if e.loop then task.spawn(function() -- 慢循环: 每 every 秒一轮, 开关开着才跑; 每一轮 pcall (task.spawn 里的错不会自己恢复)
-					while alive do
-						task.wait(type(e.every) == "function" and e.every() or e.every or 1)
-						if alive and (not e.key or F[e.key]) then
-							local ok2, err2 = pcall(e.loop)
-							if not ok2 then if e.onerr then e.onerr(err2) else warn(`[Selfblox] {(e.label or e.key)}: {tostring(err2)}`) end end
-						end
-					end
-				end) end
 			else
+				featureScope:close()
+				if e.off then pcall(e.off) end
 				local what = e.label or e.key or k
 				FAILED[#FAILED + 1] = `{pid} {what}: {tostring(err)}`
 				warn(`[Selfblox] {FAILED[#FAILED]}`)
@@ -4692,7 +4993,7 @@ if #ACTIVE > 0 then show(pages[opt("tab", "moc")] and opt("tab", "moc") or ACTIV
 do -- 旧版本留在 Selfblox.json 里本版不读不写的键: 清一次, 有删才写盘
 	local stale = 0
 	for k in pairs(saved) do if not KNOWN[k] then saved[k] = nil; stale += 1 end end
-	if stale > 0 and writefile then pcall(function() writefile(FILE, Http:JSONEncode(saved)) end) end
+	if stale > 0 or needsConfigMigration then persistConfig() end
 end
 
 pageInfos = function() -- 各页状态, 一页一行 (给日志 / 诊断快照用): 清单行按 开关=值 生成, info() 追加
@@ -4748,10 +5049,8 @@ _G.SB_UNLOAD = function()
 	if not alive then return end -- 重入保护: 连着卸两次, 第二遍会在已经 Destroy 的 gui 上炸
 	alive = false
 	for _, release in ipairs(heldReleases) do pcall(release) end -- 按住途中卸载: 把还按着的功能松开 (闪灯循环自己看 alive)
-	for _, e in ipairs(BUILT) do if e.off then pcall(e.off) end end -- 一个功能清理炸了不能拦住其他的
-	for _, c in ipairs(conns) do c:Disconnect() end
-	if FX then FX:Destroy() end
-	gui:Destroy()
+	for _, e in ipairs(BUILT) do if e.off then pcall(function() withScope(e._scope or rootScope, e.off) end) end end -- 一个功能清理炸了不能拦住其他的
+	rootScope:close() -- 连接、实例、定时任务与功能子作用域统一逆序清理
 	_G.SB_DUMP = nil -- 卸载后调它会摸到已经 Destroy 的实例: pageInfos 和各页 DUMP 都不看 alive
 	_G.SB_UNLOAD = nil
 end
