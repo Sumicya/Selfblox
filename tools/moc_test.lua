@@ -144,6 +144,7 @@ end
 local WRAP = table.concat({
 	"return function(P)",
 	"local C = P",
+	"local workspace, Enum, Color3, os = P.workspace, P.Enum, P.Color3, P.os",
 	"local Vector3, CFrame, Vector2 = P.Vector3, P.CFrame, P.Vector2",
 	MOC,
 	"end",
