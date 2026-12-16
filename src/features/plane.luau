@@ -248,6 +248,7 @@
 	local tankC, tankR = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" }) -- 143: 油箱表 / 登记项候选: 分帧过 GC 收下来的 (弱键: 游戏把表换掉就自己没了)
 	local tankJob, tankAt, tankStale, tankWalks, tankHits, tankN = nil, -1e9, true, 0, 0, 0 -- 143: 正在分帧过的 GC 名单 / 上次走完的时刻 / 该重走了 / 走了几遍 / 存档认领累计几处 / 手上几张油箱表
 	local held = setmetatable({}, { __mode = "k" }) -- 143: 真·不扣油接管中的表 → { [键] = 值 }
+	local heldMeta = setmetatable({}, { __mode = "k" }) -- 只撤销仍由本模块持有的元表, 不覆盖游戏后续安装的元表
 	local holdN, holdFail = 0, 0 -- 接管了几处 / 想接管没接成的
 	local TANK_STEP, TANK_BUDGET, TANK_EVERY = 24000, 0.003, 120 -- 一帧最多过这么多对象 / 这么多秒 / 每隔这么久重走一遍 (换飞机时 clear / resume 会立刻重走)
 	ownTbl[tankC], ownTbl[tankR], ownTbl[held] = true, true, true
@@ -393,7 +394,7 @@
 		if h then h[k] = v; rawset(t, k, nil); return true end
 		if getmetatable(t) ~= nil then return false end -- 表自己带元表 (类 / 只读保护): 不碰
 		h = { [k] = v }
-		local ok = pcall(setmetatable, t, {
+		local mt = {
 			__index = function(_, key) return h[key] end,
 			__newindex = function(tt, key, val)
 				local cur = h[key]
@@ -403,24 +404,30 @@
 				end
 				rawset(tt, key, val)
 			end,
-		})
+		}
+		local ok = pcall(setmetatable, t, mt)
 		if not ok then return false end
 		rawset(t, k, nil)
-		held[t] = h
+		held[t], heldMeta[t] = h, mt
 		return true
 	end
-	local function holdOff(t) -- 还原: 数值写回表里, 元表摘掉
+	local function holdOff(t) -- 还原字段; 仅在元表仍归本模块所有时摘除它
 		local h = held[t]
 		if not h then return end
-		held[t] = nil
-		pcall(setmetatable, t, nil)
+		local mt = heldMeta[t]
+		held[t], heldMeta[t] = nil, nil
+		if mt and getmetatable(t) == mt then pcall(setmetatable, t, nil) end
 		for k, v in pairs(h) do pcall(rawset, t, k, v) end
 	end
 	local function holdKeyOff(t, k) -- 只放掉一个键 (表上别的键还接管着)
 		local h = held[t]
 		if not h or h[k] == nil then return end
 		h[k] = nil
-		if next(h) == nil then held[t] = nil; pcall(setmetatable, t, nil) end
+		if next(h) == nil then
+			local mt = heldMeta[t]
+			held[t], heldMeta[t] = nil, nil
+			if mt and getmetatable(t) == mt then pcall(setmetatable, t, nil) end
+		end
 	end
 	local function pin(t, k, n, g, tank, kind)
 		if table.isfrozen and table.isfrozen(t) then return end
