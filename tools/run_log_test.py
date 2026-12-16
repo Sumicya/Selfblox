@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""跑「志」页自测: 把 selfblox.lua 的「志」段抠出来, 塞进 tools/log_test.lua 的 --@@LOG@@, 再用 luau 跑合并出来的临时文件。
+"""跑「志」页自测: 直接加载 src/features/recorder.luau 的 installRecorder(C), 塞进 tools/log_test.lua 的 --@@LOG@@, 再用 luau 跑合并出来的临时文件。
 
 用法 (仓库根目录):
     python3 tools/run_log_test.py [--luau /path/to/luau]
