@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
+from tools.deadscan import source_views
+from tools.luau_lexer import tokenize
+
+
+class DeadscanLexicalViewTests(unittest.TestCase):
+    def test_comments_and_strings_are_masked_without_shifting_lines(self):
+        source = (
+            'local x = "hiddenIdentifier" -- hiddenComment\n'
+            '--[=[ anotherHiddenComment\n'
+            'stillHidden ]=]\n'
+            'local y = 1\n'
+        )
+        code, comment_free = source_views(source, tokenize(source))
+        self.assertNotIn("hiddenIdentifier", code)
+        self.assertNotIn("hiddenComment", code)
+        self.assertNotIn("anotherHiddenComment", code)
+        self.assertNotIn("stillHidden", code)
+        self.assertIn("hiddenIdentifier", comment_free)
+        self.assertEqual(code.count("\n"), source.count("\n"))
+
+    def test_interpolation_expression_remains_code(self):
+        source = 'local s = `literal {Enum.Material.SmoothPlastic} tail`'
+        code, _ = source_views(source, tokenize(source))
+        self.assertIn("Enum", code)
+        self.assertIn("SmoothPlastic", code)
+        self.assertNotIn("literal", code)
+        self.assertNotIn("tail", code)
+
+    def test_comments_inside_interpolation_are_masked(self):
+        source = 'local s = `{Enum.Material.SmoothPlastic -- fakeMember\n + 1}`'
+        code, _ = source_views(source, tokenize(source))
+        self.assertIn("SmoothPlastic", code)
+        self.assertNotIn("fakeMember", code)
+
+
+if __name__ == "__main__":
+    unittest.main()
