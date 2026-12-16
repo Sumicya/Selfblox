@@ -446,7 +446,7 @@ local function installVehicles(C) -- ═════════ 车: 载具 (�
 	feature{ group = "驾驶",  key = "cruise", label = "定速" }
 	feature{ group = "驾驶",  key = "cfly", label = "飞车" }
 	feature{ group = "控制",  kind = "btn", label = "翻转 180°", fn = flipCar }
-	feature{ group = "控制",  key = "lamp", label = "常亮", set = function(v) if v then setLamps(true) else dropLamps() end end }
+	feature{ group = "控制",  key = "lamp", label = "常亮", set = function(v) if v then setLamps(true) else dropLamps() end end, off = dropLamps }
 	local function flash(v) -- 按住就持续闪, 松手还原常亮开关之前的灯状态
 		lampGen += 1; local gen = lampGen
 		if not v then if F.lamp then setLamps(true) else dropLamps() end; return end
@@ -462,7 +462,7 @@ local function installVehicles(C) -- ═════════ 车: 载具 (�
 	end
 	feature{ group = "控制",  kind = "hold", key = "flash", label = "闪", set = flash }
 	feature{ group = "控制",  key = "carauto", save = "carauto", def = true, label = "自动绑车" }
-	feature{ group = "控制",  key = "hornon", label = `常声({S.hornkey})`, set = horn }
+	feature{ group = "控制",  key = "hornon", label = `常声({S.hornkey})`, set = horn, off = function() horn(false) end }
 	feature{ group = "控制",  kind = "hold", label = "声", set = horn }
 	feature{ group = "控制",  key = "brake", label = "急刹", w = 1, h = 36, set = function(v) if not v then brakeArmed = false end end } -- 单占一行, 加高方便触屏急停
 	feature{ group = "控制",  kind = "hold", key = "accel", label = "▲ 加速", h = 36 }
