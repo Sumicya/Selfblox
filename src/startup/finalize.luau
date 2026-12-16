@@ -141,7 +141,7 @@ if #ACTIVE > 0 then show(pages[opt("tab", "moc")] and opt("tab", "moc") or ACTIV
 do -- 旧版本留在 Selfblox.json 里本版不读不写的键: 清一次, 有删才写盘
 	local stale = 0
 	for k in pairs(saved) do if not KNOWN[k] then saved[k] = nil; stale += 1 end end
-	if stale > 0 and writefile then pcall(function() writefile(FILE, Http:JSONEncode(saved)) end) end
+	if stale > 0 or needsConfigMigration then persistConfig() end
 end
 
 pageInfos = function() -- 各页状态, 一页一行 (给日志 / 诊断快照用): 清单行按 开关=值 生成, info() 追加
