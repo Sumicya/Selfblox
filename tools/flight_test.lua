@@ -488,7 +488,7 @@ end
 local function near(a, b, tol) return math.abs(a - b) <= (tol or 1e-6) end
 local function d2(x) return string.format("%.2f", x) end
 
-section("P 临时属性补丁所有权")
+print("P 临时属性补丁所有权")
 do
 	local object = { speed = 16, optional = nil }
 	local patches = setmetatable({}, { __mode = "k" })
