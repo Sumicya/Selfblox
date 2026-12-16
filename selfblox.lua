@@ -207,7 +207,7 @@ local function clock(sec) return os.date(((if CLOCK12 then "%I" else "%H")) .. (
 
 -- ───────── 公共 ─────────
 local LOGFILE, PREVLOG, DUMPFILE = "Selfblox_log.txt", "Selfblox_log.prev.txt", "selfblox_dump.txt"
-local alive, DUMP = true, {}
+local alive, DUMP = { value = true }, {}
 -- 所有可释放资源统一归属作用域；清理逆序执行、幂等，单项失败不阻断后续。
 local function newScope(parent)
 	local scope = { closed = false, cleanups = {} }
@@ -290,11 +290,13 @@ local function patchValue(store, object, property, value)
 	local fields = store[object]
 	if not fields then fields = {}; store[object] = fields end
 	local state = fields[property]
+	local okRead, current = pcall(function() return object[property] end)
+	if not okRead then return false end
 	if not state then
-		local ok, original = pcall(function() return object[property] end)
-		if not ok then return false end
-		state = { original = original, last = nil, written = false }
+		state = { original = current, last = nil, written = false }
 		fields[property] = state
+	elseif state.written and current ~= state.last then
+		state.original = current -- 游戏在两次补丁之间改值: 将最新外部值作为恢复基线
 	end
 	local ok, err = pcall(function() object[property] = value end)
 	if not ok then return false, err end
@@ -429,8 +431,8 @@ local function lit(b, on) b.BackgroundColor3 = on and ON or OFF; b.TextColor3 = 
 local PW, ROW = 184, 26 -- 面板宽 200 → 184, 半行按钮 100 → 92; 名字避开下面的控件表 W
 local FOLDW = 18 -- 折叠钮占宽 (原 26): 标题栏只放五段版本, 15 字符 × 7px = 105 + 折叠钮 36 = 141 < 184
 local gui = mk("ScreenGui", { Name = "Selfblox", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 99999 }, ROOT)
-local FX -- 显示叠层，卸载时随面板清理
-local function ownGui(g) local p = g; while p do if p == gui or p == FX then return true end; p = p.Parent end; return false end -- 自家界面物件: moc 的界面探针和 grab 的按钮清单共用
+local runtimeHooks = { pageInfos = nil, dumpNow = nil, FX = nil } -- finalize/HUD 填充的晚绑定运行时引用
+local function ownGui(g) local p = g; while p do if p == gui or p == runtimeHooks.FX then return true end; p = p.Parent end; return false end -- 自家界面物件: moc 的界面探针和 grab 的按钮清单共用
 
 -- 167: 字号统一小: 控件 10 / 小字 9 / 组头 10 / 标题 11 (原来 11/12/13/14/16 混着, 挤进 1/3 格的反而更小)
 local TS, TS_TIP, TS_HEAD, TS_TITLE = 10, 9, 10, 11
@@ -543,14 +545,13 @@ local toastL = mk("TextLabel", { Name = "SB_Toast", AnchorPoint = Vector2.new(0.
 mk("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }, toastL)
 local toastN = 0
 local function toast(s) -- 卸载后 / 面板已销毁: 直接丢弃, 不往死标签上写字
-	if not alive or not toastL.Parent then return end
+	if not alive.value or not toastL.Parent then return end
 	toastN = toastN + 1; local n = toastN
 	local inset = GuiService:GetGuiInset()
 	toastL.Position = UDim2.new(0.5, 0, 0, inset.Y + 8) -- ScreenGui 忽略安全区, 提示手动避开 Roblox 顶栏
 	toastL.Text, toastL.Visible = s, true
-	delay(2, function() if alive and toastN == n and toastL.Parent then toastL.Visible = false end end)
+	delay(2, function() if alive.value and toastN == n and toastL.Parent then toastL.Visible = false end end)
 end
-local dumpNow -- 启动完再赋值; 模块里的按钮闭包先引用这个局部变量
 
 -- ═════════ 注册表 (表驱动): 一个功能 = 一个顶层函数 + 这里追加一行 feature{...} ═════════
 -- 建页 / 存盘 / 每帧连接 / 卸载 / 诊断全从这张表生成. 清单顺序 = 页内控件顺序.
@@ -559,7 +560,8 @@ local F, S, W, FEATURES, ACTIVE = {}, {}, {}, {}, {} -- F 开关 / S 数值 / W 
 local FEATURE_RUNTIME = setmetatable({}, { __mode = "k" }) -- 描述保持不可变; 页/作用域等运行态单独存放
 ownTbl[F], ownTbl[S], ownTbl[W], ownTbl[FEATURES], ownTbl[ACTIVE], ownTbl[ncHandlers], ownTbl[ncOrder] = true, true, true, true, true, true, true
 ownTbl[FEATURE_RUNTIME] = true
-local pageInfos -- 启动完再赋值 (日志模块先引用)
+ownTbl[alive], ownTbl[runtimeHooks] = true, true
+
 local logFns = {} -- 志页日志写入、参数变化与武器诊断
 local function say(key, s) local w = W[key]; if w then w.Text = s end end
 local function feature(definition)
@@ -700,6 +702,7 @@ local C = {
 	WHITE = WHITE,
 	activeScopes = activeScopes,
 	alive = alive,
+	runtimeHooks = runtimeHooks,
 	backupData = backupData,
 	backupFuture = backupFuture,
 	backupLegacy = backupLegacy,
@@ -726,6 +729,7 @@ local C = {
 	fmt = fmt,
 	fold = fold,
 	foldHooks = foldHooks,
+	fitActivePage = fitActivePage,
 	gui = gui,
 	heldReleases = heldReleases,
 	hint = hint,
@@ -1244,22 +1248,30 @@ local function installGun(C) -- ═════════ 枪: 无限子弹 / 
 		local pruned = false
 		for v in pairs(vals) do
 			if v.Parent then
-				if v.Value < amt and pcall(function() v.Value = amt; valLast[v] = v.Value end) then stat.refills += 1 end
-			else vals[v] = nil; pruned = true end
+				local current, last = v.Value, valLast[v]
+				if last ~= nil and current ~= last then vals[v] = current end
+				if current < amt and pcall(function() v.Value = amt; valLast[v] = v.Value end) then stat.refills += 1 end
+			else vals[v], valLast[v] = nil, nil; pruned = true end
 		end
 		for i, t in pairs(attrs) do
 			if i.Parent then
 				for k in pairs(t) do
-					if (i:GetAttribute(k) or amt) < amt and pcall(function()
+					local current = i:GetAttribute(k)
+					local last = attrLast[i]
+					if last and current ~= last[k] then t[k] = current end
+					if type(current) == "number" and current < amt and pcall(function()
 						i:SetAttribute(k, amt)
-						local last = attrLast[i]; if not last then last = {}; attrLast[i] = last end; last[k] = i:GetAttribute(k)
+						local nextLast = attrLast[i]; if not nextLast then nextLast = {}; attrLast[i] = nextLast end; nextLast[k] = i:GetAttribute(k)
 					end) then stat.refills += 1 end
 				end
-			else attrs[i] = nil; pruned = true end
+			else attrs[i], attrLast[i] = nil, nil; pruned = true end
 		end
 		for o, t in pairs(tbls) do
 			for k in pairs(t) do
-				if type(o[k]) == "number" and o[k] < amt and pcall(function() o[k] = amt; local last = tblLast[o]; if not last then last = {}; tblLast[o] = last end; last[k] = o[k] end) then stat.refills += 1 end
+				local current = o[k]
+				local last = tblLast[o]
+				if last and current ~= last[k] then t[k] = current end
+				if type(current) == "number" and current < amt and pcall(function() o[k] = amt; local nextLast = tblLast[o]; if not nextLast then nextLast = {}; tblLast[o] = nextLast end; nextLast[k] = o[k] end) then stat.refills += 1 end
 			end
 		end
 		if pruned then stat.fields = countFields() end
@@ -1838,13 +1850,13 @@ local function installVehicles(C) -- ═════════ 车: 载具 (�
 		lampGen += 1; local gen = lampGen
 		if not v then if F.lamp then setLamps(true) else dropLamps() end; return end
 		spawn(function()
-			while alive and gen == lampGen and F.flash do
-				if not alive or gen ~= lampGen then return end
+			while alive.value and gen == lampGen and F.flash do
+				if not alive.value or gen ~= lampGen then return end
 				setLamps(true); task.wait(0.12)
-				if not alive or gen ~= lampGen then return end
+				if not alive.value or gen ~= lampGen then return end
 				setLamps(false); task.wait(0.12)
 			end
-			if alive and gen == lampGen then if F.lamp then setLamps(true) else dropLamps() end end
+			if alive.value and gen == lampGen then if F.lamp then setLamps(true) else dropLamps() end end
 		end)
 	end
 	feature{ group = "控制",  kind = "hold", key = "flash", label = "闪", set = flash }
@@ -1929,7 +1941,9 @@ end
 installDrift(C)
 
 local function installRecorder(C) -- ═════════ 志: 统一长时录制 / 25MB 自动切片 / 写报告 / 各页的录制控件 ═════════
-	local DUMP, F, Http, LOGFILE, PREVLOG, S, VERSION, btn, clock, dumpKeys, feature, flat, logFns, nn, num, pos, save, saved, say, text = C.DUMP, C.F, C.Http, C.LOGFILE, C.PREVLOG, C.S, C.VERSION, C.btn, C.clock, C.dumpKeys, C.feature, C.flat, C.logFns, C.nn, C.num, C.pos, C.save, C.saved, C.say, C.text
+	local DUMP, F, Http, LOGFILE, PREVLOG, S, VERSION, btn, clock, dumpKeys, feature, flat, logFns, nn, num, pos, save, saved, say, text, runtimeHooks = C.DUMP, C.F, C.Http, C.LOGFILE, C.PREVLOG, C.S, C.VERSION, C.btn, C.clock, C.dumpKeys, C.feature, C.flat, C.logFns, C.nn, C.num, C.pos, C.save, C.saved, C.say, C.text, C.runtimeHooks
+	local pageInfos = function(...) local fn = runtimeHooks.pageInfos; if fn then return fn(...) end; return {} end
+	local dumpNow = function(...) local fn = runtimeHooks.dumpNow; if fn then return fn(...) end end
 	local SLICE_KB = 24000 -- 24000 KiB = 24,576,000 B, 严格低于 25MB 上传上限
 	local count, written, sliceIdx, inited, lastCfg, lastDump = 0, 0, 0, false, nil, {}
 	local function readLog()
@@ -5038,11 +5052,12 @@ F.stats, F.arrow, F.esp = opt("stats", true), opt("arrow", true), opt("esp", tru
 end
 installPrelude(C)
 local function installHud(C)
-	local wanted = C.wanted
+	local wanted, runtimeHooks = C.wanted, C.runtimeHooks
 	local clock, on, mk, hum, root, Players, RunService, me, ROOT, FONT, WHITE, gui, TS_TITLE, pos, F = C.clock, C.on, C.mk, C.hum, C.root, C.Players, C.RunService, C.me, C.ROOT, C.FONT, C.WHITE, C.gui, C.TS_TITLE, C.pos, C.F
 if wanted("hud") and (F.stats or F.arrow or F.esp) then
 	local Stats = game:GetService("Stats")
-	FX = mk("Folder", { Name = "Selfblox_FX" }, ROOT)
+	local FX = mk("Folder", { Name = "Selfblox_FX" }, ROOT)
+	runtimeHooks.FX = FX
 	local bar, arrow, arrowTxt
 	local esp, frames, fps, tick = {}, 0, 0, os.clock()
 	local function espAdd(pl)
@@ -5109,8 +5124,8 @@ end
 end
 installHud(C)
 local function installFinalize(C)
-	local ACTIVE, DUMP, DUMPFILE, F, FEATURES, FEATURE_RUNTIME, Http, KIND, KNOWN, LOGFILE, NOUI, ROW, RunService, S, TS_HEAD, VERSION, W, alive, body, btn, cam0, clock, dumpKeys, fold, gui, heldReleases, hum, lit, me, mk, needsConfigMigration, num, on, opt, ord, ownTbl, persistConfig, pos, root, rootScope, row, save, saved, spawn, tabs, text, title, toast, toggle, ui, vp, withScope, withinScope = C.ACTIVE, C.DUMP, C.DUMPFILE, C.F, C.FEATURES, C.FEATURE_RUNTIME, C.Http, C.KIND, C.KNOWN, C.LOGFILE, C.NOUI, C.ROW, C.RunService, C.S, C.TS_HEAD, C.VERSION, C.W, C.alive, C.body, C.btn, C.cam0, C.clock, C.dumpKeys, C.fold, C.gui, C.heldReleases, C.hum, C.lit, C.me, C.mk, C.needsConfigMigration, C.num, C.on, C.opt, C.ord, C.ownTbl, C.persistConfig, C.pos, C.root, C.rootScope, C.row, C.save, C.saved, C.spawn, C.tabs, C.text, C.title, C.toast, C.toggle, C.ui, C.vp, C.withScope, C.withinScope
-	local opt, persistConfig, save, clock, withinScope, withScope, spawn, dumpKeys, on, mk, hum, root, lit, ord, ui, row, text, btn, toggle, num, toast, VERSION, RunService, Http, me, saved, needsConfigMigration, KNOWN, LOGFILE, DUMPFILE, alive, DUMP, rootScope, ownTbl, ROW, gui, TS_HEAD, heldReleases, cam0, vp, pos, title, body, fold, tabs, F, S, W, FEATURES, ACTIVE, KIND, NOUI = C.opt, C.persistConfig, C.save, C.clock, C.withinScope, C.withScope, C.spawn, C.dumpKeys, C.on, C.mk, C.hum, C.root, C.lit, C.ord, C.ui, C.row, C.text, C.btn, C.toggle, C.num, C.toast, C.VERSION, C.RunService, C.Http, C.me, C.saved, C.needsConfigMigration, C.KNOWN, C.LOGFILE, C.DUMPFILE, C.alive, C.DUMP, C.rootScope, C.ownTbl, C.ROW, C.gui, C.TS_HEAD, C.heldReleases, C.cam0, C.vp, C.pos, C.title, C.body, C.fold, C.tabs, C.F, C.S, C.W, C.FEATURES, C.ACTIVE, C.KIND, C.NOUI
+	local opt, persistConfig, save, clock, withinScope, withScope, spawn, dumpKeys, on, mk, hum, root, lit, ord, ui, row, text, btn, toggle, num, toast, VERSION, RunService, Http, me, saved, needsConfigMigration, KNOWN, LOGFILE, DUMPFILE, alive, DUMP, rootScope, ownTbl, ROW, gui, TS_HEAD, heldReleases, cam0, vp, pos, title, body, fold, fitActivePage, tabs, runtimeHooks, F, S, W, FEATURES, ACTIVE, FEATURE_RUNTIME, KIND, NOUI = C.opt, C.persistConfig, C.save, C.clock, C.withinScope, C.withScope, C.spawn, C.dumpKeys, C.on, C.mk, C.hum, C.root, C.lit, C.ord, C.ui, C.row, C.text, C.btn, C.toggle, C.num, C.toast, C.VERSION, C.RunService, C.Http, C.me, C.saved, C.needsConfigMigration, C.KNOWN, C.LOGFILE, C.DUMPFILE, C.alive, C.DUMP, C.rootScope, C.ownTbl, C.ROW, C.gui, C.TS_HEAD, C.heldReleases, C.cam0, C.vp, C.pos, C.title, C.body, C.fold, C.fitActivePage, C.tabs, C.runtimeHooks, C.F, C.S, C.W, C.FEATURES, C.ACTIVE, C.FEATURE_RUNTIME, C.KIND, C.NOUI
+	local wanted = C.wanted
 for _, e in ipairs(FEATURES) do if e.kind == "page" and wanted(e.id) then ACTIVE[#ACTIVE + 1] = e end end
 local pages, tabBtns, BUILT, FAILED = {}, {}, {}, {}
 local activePage
@@ -5221,9 +5236,9 @@ do
 						end)
 					end
 					if e.loop then spawn(function() -- 慢循环归属功能作用域; 卸载/初始化回滚时可取消
-						while alive and not featureScope.closed do
+						while alive.value and not featureScope.closed do
 							task.wait(type(e.every) == "function" and e.every() or e.every or 1)
-							if alive and not featureScope.closed and (not e.key or F[e.key]) then
+							if alive.value and not featureScope.closed and (not e.key or F[e.key]) then
 								local ok2, err2 = pcall(function() return withinScope(featureScope, e.loop) end)
 								if not ok2 then if e.onerr then e.onerr(err2) else warn(`[Selfblox] {(e.label or e.key)}: {tostring(err2)}`) end end
 							end
@@ -5258,7 +5273,7 @@ do -- 旧版本留在 Selfblox.json 里本版不读不写的键: 清一次, 有�
 	if stale > 0 or needsConfigMigration then persistConfig() end
 end
 
-pageInfos = function() -- 各页状态, 一页一行 (给日志 / 诊断快照用): 清单行按 开关=值 生成, info() 追加
+runtimeHooks.pageInfos = function() -- 各页状态, 一页一行 (给日志 / 诊断快照用): 清单行按 开关=值 生成, info() 追加
 	local o = {}
 	for _, p in ipairs(ACTIVE) do
 		local ok, v = pcall(function()
@@ -5295,7 +5310,7 @@ local function dumpLines()
 	if isfile and isfile(LOGFILE) and readfile then local okr, t = pcall(readfile, LOGFILE); if okr and type(t) == "string" then L[#L + 1] = "-- 日志尾部"; L[#L + 1] = t:sub(-1500) end end
 	return L
 end
-dumpNow = function()
+runtimeHooks.dumpNow = function()
 	local txt = table.concat(dumpLines(), "\n")
 	local savedOk = false
 	if writefile then
@@ -5306,11 +5321,11 @@ dumpNow = function()
 	if setclipboard then pcall(setclipboard, txt) end
 	toast(`诊断 {#txt} 字节` .. (if savedOk then ` → {DUMPFILE} / 剪贴板` else "（文件写入失败）"))
 end
-_G.SB_DUMP = dumpNow
+_G.SB_DUMP = runtimeHooks.dumpNow
 
 _G.SB_UNLOAD = function()
-	if not alive then return end -- 重入保护: 连着卸两次, 第二遍会在已经 Destroy 的 gui 上炸
-	alive = false
+	if not alive.value then return end -- 重入保护: 连着卸两次, 第二遍会在已经 Destroy 的 gui 上炸
+	alive.value = false
 	for _, release in ipairs(heldReleases) do pcall(release) end -- 按住途中卸载: 把还按着的功能松开 (闪灯循环自己看 alive)
 	for _, e in ipairs(BUILT) do if e.off then local runtime = FEATURE_RUNTIME[e]; pcall(function() withScope(runtime and runtime.scope or rootScope, e.off) end) end end -- 一个功能清理炸了不能拦住其他的
 	rootScope:close() -- 连接、实例、定时任务与功能子作用域统一逆序清理
