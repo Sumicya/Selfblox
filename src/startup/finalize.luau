@@ -98,7 +98,7 @@ do
 							if not e.key or F[e.key] then
 								local okTick, errTick = pcall(function() withinScope(featureScope, function() e.tick(dt) end) end)
 								if not okTick then
-									if e.key then F[e.key] = false; if W[e.key] then W[e.key](false, true) end end
+									if e.key then F[e.key] = false; if type(W[e.key]) == "function" then W[e.key](false, true) end end
 									pcall(function() tickConnection:Disconnect() end)
 									if e.off then pcall(function() withinScope(featureScope, e.off) end) end
 									warn(`[Selfblox] {(e.label or e.key)} tick: {tostring(errTick)}`)
