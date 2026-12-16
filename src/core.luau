@@ -384,23 +384,33 @@ local function feature(e)
 	-- 167: 伴生数字框紧跟在开关后面, 同宽同行 (一行三格: 开关 / 数值 / 功能); 框里只放数字, 名字由旁边的开关给
 	if n then feature({ kind = "num", key = n[1], def = n[2], label = n.label, group = e.group, w = e.w, bare = true }) end
 end
+local function inFeatureScope(e, fn)
+	return withScope(e._scope or rootScope, fn)
+end
 local KIND = {
 	toggle = function(e, p, w)
 		local set, inst = toggle(p, e.label, F[e.key], function(v)
 			F[e.key] = v
-			if e.set and e.set(v) == false then
+			if e.set and inFeatureScope(e, function() return e.set(v) end) == false then
 				F[e.key] = false
 				if W[e.key] then W[e.key](false, true) end
 				return
 			end
 			if e.save then save(e.save, v) end
-			if not v and e.off then e.off() end
+			if not v and e.off then inFeatureScope(e, e.off) end
 		end, w)
 		W[e.key] = set
 		return inst
 	end,
-	hold = function(e, p, w) return hold(p, e.label, function(v) if e.key then F[e.key] = v end; if e.set then e.set(v) end end, w) end,
-	btn = function(e, p, w) return btn(p, e.label, e.fn, w) end,
+	hold = function(e, p, w)
+		return hold(p, e.label, function(v)
+			if e.key then F[e.key] = v end
+			if e.set then inFeatureScope(e, function() return e.set(v) end) end
+		end, w)
+	end,
+	btn = function(e, p, w)
+		return btn(p, e.label, function() return inFeatureScope(e, e.fn) end, w)
+	end,
 	cycle = function(e, p, w) -- 一个按钮循环 e.cycle 里的值; e.text 是 值→文字 的表或函数; e.lit = 不在第一个值时亮
 		local list = e.cycle
 		local function txt(v) if type(e.text) == "function" then return e.text(v) end; return e.text[v] end
@@ -408,7 +418,7 @@ local KIND = {
 			local v = list[(table.find(list, F[e.key]) or 0) % #list + 1]
 			F[e.key] = v
 			if e.save then save(e.save, v) end
-			if e.set then e.set(v) end
+			if e.set then inFeatureScope(e, function() return e.set(v) end) end
 			b.Text = txt(v)
 			if e.lit then lit(b, v ~= list[1]) end
 		end, w)
