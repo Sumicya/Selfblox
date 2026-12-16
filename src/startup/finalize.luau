@@ -104,6 +104,7 @@ do
 									if e.key then F[e.key] = false; if type(W[e.key]) == "function" then W[e.key](false, true) end end
 									pcall(function() tickConnection:Disconnect() end)
 									if e.off then pcall(function() withinScope(featureScope, e.off) end) end
+									featureScope:close()
 									warn(`[Selfblox] {(e.label or e.key)} tick: {tostring(errTick)}`)
 								end
 							end
@@ -121,16 +122,16 @@ do
 				end)
 			end)
 			if ok then
-				e._page = pid
+				local runtime = FEATURE_RUNTIME[e] or {}; runtime.page, runtime.scope = pid, featureScope; FEATURE_RUNTIME[e] = runtime
 				if not NOUI[k] then
 					if full then closeRow() elseif curKids and ctl then curKids[#curKids + 1] = ctl end
 				end
 				BUILT[#BUILT + 1] = e
-				e._scope = featureScope
+
 				if e.dump then DUMP[e.key] = e.dump end
 			else
+				if e.off then pcall(function() withinScope(featureScope, e.off) end) end
 				featureScope:close()
-				if e.off then pcall(e.off) end
 				local what = e.label or e.key or k
 				FAILED[#FAILED + 1] = `{pid} {what}: {tostring(err)}`
 				warn(`[Selfblox] {FAILED[#FAILED]}`)
@@ -153,7 +154,8 @@ pageInfos = function() -- 各页状态, 一页一行 (给日志 / 诊断快照�
 		local ok, v = pcall(function()
 			local t = {}
 			for _, e in ipairs(BUILT) do
-				if e._page == p.id then
+				local runtime = FEATURE_RUNTIME[e]
+				if runtime and runtime.page == p.id then
 					local k = e.kind or "toggle"
 					if k == "toggle" then t[#t + 1] = `{e.label}={tostring(F[e.key])}`
 					elseif k == "num" then t[#t + 1] = `{e.key}={tostring(S[e.key])}`
@@ -200,7 +202,7 @@ _G.SB_UNLOAD = function()
 	if not alive then return end -- 重入保护: 连着卸两次, 第二遍会在已经 Destroy 的 gui 上炸
 	alive = false
 	for _, release in ipairs(heldReleases) do pcall(release) end -- 按住途中卸载: 把还按着的功能松开 (闪灯循环自己看 alive)
-	for _, e in ipairs(BUILT) do if e.off then pcall(function() withScope(e._scope or rootScope, e.off) end) end end -- 一个功能清理炸了不能拦住其他的
+	for _, e in ipairs(BUILT) do if e.off then local runtime = FEATURE_RUNTIME[e]; pcall(function() withScope(runtime and runtime.scope or rootScope, e.off) end) end end -- 一个功能清理炸了不能拦住其他的
 	rootScope:close() -- 连接、实例、定时任务与功能子作用域统一逆序清理
 	_G.SB_DUMP = nil -- 卸载后调它会摸到已经 Destroy 的实例: pageInfos 和各页 DUMP 都不看 alive
 	_G.SB_UNLOAD = nil
