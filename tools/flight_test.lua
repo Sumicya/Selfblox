@@ -340,7 +340,8 @@ if not FLIGHT:find("local snap, liveT, cands", 1, true) then
 end
 local WRAP = table.concat({
 	"return function(P)",
-	"local F, S, W, feature, ownTbl, ncAdd, ncDel, toast, fmt, nn, on, me, workspace, RS, warn, logFns, opt = P.F, P.S, P.W, P.feature, P.ownTbl, P.ncAdd, P.ncDel, P.toast, P.fmt, P.nn, P.on, P.me, P.workspace, P.RS, P.warn, P.logFns, P.opt",
+	"local F, S, W, feature, ownTbl, ncAdd, ncDel, toast, fmt, nn, on, me, workspace, RS, warn, logFns, opt = P.F, P.S, P.W, P.feature, P.ownTbl, P.ncAdd, P.ncDel, P.toast, P.fmt, P.nn, P.on, P.me, P.workspace, P.RS, P.warn, P.logFns, P.opt
+	local patchValue, restorePatches = P.patchValue, P.restorePatches",
 		"local os, getgc, typeof, Vector3, CFrame, VIM, Enum = P.os, P.getgc, P.typeof, P.Vector3, P.CFrame, P.VIM, P.Enum",
 	"local require, hookfunction, newcclosure, debug = P.require, P.hookfunction, P.newcclosure, P.debug or debug",
 	"local scan, envSummary, uiSummary, gcProbe, envKey, tot, fmtEntry = function() end, function() return {} end, function() return {} end, function() return {} end, function() return '' end, function() return 0 end, function() end",
@@ -361,6 +362,21 @@ local function fmt(v)
 	return tostring(v)
 end
 local function nn(v) return tonumber(v) or 0 end
+local function patchValue(store, object, property, value)
+	local fields = store[object]
+	if not fields then fields = {}; store[object] = fields end
+	local state = fields[property]
+	if not state then state = { original = object[property], written = false }; fields[property] = state end
+	object[property] = value
+	state.last, state.written = object[property], true
+	return true
+end
+local function restorePatches(store)
+	for object, fields in pairs(store) do
+		for property, state in pairs(fields) do if state.written and object[property] == state.last then object[property] = state.original end end
+	end
+	table.clear(store)
+end
 
 local function newCase(o)
 	local W = newWorld(o)
@@ -379,7 +395,7 @@ local function newCase(o)
 		if e.init then e.init() end -- 真注册表建完控件后调一次
 	end
 	loadstring(WRAP)()({
-		F = F, S = S, W = WUI, feature = feature, ownTbl = setmetatable({}, { __mode = "k" }),
+		F = F, S = S, W = WUI, feature = feature, ownTbl = setmetatable({}, { __mode = "k" }), patchValue = patchValue, restorePatches = restorePatches,
 		ncAdd = function(_, mask, fn) handler = fn; hookMask = mask; return true end, ncDel = function() handler = nil end,
 		logFns = { initLog = function() end, writeLog = function(s) logs[#logs + 1] = s end },
 		opt = function(k, d) return d end, -- 155: 存档键 (ackey/deckey) 在测试里一律用默认键名
@@ -461,6 +477,21 @@ local function newCase(o)
 	return C
 end
 
+section("P 临时属性补丁所有权")
+do
+	local object = { speed = 16, optional = nil }
+	local patches = setmetatable({}, { __mode = "k" })
+	patchValue(patches, object, "speed", 80)
+	patchValue(patches, object, "speed", 120)
+	object.external = "game-owned"
+	object.optional = "temporary"
+	restorePatches(patches)
+	check("P1 重复写入只保留初始值, 还原本模块拥有的属性", object.speed == 16 and object.optional == nil, tostring(object.speed))
+	patchValue(patches, object, "speed", 90)
+	object.speed = 33 -- 游戏在补丁生效期间接管了这个属性
+	restorePatches(patches)
+	check("P2 游戏后续写入不被卸载覆盖", object.speed == 33, tostring(object.speed))
+end
 -- ───────── 断言 ─────────
 local okN, failN = 0, 0
 local function check(name, cond, detail)
