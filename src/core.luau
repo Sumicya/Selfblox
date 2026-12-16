@@ -44,19 +44,25 @@ local function readConfig(path)
 	if not okRead or type(raw) ~= "string" then return nil end
 	local okDecode, decoded = pcall(Http.JSONDecode, Http, raw)
 	if not okDecode or type(decoded) ~= "table" then return nil end
-	local meta = rawget(decoded, "_selfblox")
-	if meta ~= nil then
-		if type(meta) ~= "table" then return nil end
-		local data, revision = rawget(decoded, "data"), rawget(meta, "revision")
-		if rawget(meta, "schema") ~= 1 or type(data) ~= "table" then return nil end
+	local schema = rawget(decoded, "_selfblox_schema")
+	if schema ~= nil then
+		if type(schema) ~= "number" then return nil end
+		if schema > 1 then return nil, nil, false, true end -- 新版本配置不被旧脚本覆盖
+		if schema ~= 1 then return nil end
+		local revision = rawget(decoded, "_selfblox_revision")
 		if type(revision) ~= "number" or revision < 0 or revision % 1 ~= 0 or revision == math.huge then return nil end
+		local data = {}
+		for key, value in pairs(decoded) do
+			if key ~= "_selfblox_schema" and key ~= "_selfblox_revision" then data[key] = value end
+		end
 		return data, revision, false
 	end
 	return decoded, 0, true -- 旧版直接保存配置对象
 end
-local mainData, mainRevision, mainLegacy = readConfig(FILE)
-local backupData, backupRevision = readConfig(BACKUP_FILE)
+local mainData, mainRevision, mainLegacy, mainFuture = readConfig(FILE)
+local backupData, backupRevision, backupLegacy, backupFuture = readConfig(BACKUP_FILE)
 local configRevision, needsConfigMigration = 0, false
+local configReadOnly = mainFuture == true or (not mainData and backupFuture == true)
 if mainData then
 	saved, configRevision = mainData, mainRevision
 	needsConfigMigration = mainLegacy == true
@@ -160,15 +166,17 @@ local function opt(k, default)
 	local ok, value = validConfig(k, default)
 	return if ok then value else default
 end
+local function encodeConfig(data, revision)
+	local payload = cloneConfig(data)
+	payload._selfblox_schema, payload._selfblox_revision = 1, revision
+	return Http:JSONEncode(payload)
+end
 local function persistConfig()
+	if configReadOnly then warn("[Selfblox] 配置来自更新版本，只读运行，不覆盖配置文件"); return false end
 	if type(writefile) ~= "function" then return false end
 	local nextRevision = configRevision + 1
-	local okBackupEncode, backupText = pcall(function()
-		return Http:JSONEncode({ _selfblox = { schema = 1, revision = configRevision }, data = diskSnapshot })
-	end)
-	local okMainEncode, mainText = pcall(function()
-		return Http:JSONEncode({ _selfblox = { schema = 1, revision = nextRevision }, data = saved })
-	end)
+	local okBackupEncode, backupText = pcall(encodeConfig, diskSnapshot, configRevision)
+	local okMainEncode, mainText = pcall(encodeConfig, saved, nextRevision)
 	if not okBackupEncode or not okMainEncode then
 		warn("[Selfblox] 配置编码失败，保留上次有效文件")
 		return false
