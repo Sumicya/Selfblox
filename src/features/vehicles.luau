@@ -451,13 +451,13 @@ local function installVehicles(C) -- ═════════ 车: 载具 (�
 		lampGen += 1; local gen = lampGen
 		if not v then if F.lamp then setLamps(true) else dropLamps() end; return end
 		spawn(function()
-			while alive and gen == lampGen and F.flash do
-				if not alive or gen ~= lampGen then return end
+			while alive.value and gen == lampGen and F.flash do
+				if not alive.value or gen ~= lampGen then return end
 				setLamps(true); task.wait(0.12)
-				if not alive or gen ~= lampGen then return end
+				if not alive.value or gen ~= lampGen then return end
 				setLamps(false); task.wait(0.12)
 			end
-			if alive and gen == lampGen then if F.lamp then setLamps(true) else dropLamps() end end
+			if alive.value and gen == lampGen then if F.lamp then setLamps(true) else dropLamps() end end
 		end)
 	end
 	feature{ group = "控制",  kind = "hold", key = "flash", label = "闪", set = flash }
