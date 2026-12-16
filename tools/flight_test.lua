@@ -479,6 +479,15 @@ local function newCase(o)
 	return C
 end
 
+-- ───────── 断言 ─────────
+local okN, failN = 0, 0
+local function check(name, cond, detail)
+	if cond then okN += 1; print("  ok   " .. name .. (detail and ("  [" .. detail .. "]") or ""))
+	else failN += 1; print("  FAIL " .. name .. (detail and ("  [" .. detail .. "]") or "")) end
+end
+local function near(a, b, tol) return math.abs(a - b) <= (tol or 1e-6) end
+local function d2(x) return string.format("%.2f", x) end
+
 section("P 临时属性补丁所有权")
 do
 	local object = { speed = 16, optional = nil }
@@ -494,14 +503,7 @@ do
 	restorePatches(patches)
 	check("P2 游戏后续写入不被卸载覆盖", object.speed == 33, tostring(object.speed))
 end
--- ───────── 断言 ─────────
-local okN, failN = 0, 0
-local function check(name, cond, detail)
-	if cond then okN += 1; print("  ok   " .. name .. (detail and ("  [" .. detail .. "]") or ""))
-	else failN += 1; print("  FAIL " .. name .. (detail and ("  [" .. detail .. "]") or "")) end
-end
-local function near(a, b, tol) return math.abs(a - b) <= (tol or 1e-6) end
-local function d2(x) return string.format("%.2f", x) end
+
 
 do
 	print("A 认领 + 无限油")
