@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
--- 「志」页自测: 把 selfblox.lua 的「志」段抠出来, 放进一个假环境里跑 (不碰 Roblox, 不读写真文件)。
+-- 「志」页自测: 把 src/features/recorder.luau 的 installRecorder(C) 加载到假环境, 放进一个假环境里跑 (不碰 Roblox, 不读写真文件)。
 -- 跑法 (仓库根目录): python3 tools/run_log_test.py [--luau /path/to/luau]
 --   runner 把下面那行占位符 (两个 @ 夹着 LOG 的注释) 换成 selfblox.lua 的「志」段 (do -- ═══ 志 … 到它自己的 end), 再用 luau 跑合并出来的临时文件。
 --   直接 luau tools/log_test.lua 会在占位符检查那里退出。
