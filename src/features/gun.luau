@@ -85,7 +85,7 @@ local function installGun(C) -- ═════════ 枪: 无限子弹 / 
 					local current = i:GetAttribute(k)
 					local last = attrLast[i]
 					if last and current ~= last[k] then t[k] = current end
-					if (current or amt) < amt and pcall(function()
+					if type(current) == "number" and current < amt and pcall(function()
 						i:SetAttribute(k, amt)
 						local nextLast = attrLast[i]; if not nextLast then nextLast = {}; attrLast[i] = nextLast end; nextLast[k] = i:GetAttribute(k)
 					end) then stat.refills += 1 end
