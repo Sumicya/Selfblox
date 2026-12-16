@@ -324,9 +324,9 @@ local function ncDispatch(self, method, ...)
 			end
 		end
 	end
-	local ok, methodFn = pcall(idx, self, method) -- 保留原有直接方法回退路径
+	if type(ncRaw) == "function" then return ncRaw(self, ...) end -- 保留安装本 hook 前的完整 namecall 链
+	local ok, methodFn = pcall(idx, self, method)
 	if ok and type(methodFn) == "function" then return methodFn(self, ...) end
-	if type(ncRaw) == "function" then return ncRaw(self, ...) end
 	return nil
 end
 local function ncRemoveOrder(id)
