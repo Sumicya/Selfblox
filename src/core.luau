@@ -29,12 +29,24 @@ local Lighting = game:GetService("Lighting")
 local RS = game:GetService("ReplicatedStorage")
 local VIM = game:GetService("VirtualInputManager")
 local me = Players.LocalPlayer
-local ROOT = (pcall(gethui) and gethui()) or game:GetService("CoreGui") -- gethui 没有/报错都得能起面板, 退回 CoreGui
+local rootOk, rootValue = false, nil
+if type(gethui) == "function" then rootOk, rootValue = pcall(gethui) end
+local ROOT = (rootOk and rootValue) or game:GetService("CoreGui") -- gethui 失败或返回 nil 时退回 CoreGui
 
 -- ───────── 配置: _G.SB 覆盖 > JSON > 默认 ─────────
 local O = type(rawget(_G, "SB")) == "table" and _G.SB or {}
 local FILE, saved = "Selfblox.json", {}
-if isfile and isfile(FILE) then local okf, d = pcall(Http.JSONDecode, Http, readfile(FILE)); if okf and type(d) == "table" then saved = d end end -- 配置文件坏了不能连面板一起死
+-- 文件存在检查、读取与 JSON 解码分别保护；readfile 的求值不能放在 pcall 外。
+if type(isfile) == "function" and type(readfile) == "function" then
+	local okExists, exists = pcall(isfile, FILE)
+	if okExists and exists then
+		local okRead, raw = pcall(readfile, FILE)
+		if okRead and type(raw) == "string" then
+			local okDecode, decoded = pcall(Http.JSONDecode, Http, raw)
+			if okDecode and type(decoded) == "table" then saved = decoded end
+		end
+	end
+end
 local KNOWN = {} -- 本版认得的配置键: opt 读过或 save 写过的, 启动末尾拿它清掉旧版本留在 Selfblox.json 里的死键
 local function opt(k, d) KNOWN[k] = true; local v = O[k]; if v == nil then v = saved[k] end; if v == nil then v = d end; return v end
 local function save(k, v)
