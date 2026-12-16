@@ -283,7 +283,6 @@
 	end
 	local function nvOff()
 		if cc then cc:Destroy(); cc = nil end
-		if not nvSaved then return end
 		restorePatches(nvPatches)
 	end
 	local function patch(p) -- 秒互动: 0 长按 / 超远距离 / 不要视线; 强制模式连 Enabled=false 的也打开
