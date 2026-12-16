@@ -1292,7 +1292,7 @@ do
 	C6.run(1)
 	check("V7a 游戏把被接管字段换成非数字: 保留外部值并停止接管该键", replaced.g == "game-owned", tostring(replaced.g))
 	C6.setToggle("pfuelHold", false)
-	check("V9 关闭不覆盖游戏替换的字段", replaced.g == "game-owned", tostring(replaced.g))
+	check("V7b 关闭不覆盖游戏替换的字段", replaced.g == "game-owned", tostring(replaced.g))
 	local C7 = newCase({})
 	C7.setToggle("pfuel", true); C7.save(); C7.run(2); C7.setToggle("pfuelHold", true)
 	local tank = C7.W.tanks["wing:1"]
