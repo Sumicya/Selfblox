@@ -1277,6 +1277,21 @@ do
 	check("V6 游戏绕过元表 rawset: 下一帧挪回接管的值", near(W.tanks["wing:2"].liquid, 216.8564, 1e-9), d2(W.tanks["wing:2"].liquid))
 	C.setToggle("pfuelHold", false)
 	check("V7 关: 元表摘掉, 数值写回表里", getmetatable(W.tanks["wing:1"]) == nil and getmetatable(W.reg["wing:2"]) == nil and near(W.tanks["wing:1"].liquid, 3000, 1e-9) and C.has("托0"), d2(W.tanks["wing:1"].liquid))
+	local C6 = newCase({})
+	C6.setToggle("pfuel", true); C6.save(); C6.run(2); C6.setToggle("pfuelHold", true)
+	local replaced = C6.W.reg["wing:2"]
+	rawset(replaced, "g", "game-owned")
+	C6.run(1)
+	check("V8 游戏把被接管字段换成非数字: 保留外部值并停止接管该键", replaced.g == "game-owned", tostring(replaced.g))
+	C6.setToggle("pfuelHold", false)
+	check("V9 关闭不覆盖游戏替换的字段", replaced.g == "game-owned", tostring(replaced.g))
+	local C7 = newCase({})
+	C7.setToggle("pfuel", true); C7.save(); C7.run(2); C7.setToggle("pfuelHold", true)
+	local tank = C7.W.tanks["wing:1"]
+	local foreignMeta = { __index = function(_, key) if key == "foreign" then return true end end }
+	setmetatable(tank, foreignMeta)
+	C7.setToggle("pfuelHold", false)
+	check("V10 游戏替换接管元表: 卸载保留外部元表并写回字段", getmetatable(tank) == foreignMeta and tank.liquid ~= nil and tank.foreign == true, tostring(tank.liquid))
 	C.run(30)
 	check("V8 关了之后: 每帧补回, 但游戏烧得掉 (只差最后一步)", near(W.tanks["wing:2"].liquid, 216.8564 - 2 / 60, 1e-6), d2(W.tanks["wing:2"].liquid))
 	local C2 = newCase({})
