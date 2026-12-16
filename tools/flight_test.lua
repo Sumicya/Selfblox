@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
--- 飞行增强自测: 把 selfblox.lua 里的飞行段抠出来, 放进一个假游戏里跑 (不碰 Roblox, 不发包, 不读文件)。
+-- 飞行增强自测: 从 src/features/plane.luau 取飞行增强子路径, 放进一个假游戏里跑 (不碰 Roblox, 不发包, 不读文件)。
 -- 跑法 (仓库根目录): python3 tools/run_flight_test.py [--luau /path/to/luau]
 --   runner 把 WRAP 表里那一行占位符 (两个 @ 夹着 FLIGHT 的注释) 换成 selfblox.lua 的飞行段 (「飞行增强」注释 … planeLines 的 feature 行), 再用 luau 跑合并出来的临时文件。
 --   直接 luau tools/flight_test.lua 会在占位符检查那里退出。
