@@ -556,30 +556,40 @@ local dumpNow -- 启动完再赋值; 模块里的按钮闭包先引用这个局�
 -- 建页 / 存盘 / 每帧连接 / 卸载 / 诊断全从这张表生成. 清单顺序 = 页内控件顺序.
 -- 行字段: id 页名 · kind 控件种类 (缺省 toggle) · key 状态键 · label 文字 · w 宽 (缺省半行, text 整行) · h 行高 · save 存盘键 · def 默认值 · num={键, 默认} 紧跟的数字框 · set(v) 变了调 (返回 false = 弹回关) · tick(dt) 开着每帧调 (sig="render" 走 PreRender) · off() 关掉/卸载调 · init(page) 建好后调一次 · fn 按钮回调 · dump 诊断提供者 · info() 页状态追加
 local F, S, W, FEATURES, ACTIVE = {}, {}, {}, {}, {} -- F 开关 / S 数值 / W 控件 (开关存 set 句柄, 文字行存 TextLabel) / 清单 / 装上的页
+local FEATURE_RUNTIME = setmetatable({}, { __mode = "k" }) -- 描述保持不可变; 页/作用域等运行态单独存放
 ownTbl[F], ownTbl[S], ownTbl[W], ownTbl[FEATURES], ownTbl[ACTIVE], ownTbl[ncHandlers], ownTbl[ncOrder] = true, true, true, true, true, true, true
 local pageInfos -- 启动完再赋值 (日志模块先引用)
 local logFns = {} -- 志页日志写入、参数变化与武器诊断
 local function say(key, s) local w = W[key]; if w then w.Text = s end end
-local function feature(e)
+local function feature(definition)
+	local e = {}
+	for k, v in pairs(definition) do e[k] = v end -- 调用方描述不被注册器改写
+	FEATURE_RUNTIME[e] = {}
 	local k = e.kind or "toggle"
-	if k == "hold" and e.key then F[e.key] = false end -- 157: 没按过也显示 false, 诊断里不再冒出 "按住加速=nil"
-	if k == "cycle" and e.save then CONFIG_SCHEMA[e.save] = { kind = "enum", values = e.cycle } end
+	if k == "hold" and e.key then F[e.key] = false end
+	if k == "cycle" and e.save then CONFIG_SCHEMA[e.save] = { kind = "enum", values = e.cycle }
 	if k == "toggle" or k == "cycle" then
 		local v = e.def
 		if e.save then v = opt(e.save, e.def) end
 		if v == nil then if k == "toggle" then v = false else v = e.cycle[1] end end
 		F[e.key] = v
-	elseif k == "num" or k == "str" then S[e.key] = opt(e.key, e.def) end -- str 是文本框 (num 只收数字)
+	elseif k == "num" or k == "str" then S[e.key] = opt(e.key, e.def) end
 	local n = e.num
 	e.num = nil
-	-- 167: 开关 + 伴生数字是一格「单元」: 本行放不下两格就整单元换行, 不能把开关和它的数字拆到两行
 	if n and e.kind ~= "num" and e.kind ~= "str" then e.unitW = math.min(1, (e.w or 1/3) * 2) end
 	FEATURES[#FEATURES + 1] = e
-	-- 167: 伴生数字框紧跟在开关后面, 同宽同行 (一行三格: 开关 / 数值 / 功能); 框里只放数字, 名字由旁边的开关给
 	if n then feature({ kind = "num", key = n[1], def = n[2], label = n.label, group = e.group, w = e.w, bare = true }) end
 end
-local function inFeatureScope(e, fn)
-	return withScope(e._scope or rootScope, fn)
+local function inFeatureScope(e, fn, ...)
+	local state = FEATURE_RUNTIME[e]
+	local scope = state and state.scope or rootScope
+	local result = table.pack(pcall(withScope, scope, fn, ...))
+	if not result[1] then
+		if e.key then F[e.key] = false; if type(W[e.key]) == "function" then W[e.key](false, true) end end
+		warn(`[Selfblox] {(e.label or e.key or e.kind or "feature")} callback: {tostring(result[2])}`)
+		return false
+	end
+	return table.unpack(result, 2, result.n)
 end
 local KIND = {
 	toggle = function(e, p, w)
