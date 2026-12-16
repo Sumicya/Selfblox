@@ -62,7 +62,7 @@ end
 local mainData, mainRevision, mainLegacy, mainFuture = readConfig(FILE)
 local backupData, backupRevision, backupLegacy, backupFuture = readConfig(BACKUP_FILE)
 local configRevision, needsConfigMigration = 0, false
-local configReadOnly = mainFuture == true or (not mainData and backupFuture == true)
+local configReadOnly = mainFuture == true or backupFuture == true -- 任一文件来自未来 schema 都不覆盖, 避免写盘时抹掉较新的备份
 if mainData and not mainLegacy then
 	saved, configRevision = mainData, mainRevision
 elseif backupData and not backupLegacy then
