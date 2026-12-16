@@ -1,11 +1,11 @@
 (function() -- ═════════ 枪: 无限子弹 / 子弹穿墙 / 重扫字段 ═════════
 	local AK = { "ammo", "clip", "magazine", "cartridge" } -- 弹药字段名 hint (不匹配伤害/射速等调参字段)
 	local AK_BAD = { "noammo", "no_ammo", "needammo", "ammocost", "ammoprice", "ammosound", "ammoicon", "ammotext", "ammolabel", "ammotype", "ammomodel", "ammogui", "ammoui" } -- 排除非弹药数量字段 (实测 26.11.21 扫到过 NoAmmo=80)
-	local vals = setmetatable({}, { __mode = "k" }) -- NumberValue/IntValue -> 原值
-	local attrs = setmetatable({}, { __mode = "k" }) -- Instance -> { key = 原值 }
-	local tbls = setmetatable({}, { __mode = "k" }) -- 配置表 -> { key = 原值 }
+	local vals, valLast = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" }) -- ValueBase -> 原值 / 最后写入值
+	local attrs, attrLast = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" }) -- Instance -> { key = 原值/最后写入值 }
+	local tbls, tblLast = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" }) -- 配置表 -> { key = 原值/最后写入值 }
 	local stat = { refills = 0, fields = 0, rays = 0, pierced = 0, wallHits = 0, misses = 0, inc = 0 }
-	ownTbl[vals], ownTbl[attrs], ownTbl[tbls], ownTbl[stat], ownTbl[AK], ownTbl[AK_BAD] = true, true, true, true, true, true
+	ownTbl[vals], ownTbl[valLast], ownTbl[attrs], ownTbl[attrLast], ownTbl[tbls], ownTbl[tblLast], ownTbl[stat], ownTbl[AK], ownTbl[AK_BAD] = true, true, true, true, true, true, true, true, true
 	local hooked, gunAcc = false, 0
 
 	local function isAmmoName(n)
@@ -73,28 +73,40 @@
 		local pruned = false
 		for v in pairs(vals) do
 			if v.Parent then
-				if v.Value < amt and pcall(function() v.Value = amt end) then stat.refills += 1 end
+				if v.Value < amt and pcall(function() v.Value = amt; valLast[v] = v.Value end) then stat.refills += 1 end
 			else vals[v] = nil; pruned = true end
 		end
 		for i, t in pairs(attrs) do
 			if i.Parent then
 				for k in pairs(t) do
-					if (i:GetAttribute(k) or amt) < amt and pcall(function() i:SetAttribute(k, amt) end) then stat.refills += 1 end
+					if (i:GetAttribute(k) or amt) < amt and pcall(function()
+						i:SetAttribute(k, amt)
+						local last = attrLast[i]; if not last then last = {}; attrLast[i] = last end; last[k] = i:GetAttribute(k)
+					end) then stat.refills += 1 end
 				end
 			else attrs[i] = nil; pruned = true end
 		end
 		for o, t in pairs(tbls) do
 			for k in pairs(t) do
-				if type(o[k]) == "number" and o[k] < amt and pcall(function() o[k] = amt end) then stat.refills += 1 end
+				if type(o[k]) == "number" and o[k] < amt and pcall(function() o[k] = amt; local last = tblLast[o]; if not last then last = {}; tblLast[o] = last end; last[k] = o[k] end) then stat.refills += 1 end
 			end
 		end
 		if pruned then stat.fields = countFields() end
 	end
 	local function restore()
-		for v, orig in pairs(vals) do if v.Parent then pcall(function() v.Value = orig end) end end
-		for i, t in pairs(attrs) do if i.Parent then for k, x in pairs(t) do pcall(function() i:SetAttribute(k, x) end) end end end
-		for o, t in pairs(tbls) do for k, x in pairs(t) do pcall(function() o[k] = x end) end end
-		table.clear(vals); table.clear(attrs); table.clear(tbls)
+		for v, orig in pairs(vals) do
+			local last = valLast[v]
+			if last ~= nil then pcall(function() if v.Value == last then v.Value = orig end end) end
+		end
+		for i, t in pairs(attrs) do
+			local last = attrLast[i]
+			if last then for k, orig in pairs(t) do pcall(function() if i:GetAttribute(k) == last[k] then i:SetAttribute(k, orig) end end) end end
+		end
+		for o, t in pairs(tbls) do
+			local last = tblLast[o]
+			if last then for k, orig in pairs(t) do pcall(function() if o[k] == last[k] then o[k] = orig end end) end end
+		end
+		table.clear(vals); table.clear(valLast); table.clear(attrs); table.clear(attrLast); table.clear(tbls); table.clear(tblLast)
 		stat.fields = 0
 	end
 
