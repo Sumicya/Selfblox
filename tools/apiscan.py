@@ -84,6 +84,14 @@ toks = SafeTokens(
     for t in _lexed
 )
 
+def is_op(index, value):
+    return 0 <= index < len(toks) and toks[index][0] == "op" and toks[index][1] == value
+
+
+def is_id(index, value):
+    return 0 <= index < len(toks) and toks[index][0] == "id" and toks[index][1] == value
+
+
 
 problems = []
 
@@ -204,11 +212,14 @@ while k < len(toks):
             continue
         if (is_op(k + 1, ".") or is_op(k + 1, ":")) and toks[k + 2][0] == "id" and text in varmap:
             mem = toks[k + 2][1]
-            if mem not in ALL:
+            cls = varmap[text]
+            if cls not in M:
+                bad(line, "%s 的推断类型 %s 不在 API Dump 类表中" % (text, cls))
+            elif mem not in ALL:
                 bad(line, "%s.%s: 任何类上都没有这个成员" % (text, mem))
-            elif not has_member(varmap[text], mem):
-                have = sorted({t for (m, t) in M[varmap[text]] if m == mem})
-                bad(line, "%s (%s) 没有成员 %s%s" % (text, varmap[text], mem, (" (它在别的类上是 %s)" % "/".join(have)) if have else ""))
+            elif not has_member(cls, mem):
+                have = sorted({t for (m, t) in M[cls] if m == mem})
+                bad(line, "%s (%s) 没有成员 %s%s" % (text, cls, mem, (" (它在别的类上是 %s)" % "/".join(have)) if have else ""))
             k += 3
             continue
         if (is_op(k + 1, ".") or is_op(k + 1, ":")) and toks[k + 2][0] == "id" and re.match(r"^[A-Z]", toks[k + 2][1]) and toks[k + 2][1] not in ALL:
