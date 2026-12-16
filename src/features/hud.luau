@@ -1,3 +1,6 @@
+local function installHud(C)
+	local wanted = C.wanted
+	local clock, on, mk, hum, root, Players, RunService, me, ROOT, FONT, WHITE, gui, TS_TITLE, pos, F = C.clock, C.on, C.mk, C.hum, C.root, C.Players, C.RunService, C.me, C.ROOT, C.FONT, C.WHITE, C.gui, C.TS_TITLE, C.pos, C.F
 if wanted("hud") and (F.stats or F.arrow or F.esp) then
 	local Stats = game:GetService("Stats")
 	FX = mk("Folder", { Name = "Selfblox_FX" }, ROOT)
@@ -63,3 +66,6 @@ if wanted("hud") and (F.stats or F.arrow or F.esp) then
 	hudInit()
 	on(RunService.PreRender, hudRender)
 end
+
+end
+installHud(C)
