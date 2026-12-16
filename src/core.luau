@@ -558,6 +558,7 @@ local dumpNow -- 启动完再赋值; 模块里的按钮闭包先引用这个局�
 local F, S, W, FEATURES, ACTIVE = {}, {}, {}, {}, {} -- F 开关 / S 数值 / W 控件 (开关存 set 句柄, 文字行存 TextLabel) / 清单 / 装上的页
 local FEATURE_RUNTIME = setmetatable({}, { __mode = "k" }) -- 描述保持不可变; 页/作用域等运行态单独存放
 ownTbl[F], ownTbl[S], ownTbl[W], ownTbl[FEATURES], ownTbl[ACTIVE], ownTbl[ncHandlers], ownTbl[ncOrder] = true, true, true, true, true, true, true
+ownTbl[FEATURE_RUNTIME] = true
 local pageInfos -- 启动完再赋值 (日志模块先引用)
 local logFns = {} -- 志页日志写入、参数变化与武器诊断
 local function say(key, s) local w = W[key]; if w then w.Text = s end end
@@ -791,5 +792,6 @@ local C = {
 	withScope = withScope,
 	withinScope = withinScope,
 }
+ownTbl[C] = true
 
 
