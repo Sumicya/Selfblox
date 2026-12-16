@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""跑飞机页「武器」段自测: 把 selfblox.lua 的武器段抠出来, 塞进 tools/weap_test.lua 的 --@@WEAP@@, 再用 luau 跑合并出来的临时文件。
+"""跑飞机页「武器」段自测: 从 src/features/plane.luau 读取 installWeapons 子路径, 塞进 tools/weap_test.lua 的 --@@WEAP@@, 再用 luau 跑合并出来的临时文件。
 
 用法 (仓库根目录):
     python3 tools/run_weap_test.py [--luau /path/to/luau]
