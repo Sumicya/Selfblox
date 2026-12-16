@@ -618,22 +618,27 @@ local KIND = {
 	btn = function(e, p, w)
 		return btn(p, e.label, function() return inFeatureScope(e, e.fn) end, w)
 	end,
-	cycle = function(e, p, w) -- 一个按钮循环 e.cycle 里的值; e.text 是 值→文字 的表或函数; e.lit = 不在第一个值时亮
+	cycle = function(e, p, w) -- 循环值先应用副作用, 成功后再提交状态与配置
 		local list = e.cycle
 		local function txt(v) if type(e.text) == "function" then return e.text(v) end; return e.text[v] end
-		local inst = btn(p, txt(F[e.key]), function(b)
+		local inst
+		local function apply(v, quiet)
 			local previous = F[e.key]
-			local v = list[(table.find(list, previous) or 0) % #list + 1]
 			F[e.key] = v
-			if e.set and inFeatureScope(e, function() return e.set(v) end) == false then
-				F[e.key], b.Text = previous, txt(previous)
-				if e.lit then lit(b, previous ~= list[1]) end
-				return
+			if not quiet and e.set and inFeatureScope(e, function() return e.set(v) end) == false then
+				F[e.key] = previous
+				if inst then inst.Text = txt(previous); if e.lit then lit(inst, previous ~= list[1]) end end
+				return false
 			end
-			if e.save then save(e.save, v) end
-			b.Text = txt(v)
-			if e.lit then lit(b, v ~= list[1]) end
+			if not quiet and e.save then save(e.save, v) end
+			if inst then inst.Text = txt(v); if e.lit then lit(inst, v ~= list[1]) end end
+			return true
+		end
+		inst = btn(p, txt(F[e.key]), function()
+			local v = list[(table.find(list, F[e.key]) or 0) % #list + 1]
+			apply(v, false)
 		end, w)
+		W[e.key] = apply
 		return inst
 	end,
 	num = function(e, p, w) return num(p, (if e.bare then nil else e.label), S, e.key, w, e.key) end,
