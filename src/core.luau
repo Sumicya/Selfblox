@@ -63,9 +63,12 @@ local mainData, mainRevision, mainLegacy, mainFuture = readConfig(FILE)
 local backupData, backupRevision, backupLegacy, backupFuture = readConfig(BACKUP_FILE)
 local configRevision, needsConfigMigration = 0, false
 local configReadOnly = mainFuture == true or (not mainData and backupFuture == true)
-if mainData then
+if mainData and not mainLegacy then
 	saved, configRevision = mainData, mainRevision
-	needsConfigMigration = mainLegacy == true
+elseif backupData and not backupLegacy then
+	saved, configRevision, needsConfigMigration = backupData, backupRevision, true
+elseif mainData then
+	saved, configRevision, needsConfigMigration = mainData, mainRevision, true
 elseif backupData then
 	saved, configRevision, needsConfigMigration = backupData, backupRevision, true
 end
