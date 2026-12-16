@@ -586,7 +586,10 @@ local KIND = {
 		local f = mk("Frame", { Size = w and UDim2.new(w, 0, 1, 0) or UDim2.new(1, 0, 0, ROW), LayoutOrder = ord(), BackgroundColor3 = OFF, BackgroundTransparency = CLEAR, BorderSizePixel = 0 }, p)
 		ui("TextLabel", f, nil, { Text = e.label, BackgroundTransparency = 1, Size = UDim2.fromScale(0.5, 1) })
 		local tb = mk("TextBox", { Size = UDim2.fromScale(0.5, 1), Position = UDim2.fromScale(0.5, 0), BackgroundTransparency = 1, Font = FONT, TextSize = TS, TextColor3 = Color3.fromRGB(255, 225, 140), Text = tostring(S[e.key] or ""), TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center, ClearTextOnFocus = false }, f)
-		on(tb.FocusLost, function() S[e.key] = tb.Text; save(e.key, tb.Text) end) -- 文本不做数字校验, 空串照存
+		on(tb.FocusLost, function()
+			local value = tb.Text
+			if save(e.key, value) then S[e.key] = value else tb.Text = tostring(S[e.key] or "") end
+		end) -- 文本键仍允许空串，但拒绝超长/错误类型输入
 		W[e.key] = tb
 		return f
 	end,
