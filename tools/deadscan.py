@@ -15,6 +15,11 @@ from pathlib import Path
 import re
 import sys
 
+try:
+    from .luau_lexer import LexError, tokenize
+except ImportError:  # 直接运行 python3 tools/deadscan.py
+    from luau_lexer import LexError, tokenize
+
 IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 LOCAL = re.compile(
     r"\blocal\s+(?:function\s+)?([A-Za-z_][A-Za-z0-9_]*(?:\s*,\s*[A-Za-z_][A-Za-z0-9_]*)*)"
@@ -25,74 +30,31 @@ SAVE_KEY = re.compile(r'\bsave\(\s*"([^"]+)"')
 MD_LINK = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 
 
-def clean_luau(src: str) -> str:
-    """剔除注释与字符串字面量; Luau 反引号字符串保留 `{expr}` 内的代码。"""
-    out = []
-    i, n = 0, len(src)
-    while i < n:
-        c = src[i]
-        if c == "-" and src[i : i + 2] == "--":
-            m = re.match(r"--\[(=*)\[", src[i:])
-            if m:
-                end = src.find("]" + m.group(1) + "]", i + len(m.group(0)))
-                i = n if end < 0 else end + len(m.group(1)) + 2
-                out.append(" ")
-            else:
-                end = src.find("\n", i)
-                i = n if end < 0 else end
-                out.append(" ")
-        elif c == "[":
-            m = re.match(r"\[(=*)\[", src[i:])
-            if m:
-                end = src.find("]" + m.group(1) + "]", i + len(m.group(0)))
-                i = n if end < 0 else end + len(m.group(1)) + 2
-                out.append('""')
-            else:
-                out.append(c)
-                i += 1
-        elif c in ('"', "'"):
-            q = c
-            i += 1
-            while i < n and src[i] != q:
-                i += 2 if src[i] == "\\" else 1
-            i += 1
-            out.append('""')
-        elif c == "`":
-            i += 1
-            out.append('"')
-            while i < n and src[i] != "`":
-                if src[i] == "\\":
-                    i += 2
-                elif src[i] == "{":
-                    i += 1
-                    out.append(" ")
-                    depth = 1
-                    while i < n and depth > 0:
-                        if src[i] == "{":
-                            depth += 1
-                        elif src[i] == "}":
-                            depth -= 1
-                            if depth == 0:
-                                i += 1
-                                break
-                        out.append(src[i])
-                        i += 1
-                    out.append(" ")
-                else:
-                    if src[i] == "\n":
-                        out.append("\n")
-                    i += 1
-            i += 1
-            out.append('"')
+def source_views(src: str, tokens):
+    """共享 tokenizer 生成两种视图；空白化保留换行，插值表达式仍作为代码保留。"""
+    code = list(src)
+    comment_free = list(src)
+    for token in tokens:
+        if token.kind == "comment":
+            targets = (code, comment_free)
+        elif token.kind in ("string", "string_delim"):
+            targets = (code,)
         else:
-            out.append(c)
-            i += 1
-    return "".join(out)
+            continue
+        for target in targets:
+            for i in range(token.start, token.end):
+                if target[i] not in "\\r\\n":
+                    target[i] = " "
+    return "".join(code), "".join(comment_free)
 
 
 def scan_luau(path: Path):
     raw = path.read_text(encoding="utf-8")
-    src = clean_luau(raw)
+    try:
+        tokens = tokenize(raw)
+    except LexError as exc:
+        return [(exc.line, f"Luau 词法错误: {exc}")], []
+    src, comment_free = source_views(raw, tokens)
     counts = {}
     for m in IDENT.finditer(src):
         w = m.group(0)
@@ -105,10 +67,10 @@ def scan_luau(path: Path):
             if counts.get(name, 0) <= 1 and key not in seen:
                 seen.add(key)
                 dead.append((src[: m.start()].count("\n") + 1, name))
-    reads = set(OPT_KEY.findall(raw))
-    for k1, k2 in FEAT_KEY.findall(raw):
+    reads = set(OPT_KEY.findall(comment_free))
+    for k1, k2 in FEAT_KEY.findall(comment_free):
         reads.add(k1 or k2)
-    saves = set(SAVE_KEY.findall(raw))
+    saves = set(SAVE_KEY.findall(comment_free))
     write_only = sorted(saves - reads)
     return dead, write_only
 
