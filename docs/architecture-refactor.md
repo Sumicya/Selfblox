@@ -26,7 +26,7 @@ src/
   bootstrap.luau             入口、必需服务、上下文组装、卸载出口
   core/
     capabilities.luau        执行器能力探测与安全适配
-    config.luau              schema、校验、迁移、双槽持久化
+    config.luau              schema、校验、迁移、主文件+备份文件持久化
     lifecycle.luau           资源作用域、清理栈、属性恢复登记
     hooks.luau               统一 namecall hook 与 handler 分发
     scheduler.luau           PreSimulation / PreRender / 定时任务调度
@@ -75,7 +75,7 @@ tools/
 
 集中声明每个键的类型、默认值、范围、枚举、是否持久化和迁移规则。加载时先解码，再逐键校验；非法值回退默认值并记录原因。优先级仍是 `_G.SB > 已验证持久化值 > 默认值`，但 `_G.SB` 也必须过同一 schema。为配置引入 schema 版本，并把旧版 `Selfblox.json` 作为迁移输入。
 
-持久化改为双槽：两个带 revision 与 schema version 的 JSON 槽轮流写入，加载时选择最高 revision 且校验通过的一份；新槽写坏时旧槽仍可用。首次迁移成功后再写入新槽，不因读取失败删除原文件。旧配置键清理必须由 schema 明确控制，不能只凭某次启动中“本轮读过哪些键”推断全部旧键。
+持久化采用主文件 `Selfblox.json` + 备份文件 `Selfblox.json.bak`。每次保存先把上次确认有效的快照写入备份，再写主文件；备份写失败时不覆盖主文件，主文件写失败时保留旧备份。文件根层继续保留原配置键，仅增加保留元数据 `_selfblox_schema` 与 `_selfblox_revision`，旧版无元数据 JSON 自动迁移；读取主文件失败时回退备份。发现更高 schema 版本时只读运行，避免旧脚本覆盖新配置。旧配置键清理必须由 schema 明确控制，不能只凭某次启动中“本轮读过哪些键”推断全部旧键。
 
 ### 3.5 功能注册与 UI
 
