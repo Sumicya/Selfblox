@@ -13,7 +13,7 @@ class LifecycleContractTests(unittest.TestCase):
     def test_hold_release_is_registered_in_current_scope(self):
         source = CORE.read_text(encoding="utf-8")
         self.assertIn("currentScope():defer(releaseOnClose)", source)
-        self.assertNotRegex(source, r"\\bactiveScope\\s*:")
+        self.assertNotRegex(source, r"\bactiveScope\s*:")
 
     def test_resource_registration_uses_coroutine_scope(self):
         source = CORE.read_text(encoding="utf-8")
