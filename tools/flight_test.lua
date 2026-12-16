@@ -368,7 +368,9 @@ local function patchValue(store, object, property, value)
 	local fields = store[object]
 	if not fields then fields = {}; store[object] = fields end
 	local state = fields[property]
-	if not state then state = { original = object[property], written = false }; fields[property] = state end
+	local current = object[property]
+	if not state then state = { original = current, written = false }; fields[property] = state
+	elseif state.written and current ~= state.last then state.original = current end
 	object[property] = value
 	state.last, state.written = object[property], true
 	return true
@@ -503,6 +505,11 @@ do
 	object.speed = 33 -- 游戏在补丁生效期间接管了这个属性
 	restorePatches(patches)
 	check("P2 游戏后续写入不被卸载覆盖", object.speed == 33, tostring(object.speed))
+	patchValue(patches, object, "speed", 90)
+	object.speed = 44
+	patchValue(patches, object, "speed", 120)
+	restorePatches(patches)
+	check("P3 重复应用补丁前吸收游戏的新值作为恢复基线", object.speed == 44, tostring(object.speed))
 end
 
 
