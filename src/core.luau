@@ -728,6 +728,7 @@ local C = {
 	fmt = fmt,
 	fold = fold,
 	foldHooks = foldHooks,
+	fitActivePage = fitActivePage,
 	gui = gui,
 	heldReleases = heldReleases,
 	hint = hint,
