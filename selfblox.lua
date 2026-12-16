@@ -16,7 +16,7 @@
 -- 结构:  六页各自包在 (function() ... end)(); 里。Luau 一个函数里同时在作用域内的局部变量最多 200 个, 超了整份脚本编译失败、loadstring 返回 nil (140 就是这么没菜单的);
 --        显式安装器后主块约 154 个局部; plane 安装器约 165 个 (含上下文参数), 接近 200 上限。新增 plane 逻辑优先抽成局部 helper/独立职责, 不要继续堆顶层 local; 提交前跑 tools/compilecheck.py (-O0/-O1/-O2 三档都要编得过)。
 
-local VERSION = "26.12.16.2.169" -- 单一版本来源; tools/run_*_test.py 会核对这里和 VERSION 文件一致
+local VERSION = "26.12.16.3.170" -- 单一版本来源; tools/run_*_test.py 会核对这里和 VERSION 文件一致
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -3679,14 +3679,17 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			return true
 		end
 		feature{ group = "保护",  kind = "cycle", key = "oil", save = "oil", def = "fill", cycle = { "off", "fill", "hold" },
-			text = { off = "油 关", fill = "油 补满", hold = "油 不扣" }, lit = true, set = setOil,
+			text = { off = "油 关", fill = "油 补满", hold = "油 不扣" }, lit = true, set = setOil, off = function() setOil("off") end,
 			init = function()
 				local ok, applied = pcall(setOil, F.oil or "fill")
 				if not ok or applied == false then
+					setOil("off")
+					if W.pfuel then W.pfuel(false, true) end
+					if W.pfuelHold then W.pfuelHold(false, true) end
 					if W.oil then W.oil("off", true) else F.oil = "off" end
 					toast("飞行增强未就绪: 油量模式已退回关闭")
 				end
-			end } -- 上次存的「不扣」也要在启动时真的接管; 钩子不可用时同步回退运行态与 UI
+			end } -- 启动失败回退; 卸载时先解除油量表接管并恢复原元表
 		feature{ group = "保护",  hidden = true, key = "pfuel", def = true, set = setFlight }
 		feature{ group = "保护",  hidden = true, key = "pfuelHold", set = setHold }
 	feature{ group = "保护",  key = "pguard", label = "飞机不损坏", set = setGuard, off = function() setGuard(false) end }
@@ -3706,7 +3709,13 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		end
 	end }
 	feature{ group = "保护",  kind = "text", key = "plane_status", label = "就绪 · 录制开关在志页", init = function()
-		if F.pfuel and not setFlight(true) then F.pfuel = false; if W.pfuel then W.pfuel(false, true) end end -- 无限油默认开: 开关是开着的, 存档钩子得跟着装上
+		if F.pfuel and not setFlight(true) then
+			setOil("off")
+			if W.pfuel then W.pfuel(false, true) end
+			if W.pfuelHold then W.pfuelHold(false, true) end
+			if W.oil then W.oil("off", true) end
+			toast("飞行增强未就绪: 油量模式已退回关闭")
+		end -- 默认开关要安装 hook; 失败时同步关闭油量模式并恢复接管状态
 		pcall(scan)
 	end }
 	feature{ kind = "dump", key = "plane", dump = planeLines }
