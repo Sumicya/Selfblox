@@ -95,7 +95,11 @@ do
 					if e.tick then on(e.sig == "render" and RunService.PreRender or RunService.PreSimulation, function(dt)
 						if not e.key or F[e.key] then
 							local okTick, errTick = pcall(function() withScope(featureScope, function() e.tick(dt) end) end)
-							if not okTick then warn(`[Selfblox] {(e.label or e.key)} tick: {tostring(errTick)}`) end
+							if not okTick then
+								if e.key then F[e.key] = false end
+								if e.off then pcall(e.off) end
+								warn(`[Selfblox] {(e.label or e.key)} tick: {tostring(errTick)}`)
+							end
 						end
 					end) end
 					if e.loop then spawn(function() -- 慢循环归属功能作用域; 卸载/初始化回滚时可取消
