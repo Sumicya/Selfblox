@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
--- 「动」页速度模块自测: 把 selfblox.lua 里的「动」段抠出来, 放进一个假游戏里跑 (不碰 Roblox, 不发包, 不读文件)。
+-- 「动」页速度模块自测: 把 src/features/movement.luau 的 installMovement(C) 加载到假游戏, 放进一个假游戏里跑 (不碰 Roblox, 不发包, 不读文件)。
 -- 跑法 (仓库根目录): python3 tools/run_moc_test.py [--luau /path/to/luau]
 --   runner 把下面那行占位符 (两个 @ 夹着 MOC 的注释) 换成 selfblox.lua 的「动」段 (do -- ═══ 动 … 到它自己的 end), 再用 luau 跑合并出来的临时文件。
 --   直接 luau tools/moc_test.lua 会在占位符检查那里退出。
