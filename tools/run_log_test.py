@@ -23,7 +23,7 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = os.path.join(ROOT, "selfblox.lua")
+SRC = os.path.join(ROOT, "src/features/recorder.luau")
 TPL = os.path.join(ROOT, "tools", "log_test.lua")
 MARK = "--@@LOG@@"
 START = "local function installRecorder(C) --"
@@ -53,19 +53,13 @@ def check_moved(lines):
 
 
 def log_section(text):
-    lines = text.split("\n")
-    try:
-        a = next(i for i, l in enumerate(lines) if l.startswith(START))
-    except StopIteration:
-        sys.exit("selfblox.lua 里找不到「志」段的起始行 (改了注释的话, 同步改本脚本的 START)")
-    b = next((i for i in range(a + 1, len(lines)) if lines[i] == "installRecorder(C)"), None)
-    if b is None:
-        sys.exit("selfblox.lua 里找不到「志」模块的显式安装调用")
-    if not any(l.startswith('\tfeature{ kind = "page", id = "log"') for l in lines[a + 1:b]):
-        sys.exit("「志」段里没有志页自己的页行 (feature{ kind = \"page\", id = \"log\" …)")
+    if not text.startswith("local function installRecorder(C)") or not text.rstrip().endswith("installRecorder(C)"):
+        sys.exit("src/features/recorder.luau 缺少显式上下文工厂或安装调用")
+    lines = text.splitlines()
+    if not any('feature{ kind = "page", id = "log"' in line for line in lines):
+        sys.exit("录制模块没有注册志页")
     check_moved(lines)
-    return "\n".join(lines[a + 1:b])
-
+    return text
 
 def main():
     ap = argparse.ArgumentParser()
