@@ -2280,7 +2280,7 @@
 			end
 			if called == 0 then replayOff = true; replayWhy = "处理函数全报错"; return false end
 			replayN += 1
-			task.delay(0.6, function()
+			delay(0.6, function()
 				local rose = false
 				for k, v in pairs(uiCounts(false)) do if (before[k] or 0) < v then rose = true end end
 				for k, v in pairs(lineCounts()) do if (lbefore[k] or 0) < v then rose = true end end
@@ -2333,14 +2333,14 @@
 						local ssw = sw or SHAPE_SW[v] -- 142: trigger (按住 / 松开机炮) 也算开了一炮
 						if type(v) == "string" and (FIRE[v] or not NOFIRE[v]) and ((ssw and F[ssw]) or F.wdiag) then shotWin = { till = os.clock() + SHAPE_WIN, sw = ssw, verb = v }; shotAt = os.clock() end
 						if ssw and F[ssw] then -- 167: 开火即补 (当刻一次, 0.35 秒后再补一次: 有的表是开火之后才减的)
-							task.delay(0.03, function() pcall(fireFix, ssw) end)
-							task.delay(0.35, function() pcall(fireFix, ssw) end)
+							delay(0.03, function() pcall(fireFix, ssw) end)
+							delay(0.35, function() pcall(fireFix, ssw) end)
 						end
 						if type(v) == "string" and (FIRE[v] or not NOFIRE[v]) and not shotVerb then -- 诊断开着: 这一炮之后再拍一张 (没见过的首参也当开火, 免得导弹的动词猜错)
 								if snapA and not job then
 										shotVerb = v
 										local g = diagGen
-										task.delay(0.4, function()
+										delay(0.4, function()
 												if g ~= diagGen then return end -- 这期间开关被关过 / 重开过: 这一炮不算
 											local ok, err = pcall(beginB, v)
 											if not ok then warn(`[Selfblox] 武器诊断: {tostring(err)}`) end
@@ -2664,7 +2664,7 @@
 		local hotA = {}; ownTbl[hotA] = true -- A 快照里带武器字样的表 (短的在前, 最多 25 条)
 		local function hotLine(s) return "  热 " .. s:sub(2, 280):gsub("[\1\3]", " "):gsub("\2", "=") end
 		armExpiry = function() -- 2 分钟没开火: 快照丢掉, 开关弹回关
-			task.delay(120, function()
+			delay(120, function()
 				if snapA and not job and os.clock() - snapAt > 119 then
 					snapA, attrA, shotVerb = nil, nil, nil
 					F.wdiag = false
