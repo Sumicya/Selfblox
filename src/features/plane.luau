@@ -1156,7 +1156,10 @@
 			if type(hookfunction) ~= "function" then return false end
 			local a, b = function() return 1 end, function() return 2 end
 			local ok, o = pcall(hookfunction, a, b)
-			return ok and type(o) == "function" and select(2, pcall(o)) == 1
+			if not ok or type(o) ~= "function" then return false end
+			local okCall, result = pcall(o)
+			local okRestore = pcall(hookfunction, a, o)
+			return okCall and result == 1 and okRestore
 		end
 		local HIT = { "hit", "damage", "hurt", "break", "destroy", "burn", "blast", "explode", "strike", "ignite", "detach", "sever", "overheat", "scorch", "smash", "shatter", "rupture", "inflict", "collide", "impact", "detonate" } -- 名字里带这些就算「让零件坏掉」
 		local SAFE = { "report", "summary", "card", "callout", "feed", "percent", "ratio", "share", "text", "label", "format", "color", "icon", "sound", "hud", "log", "count", "total", "info" } -- 带这些的是给界面看的, 拦了界面会炸
@@ -1259,10 +1262,14 @@
 						return o(...)
 					end)
 					if hk2 then
-						local ok, b = pcall(hookfunction, f, h)
-						if ok and type(b) == "function" then o = b else o, hk2 = f, false end
+						local ok, original = pcall(hookfunction, f, h)
+						if ok and type(original) == "function" then o = original else o, hk2 = f, false end
 					else o = f end
-					t[k] = h
+					local okSet, setErr = pcall(function() t[k] = h end)
+					if not okSet then
+						if hk2 then pcall(hookfunction, f, o) end
+						error(`无法替换 Damage.{n}: {tostring(setErr)}`)
+					end
 					local e = { t = t, k = k, f = f, h = h, o = o, hk = hk2, n = n }
 					ownTbl[e] = true
 					gHooks[#gHooks + 1] = e
@@ -1271,7 +1278,7 @@
 		end
 		local function clearHooks()
 			for _, e in ipairs(gHooks) do
-				if e.t[e.k] == e.h then e.t[e.k] = e.f end
+				pcall(function() if e.t[e.k] == e.h then e.t[e.k] = e.f end end)
 				if e.hk then pcall(hookfunction, e.f, e.o) end
 			end
 			table.clear(gHooks); table.clear(gWrapped)
@@ -1286,7 +1293,8 @@
 			if #gHooks > 0 then clearHooks() end
 			local names, hk = {}, hookOK()
 			table.clear(gSeen); table.clear(gSeenP); table.clear(gWrapped)
-			wrap(M, 1, hk, names)
+			local okWrap, wrapErr = pcall(wrap, M, 1, hk, names)
+			if not okWrap then clearHooks(); return false, `Damage 包装失败: {tostring(wrapErr)}` end
 			gModule, gModuleTable = ms, M
 			gNote(`{ms:GetFullName()}: {hk and "hookfunction + 表字段" or "只换表字段"}; {#gHooks} 个函数: {table.concat(names, ", "):sub(1, 300)}`)
 			pcall(function() -- 上值名字: 看它内部的状态叫什么 (有的环境没 debug.getupvalue)
