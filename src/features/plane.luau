@@ -1601,7 +1601,13 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		end
 		feature{ group = "保护",  kind = "cycle", key = "oil", save = "oil", def = "fill", cycle = { "off", "fill", "hold" },
 			text = { off = "油 关", fill = "油 补满", hold = "油 不扣" }, lit = true, set = setOil,
-			init = function() pcall(setOil, F.oil or "fill") end } -- 上次存的「不扣」也要在启动时真的接管
+			init = function()
+				local ok, applied = pcall(setOil, F.oil or "fill")
+				if not ok or applied == false then
+					if W.oil then W.oil("off", true) else F.oil = "off" end
+					toast("飞行增强未就绪: 油量模式已退回关闭")
+				end
+			end } -- 上次存的「不扣」也要在启动时真的接管; 钩子不可用时同步回退运行态与 UI
 		feature{ group = "保护",  hidden = true, key = "pfuel", def = true, set = setFlight }
 		feature{ group = "保护",  hidden = true, key = "pfuelHold", set = setHold }
 	feature{ group = "保护",  key = "pguard", label = "飞机不损坏", set = setGuard, off = function() setGuard(false) end }
