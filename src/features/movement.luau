@@ -1,4 +1,5 @@
-(function() -- ═════════ 动: 角色 (速度 / 飞行 / 高跳 / 旋转 / 无限跳 / 穿墙 / 夜视 / 秒互动) ═════════
+local function installMovement(C) -- ═════════ 动: 角色 (速度 / 飞行 / 高跳 / 旋转 / 无限跳 / 穿墙 / 夜视 / 秒互动) ═════════
+	local F, Lighting, ROOT, RunService, S, UIS, W, body, clock, down, feature, flat, hold, hum, lit, me, mk, num, on, ownGui, patchValue, reclipAll, restorePatches, root, save, text, ui, vp = C.F, C.Lighting, C.ROOT, C.RunService, C.S, C.UIS, C.W, C.body, C.clock, C.down, C.feature, C.flat, C.hold, C.hum, C.lit, C.me, C.mk, C.num, C.on, C.ownGui, C.patchValue, C.reclipAll, C.restorePatches, C.root, C.save, C.text, C.ui, C.vp
 	local STICK_DEAD = 0.05 -- 摇杆死区: 滤掉触屏松手尾抖, 又保住轻推灵敏度
 	local moving, nvT, stopT, lastMd = false, 0, 0, Vector3.zero
 	local pushN, tickN = 0, 0 -- 诊断: cframe 真推了几帧 / doSpeed 跑了几帧
@@ -367,5 +368,6 @@
 		-- 录明细时按 PlaceId+滑块有无去重: 避免切换商店/建造子面板就反复重写 1.3 万行 650KB 全清单 (手点写报告仍全吐)
 		return L, (if forLog then `{game.PlaceId}:{next(uiFound) ~= nil}` else nil)
 	end }
-end)();
+end
+installMovement(C)
 
