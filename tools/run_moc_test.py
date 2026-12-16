@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""跑「动」页速度模块自测: 把 selfblox.lua 的「动」段抠出来, 塞进 tools/moc_test.lua 的 --@@MOC@@, 再用 luau 跑合并出来的临时文件。
+"""跑「动」页速度模块自测: 直接加载 src/features/movement.luau 的 installMovement(C), 塞进 tools/moc_test.lua 的 --@@MOC@@, 再用 luau 跑合并出来的临时文件。
 
 用法 (仓库根目录):
     python3 tools/run_moc_test.py [--luau /path/to/luau]
