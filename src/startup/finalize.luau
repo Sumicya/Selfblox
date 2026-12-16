@@ -193,7 +193,7 @@ _G.SB_UNLOAD = function()
 	if not alive then return end -- 重入保护: 连着卸两次, 第二遍会在已经 Destroy 的 gui 上炸
 	alive = false
 	for _, release in ipairs(heldReleases) do pcall(release) end -- 按住途中卸载: 把还按着的功能松开 (闪灯循环自己看 alive)
-	for _, e in ipairs(BUILT) do if e.off then pcall(e.off) end end -- 一个功能清理炸了不能拦住其他的
+	for _, e in ipairs(BUILT) do if e.off then pcall(function() withScope(e._scope or rootScope, e.off) end) end end -- 一个功能清理炸了不能拦住其他的
 	rootScope:close() -- 连接、实例、定时任务与功能子作用域统一逆序清理
 	_G.SB_DUMP = nil -- 卸载后调它会摸到已经 Destroy 的实例: pageInfos 和各页 DUMP 都不看 alive
 	_G.SB_UNLOAD = nil
