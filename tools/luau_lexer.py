@@ -70,8 +70,8 @@ class Lexer:
             return None, None
         return match.group(0), match.group(1)
 
-    def _long_body(self, comment: bool = False) -> None:
-        start, line, column = self.index, self.line, self.column
+    def _long_body(self, comment: bool = False, token_start=None) -> None:
+        start, line, column = token_start or (self.index, self.line, self.column)
         opener, equals = self._long_open(self.index)
         if opener is None:
             raise LexError("invalid long-bracket opener", line, column)
@@ -151,8 +151,9 @@ class Lexer:
             if self.source.startswith("--", self.index):
                 opener, _ = self._long_open(self.index + 2)
                 if opener is not None:
+                    start, line, column = self.index, self.line, self.column
                     self._advance(self.index + 2)
-                    self._long_body(comment=True)
+                    self._long_body(comment=True, token_start=(start, line, column))
                 else:
                     start, line, column = self.index, self.line, self.column
                     end = self.source.find("\n", self.index)
