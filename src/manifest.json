@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "output": "selfblox.lua",
+  "assembly": "ordered-byte-concatenation",
+  "sources": [
+    "src/core.luau",
+    "src/features/movement.luau",
+    "src/features/gun.luau",
+    "src/features/weapon_status.luau",
+    "src/features/vehicles.luau",
+    "src/features/drift.luau",
+    "src/features/recorder.luau",
+    "src/features/plane.luau",
+    "src/startup/prelude.luau",
+    "src/features/hud.luau",
+    "src/startup/finalize.luau"
+  ],
+  "note": "Phase A preserves current IIFE closure boundaries for behavior preservation; explicit context injection is a later migration stage."
+}
