@@ -22,8 +22,8 @@
     },
     {
       "path": "tools/apiscan.py",
-      "why": "拿 Roblox 官方 API dump 核对 selfblox.lua 用到的类 / 属性 / 事件 / 方法 / 枚举 / 服务: Enum.X.Y、game:GetService、mk / Instance.new 的类与属性表、类型已知变量上的成员。",
-      "limit": "不做类型推断: 变量被赋过认不出的值就不查它, 类型未知的变量上的成员只在「任何类上都没有这个名字」时才列出来; Vector3 / CFrame / RaycastParams 这些数据类型不在 dump 的 Classes 里; 动态拼出来的类名 / 属性名查不到; dump 是 2026-12-01 的版本, 真机客户端版本不同时可能不一致。"
+      "why": "完整 apiscan.py 上次运行用的官方 API Dump 是 2026-12-01；2026-12-16 从 Roblox Client Tracker 提交 c35bde6d52887c25fa3f041d18dcf9dfb70428fe（提交说明 0.751.0.7511587，日期 2026-12-14）取到较新的 API-Dump.json。本轮只做 Enum / GetService / Instance.new / mk 类名子集核对：45 个枚举引用、10 个服务名、41 个 Instance.new/mk 类名引用均未发现缺项；完整 apiscan.py 尚未执行。",
+      "limit": "上述子集核对不覆盖成员属性/方法、ui() 动态类名与类型推断，不等于 apiscan.py 全量通过；目标客户端版本与 dump 不一致时仍可能不同。需在可运行 Python 的环境中执行 python3 tools/apiscan.py --api <API-Dump.json>，并保留扫描输出。"
     },
     {
       "path": "tools/log_test.lua",

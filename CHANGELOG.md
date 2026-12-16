@@ -1,3 +1,15 @@
+## 更新：记录 Roblox API Dump 新版本与部分核对范围（2026-12-16）
+
+### 原因与影响
+- 原盲区记录仍写着上次完整扫描使用 2026-12-01 API Dump，信息已过时。2026-12-16 获取到 Roblox Client Tracker 提交 `c35bde6d52887c25fa3f041d18dcf9dfb70428fe`（2026-12-14，提交说明 `0.751.0.7511587`）的 `API-Dump.json`。
+- 对当前 `selfblox.lua` 做了有限子集核对：45 个 Enum 引用、10 个 GetService 服务名、41 个 Instance.new/mk 类名引用均未发现缺项。这个结果不覆盖属性/方法、ui() 动态类名与类型推断，不能冒充完整 `apiscan.py` 通过。
+- 只更新 `tools/blindspots.json` 的限制记录与 CHANGELOG；不改脚本、版本号、API 扫描器或发布内容。
+
+### 测试与回滚
+- 验证：JSON 解析成功；本轮子集检查结果如上。完整 `python3 tools/apiscan.py --api <API-Dump.json>` 尚未运行，Luau 编译、模块自测与 Roblox 真机行为也未在本轮执行。
+- 回滚：`git revert <本提交 SHA>`；不需要强推。
+- 行数（`wc -l` 口径）：blindspots.json 108 行（改前 108 行）；新增记录明确区分已做子集核对与未做的全量扫描。
+
 # 变更记录
 
 现行决定 + 历史记录。黑历史不删，更正加新条。
