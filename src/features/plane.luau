@@ -422,6 +422,8 @@
 	local function holdKeyOff(t, k) -- 只放掉一个键 (表上别的键还接管着)
 		local h = held[t]
 		if not h or h[k] == nil then return end
+		local original = h[k]
+		pcall(rawset, t, k, original) -- 释放单个字段时先恢复原始键, 否则仍有其他键被接管时该字段会永久不可见
 		h[k] = nil
 		if next(h) == nil then
 			local mt = heldMeta[t]
