@@ -82,11 +82,16 @@ local function newScope(parent)
 end
 local rootScope = newScope()
 local activeScope = rootScope
-local function withScope(scope, fn)
+local function withinScope(scope, fn)
 	local previous = activeScope
 	activeScope = scope
 	local result = table.pack(pcall(fn))
 	activeScope = previous
+	if not result[1] then error(result[2], 0) end
+	return table.unpack(result, 2, result.n)
+end
+local function withScope(scope, fn)
+	local result = table.pack(pcall(withinScope, scope, fn))
 	if not result[1] then scope:close(); error(result[2], 0) end
 	return table.unpack(result, 2, result.n)
 end
