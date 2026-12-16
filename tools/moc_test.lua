@@ -44,7 +44,9 @@ local function patchValue(store, object, property, value)
 	local fields = store[object]
 	if not fields then fields = {}; store[object] = fields end
 	local state = fields[property]
-	if not state then state = { original = object[property], written = false }; fields[property] = state end
+	local current = object[property]
+	if not state then state = { original = current, written = false }; fields[property] = state
+	elseif state.written and current ~= state.last then state.original = current end
 	object[property] = value
 	state.last, state.written = object[property], true
 	return true
