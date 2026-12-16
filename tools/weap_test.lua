@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 -- 飞机页「武器」段自测: 把 selfblox.lua 的武器段抠出来, 放进一个假游戏里跑 (不碰 Roblox, 不发包, 不读文件)。
 -- 跑法 (仓库根目录): python3 tools/run_weap_test.py [--luau /path/to/luau]
---   runner 把下面那行占位符 (两个 @ 夹着 WEAP 的注释) 换成 selfblox.lua 里 local function installWeapons() 的函数体
+--   runner 把下面那行占位符 (两个 @ 夹着 WEAP 的注释) 换成 src/features/plane.luau 里 local function installWeapons() 的函数体
 --   (local function 那一行的下一行 → end -- ═══ 武 完 那一行的上一行), 并先核对它在文件里的位置:
 --   上一个页是 plane、下一个页是 grab、飞机段里有 weapStatus 的前向声明、end 后面跟着 installWeapons()。
 --   直接 luau tools/weap_test.lua 会在占位符检查那里退出。
