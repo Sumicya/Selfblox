@@ -1,4 +1,5 @@
-(function() -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / 机体结构 / UI 实时读数 / GC 气动表; 录制控件在志页) ═════════
+local function installPlane(C) -- ═════════ 机: Wing It 全录 (全量 Remote 收发 / 机体结构 / UI 实时读数 / GC 气动表; 录制控件在志页) ═════════
+	local F, Http, KIND, OFF, Players, RS, S, VIM, W, body, btn, clock, delay, down, drag, feature, fmt, hint, hold, idx, lit, logFns, me, mine, ncAdd, ncDel, nn, num, on, opt, ord, ownTbl, patchValue, pos, restorePatches, root, save, say, spawn, text, toast, toggle = C.F, C.Http, C.KIND, C.OFF, C.Players, C.RS, C.S, C.VIM, C.W, C.body, C.btn, C.clock, C.delay, C.down, C.drag, C.feature, C.fmt, C.hint, C.hold, C.idx, C.lit, C.logFns, C.me, C.mine, C.ncAdd, C.ncDel, C.nn, C.num, C.on, C.opt, C.ord, C.ownTbl, C.patchValue, C.pos, C.restorePatches, C.root, C.save, C.say, C.spawn, C.text, C.toast, C.toggle
 	local WING_REMOTES = { "planenet", "plane", "blueprint", "cargo", "runner", "weapon", "raid", "war", "boss", "crash", "rearm", "qops", "admin", "playerstats" }
 	local WING_PARTS = { "wing", "tailplane", "fin", "canard", "cockpit", "fuselage", "intake", "engine", "fuel", "pylon", "cone", "coupler", "aileron", "rudder", "elevator", "flap", "propeller", "rotor", "stabilizer" }
 	local GC_KEYS = { "thrust", "stall", "lift", "drag", "canard", "airspeed", "aoa", "gforce", "wing", "flap", "aileron", "elevator", "rudder", "fuel", "planenet", "blueprint", "rearm", "climb", "mach", "ryanj", "mass", "centre", "center", "tailarea", "tiptwist", "sweep", "span", "taper", "flaptravel", "incidence", "tailplane", "airbrake", "altitude", "tanks", "controls", "wings", "chord", "dihedral", "engine", "throttle", "balance", "maxthrust", "isp", "bypass", "afterburner", "drythrust", "wetthrust", "fuelburn", "airdensity", "cd0", "clmax", "stallangle", "wingarea", "aspectratio", "loadfactor", "maxg", "maxspeed", "gimbal", "vector" }
@@ -2913,5 +2914,6 @@
 		end
 	end -- ═════════ 武 完 ═════════
 	installWeapons()
-end)();
+end
+installPlane(C)
 
