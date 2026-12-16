@@ -588,7 +588,10 @@ local function inFeatureScope(e, fn, ...)
 	local scope = state and state.scope or rootScope
 	local result = table.pack(pcall(withScope, scope, fn, ...))
 	if not result[1] then
-		if e.key then F[e.key] = false; if type(W[e.key]) == "function" then W[e.key](false, true) end end
+		if e.key and e.kind ~= "cycle" then
+			F[e.key] = false
+			if type(W[e.key]) == "function" then W[e.key](false, true) end
+		end -- 循环值由 KIND.cycle 的事务回滚; false 不是合法枚举值
 		warn(`[Selfblox] {(e.label or e.key or e.kind or "feature")} callback: {tostring(result[2])}`)
 		return false
 	end
