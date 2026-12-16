@@ -1,6 +1,5 @@
 local function installFinalize(C)
-	local ACTIVE, DUMP, DUMPFILE, F, FEATURES, FEATURE_RUNTIME, Http, KIND, KNOWN, LOGFILE, NOUI, ROW, RunService, S, TS_HEAD, VERSION, W, alive, body, btn, cam0, clock, dumpKeys, fold, gui, heldReleases, hum, lit, me, mk, needsConfigMigration, num, on, opt, ord, ownTbl, persistConfig, pos, root, rootScope, row, save, saved, spawn, tabs, text, title, toast, toggle, ui, vp, withScope, withinScope = C.ACTIVE, C.DUMP, C.DUMPFILE, C.F, C.FEATURES, C.FEATURE_RUNTIME, C.Http, C.KIND, C.KNOWN, C.LOGFILE, C.NOUI, C.ROW, C.RunService, C.S, C.TS_HEAD, C.VERSION, C.W, C.alive, C.body, C.btn, C.cam0, C.clock, C.dumpKeys, C.fold, C.gui, C.heldReleases, C.hum, C.lit, C.me, C.mk, C.needsConfigMigration, C.num, C.on, C.opt, C.ord, C.ownTbl, C.persistConfig, C.pos, C.root, C.rootScope, C.row, C.save, C.saved, C.spawn, C.tabs, C.text, C.title, C.toast, C.toggle, C.ui, C.vp, C.withScope, C.withinScope
-	local opt, persistConfig, save, clock, withinScope, withScope, spawn, dumpKeys, on, mk, hum, root, lit, ord, ui, row, text, btn, toggle, num, toast, VERSION, RunService, Http, me, saved, needsConfigMigration, KNOWN, LOGFILE, DUMPFILE, alive, DUMP, rootScope, ownTbl, ROW, gui, TS_HEAD, heldReleases, cam0, vp, pos, title, body, fold, tabs, F, S, W, FEATURES, ACTIVE, KIND, NOUI = C.opt, C.persistConfig, C.save, C.clock, C.withinScope, C.withScope, C.spawn, C.dumpKeys, C.on, C.mk, C.hum, C.root, C.lit, C.ord, C.ui, C.row, C.text, C.btn, C.toggle, C.num, C.toast, C.VERSION, C.RunService, C.Http, C.me, C.saved, C.needsConfigMigration, C.KNOWN, C.LOGFILE, C.DUMPFILE, C.alive, C.DUMP, C.rootScope, C.ownTbl, C.ROW, C.gui, C.TS_HEAD, C.heldReleases, C.cam0, C.vp, C.pos, C.title, C.body, C.fold, C.tabs, C.F, C.S, C.W, C.FEATURES, C.ACTIVE, C.KIND, C.NOUI
+	local opt, persistConfig, save, clock, withinScope, withScope, spawn, dumpKeys, on, mk, hum, root, lit, ord, ui, row, text, btn, toggle, num, toast, VERSION, RunService, Http, me, saved, needsConfigMigration, KNOWN, LOGFILE, DUMPFILE, alive, DUMP, rootScope, ownTbl, ROW, gui, TS_HEAD, heldReleases, cam0, vp, pos, title, body, fold, tabs, F, S, W, FEATURES, ACTIVE, FEATURE_RUNTIME, KIND, NOUI, C = C.opt, C.persistConfig, C.save, C.clock, C.withinScope, C.withScope, C.spawn, C.dumpKeys, C.on, C.mk, C.hum, C.root, C.lit, C.ord, C.ui, C.row, C.text, C.btn, C.toggle, C.num, C.toast, C.VERSION, C.RunService, C.Http, C.me, C.saved, C.needsConfigMigration, C.KNOWN, C.LOGFILE, C.DUMPFILE, C.alive, C.DUMP, C.rootScope, C.ownTbl, C.ROW, C.gui, C.TS_HEAD, C.heldReleases, C.cam0, C.vp, C.pos, C.title, C.body, C.fold, C.tabs, C.F, C.S, C.W, C.FEATURES, C.ACTIVE, C.FEATURE_RUNTIME, C.KIND, C.NOUI, C.C
 for _, e in ipairs(FEATURES) do if e.kind == "page" and wanted(e.id) then ACTIVE[#ACTIVE + 1] = e end end
 local pages, tabBtns, BUILT, FAILED = {}, {}, {}, {}
 local activePage
@@ -111,9 +110,9 @@ do
 						end)
 					end
 					if e.loop then spawn(function() -- 慢循环归属功能作用域; 卸载/初始化回滚时可取消
-						while alive and not featureScope.closed do
+						while alive.value and not featureScope.closed do
 							task.wait(type(e.every) == "function" and e.every() or e.every or 1)
-							if alive and not featureScope.closed and (not e.key or F[e.key]) then
+							if alive.value and not featureScope.closed and (not e.key or F[e.key]) then
 								local ok2, err2 = pcall(function() return withinScope(featureScope, e.loop) end)
 								if not ok2 then if e.onerr then e.onerr(err2) else warn(`[Selfblox] {(e.label or e.key)}: {tostring(err2)}`) end end
 							end
@@ -148,7 +147,7 @@ do -- 旧版本留在 Selfblox.json 里本版不读不写的键: 清一次, 有�
 	if stale > 0 or needsConfigMigration then persistConfig() end
 end
 
-pageInfos = function() -- 各页状态, 一页一行 (给日志 / 诊断快照用): 清单行按 开关=值 生成, info() 追加
+runtimeHooks.pageInfos = function() -- 各页状态, 一页一行 (给日志 / 诊断快照用): 清单行按 开关=值 生成, info() 追加
 	local o = {}
 	for _, p in ipairs(ACTIVE) do
 		local ok, v = pcall(function()
@@ -185,7 +184,7 @@ local function dumpLines()
 	if isfile and isfile(LOGFILE) and readfile then local okr, t = pcall(readfile, LOGFILE); if okr and type(t) == "string" then L[#L + 1] = "-- 日志尾部"; L[#L + 1] = t:sub(-1500) end end
 	return L
 end
-dumpNow = function()
+runtimeHooks.dumpNow = function()
 	local txt = table.concat(dumpLines(), "\n")
 	local savedOk = false
 	if writefile then
@@ -196,11 +195,11 @@ dumpNow = function()
 	if setclipboard then pcall(setclipboard, txt) end
 	toast(`诊断 {#txt} 字节` .. (if savedOk then ` → {DUMPFILE} / 剪贴板` else "（文件写入失败）"))
 end
-_G.SB_DUMP = dumpNow
+_G.SB_DUMP = runtimeHooks.dumpNow
 
 _G.SB_UNLOAD = function()
-	if not alive then return end -- 重入保护: 连着卸两次, 第二遍会在已经 Destroy 的 gui 上炸
-	alive = false
+	if not alive.value then return end -- 重入保护: 连着卸两次, 第二遍会在已经 Destroy 的 gui 上炸
+	alive.value = false
 	for _, release in ipairs(heldReleases) do pcall(release) end -- 按住途中卸载: 把还按着的功能松开 (闪灯循环自己看 alive)
 	for _, e in ipairs(BUILT) do if e.off then local runtime = FEATURE_RUNTIME[e]; pcall(function() withScope(runtime and runtime.scope or rootScope, e.off) end) end end -- 一个功能清理炸了不能拦住其他的
 	rootScope:close() -- 连接、实例、定时任务与功能子作用域统一逆序清理
