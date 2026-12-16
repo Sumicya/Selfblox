@@ -1,8 +1,9 @@
 (function() -- ═════════ 车: 载具 (坐着 = 控制座位所在装配体; 没坐 = 准星"换车"锁定 / 自动绑最近的空座位) ═════════
 	S.turncap, S.hornkey, S.carmaxstuds, S.carswap = opt("turncap", 1), opt("hornkey", "H"), opt("carmaxstuds", 150), opt("carswap", true) -- 只读配置 (没有面板控件): maxstuds = 装配体外径超过这个数就不当成车
-	local picked, pickSeat, pickPath, autoPick, curSeat, curMax, att, vf, lv, clipCar, lastCar, lastAnch
+	local picked, pickSeat, pickPath, autoPick, curSeat, att, vf, lv, clipCar, lastCar, lastAnch
 	local target, statT, autoT, swapT, brakeArmed = 0, 0, 0, 0, false
-	local lamps, lampSaved, col = {}, setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
+	local lamps, lampSaved = {}, setmetatable({}, { __mode = "k" })
+	local lampPatches, seatPatches, col = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
 	local lampGen = 0 -- 闪灯按住循环的代号: 松手/卸载时让旧循环当场作废
 	local rp = RaycastParams.new()
 	rp.FilterType = Enum.RaycastFilterType.Exclude
@@ -115,9 +116,13 @@
 			end
 			if not full and #fresh > 0 then rejudge() end
 		end
-		for _, d in ipairs(clipList) do if d.Parent and d.CanCollide and (full or not clipKeep[d]) then col[d] = true; d.CanCollide = false end end
+		for _, d in ipairs(clipList) do if d.Parent and d.CanCollide and (full or not clipKeep[d]) then patchValue(col, d, "CanCollide", false) end end
 	end
-	local function dropLamps() for _, l in ipairs(lamps) do if lampSaved[l] ~= nil then l.Enabled = lampSaved[l] else l:Destroy() end end; table.clear(lamps) end
+	local function dropLamps()
+		restorePatches(lampPatches)
+		for _, l in ipairs(lamps) do if lampSaved[l] == nil then l:Destroy() end end
+		table.clear(lamps); table.clear(lampSaved)
+	end
 	local function asm(p) return p:GetConnectedParts(true) end -- 本车装配体的所有部件 (不是整个 Model 容器, 免得动到别人的车)
 	local function setLamps(v)
 		local p = part()
@@ -126,7 +131,7 @@
 		if v and #lamps == 0 then
 			for _, d in ipairs(asm(p)) do -- 先接车自己带的灯 (SpotLight/PointLight/SurfaceLight)
 				if not mine(d) then
-					for _, c in ipairs(d:GetChildren()) do if c:IsA("Light") then lampSaved[c] = c.Enabled; lamps[#lamps + 1] = c end end
+					for _, c in ipairs(d:GetChildren()) do if c:IsA("Light") then lampSaved[c] = true; lamps[#lamps + 1] = c end end
 				end
 			end
 			if #lamps == 0 then -- 车上本来没灯: 装到车头/车尾部件上, 不装座位; 车头朝向和车相反就照背面
@@ -147,7 +152,7 @@
 				lamps[2] = mk("SpotLight", { Name = "SB_Tail", Brightness = 8, Range = 80, Angle = 75, Face = hf == Enum.NormalId.Front and Enum.NormalId.Back or Enum.NormalId.Front, Color = Color3.fromRGB(255, 40, 40) }, tail)
 			end
 		end
-		for _, l in ipairs(lamps) do l.Enabled = v end
+		for _, l in ipairs(lamps) do if lampSaved[l] then patchValue(lampPatches, l, "Enabled", v) else l.Enabled = v end end
 	end
 	local okHorn, HORN = pcall(function() return Enum.KeyCode[S.hornkey] end) -- 存档里 hornkey 大小写写错时 Enum 索引直接抛错; horn 在卸载路径上, 不能让它炸
 	if not okHorn or not HORN then HORN = Enum.KeyCode.H end
@@ -267,9 +272,9 @@
 	local function syncVehicle() -- 座位限速接管、自动绑车、锚定件改绑、状态提示与诊断快照缓存
 		local s = seat()
 		if s ~= curSeat then -- 换座: 还原旧座限速, 新座解限速, 灯重挂
-			if curSeat and curMax then curSeat.MaxSpeed = curMax end
-			curSeat, curMax = s, s and s:IsA("VehicleSeat") and s.MaxSpeed or nil
-			if curMax then s.MaxSpeed = math.huge end
+			restorePatches(seatPatches)
+			curSeat = s
+			if s and s:IsA("VehicleSeat") then patchValue(seatPatches, s, "MaxSpeed", math.huge) end
 			dropLamps()
 			if F.lamp then setLamps(true) end
 		end
@@ -421,7 +426,7 @@
 		end
 		return `抓地={S.grip}/转向={S.turn}/过弯上限={S.turncap} 部件=-{seatInfo(nil)} 定速={tostring(F.cruise)}@{math.floor(target)} 飞车={tostring(F.cfly)} 穿墙={tostring(F.carclip)} 全穿={tostring((F.carclip and F.clipmode == "all"))} 急刹={tostring(F.brake)}{holdInfo()}`
 	end
-	local function carStop() brakeArmed = false; detach(); reclip(); dropLamps(); horn(false); if curSeat and curMax then curSeat.MaxSpeed = curMax end end
+	local function carStop() brakeArmed = false; detach(); reclip(); dropLamps(); restorePatches(seatPatches); curSeat = nil; horn(false) end
 	feature{ kind = "page", id = "sibs", tab = "车", info = carInfo }
 	feature{ group = "驾驶",  kind = "num", w = 0.5, key = "acc", def = 500, label = "加速" }
 	feature{ group = "驾驶",  kind = "num", w = 0.5, key = "carfly", def = 60, label = "飞速" }
