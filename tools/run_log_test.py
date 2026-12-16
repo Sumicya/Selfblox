@@ -26,7 +26,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "src/features/recorder.luau")
 TPL = os.path.join(ROOT, "tools", "log_test.lua")
 MARK = "--@@LOG@@"
-START = "local function installRecorder(C) --"
 PAGE = re.compile(r'\s*feature\{ kind = "page", id = "(\w+)"')
 FEAT = re.compile(r'\s*feature\{(.*)')
 LABEL = re.compile(r'label = "([^"]*)"')
