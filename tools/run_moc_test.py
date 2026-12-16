@@ -25,7 +25,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "selfblox.lua")
 TPL = os.path.join(ROOT, "tools", "moc_test.lua")
 MARK = "--@@MOC@@"
-START = "(function() -- ═════════ 动: 角色"
+START = "local function installMovement(C) --"
 
 
 def moc_section(text):
@@ -34,9 +34,9 @@ def moc_section(text):
         a = next(i for i, l in enumerate(lines) if l.startswith(START))
     except StopIteration:
         sys.exit("selfblox.lua 里找不到「动」段的起始行 (改了注释的话, 同步改本脚本的 START)")
-    b = next((i for i in range(a + 1, len(lines)) if lines[i] == "end)();"), None)
+    b = next((i for i in range(a + 1, len(lines)) if lines[i] == "installMovement(C)"), None)
     if b is None:
-        sys.exit("selfblox.lua 里找不到「动」段自己的收尾行 (顶格的一行 end)();)")
+        sys.exit("selfblox.lua 里找不到「动」模块的显式安装调用")
     return "\n".join(lines[a + 1:b])
 
 
