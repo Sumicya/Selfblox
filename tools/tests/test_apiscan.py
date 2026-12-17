@@ -75,6 +75,14 @@ class ApiScanCliTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("推断类型 MissingClass", result.stdout)
 
+    def test_colon_calls_require_function_members(self):
+        result = self.run_scan(
+            'local ws = game:GetService("Workspace")\\n'
+            'local bad = ws:CurrentCamera()\\n'
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("ws:CurrentCamera 是 Property, 不是方法", result.stdout)
+
     def test_conflicting_reassignments_disable_member_type_inference(self):
         result = self.run_scan(
             'local p = mk("Part")\n'
