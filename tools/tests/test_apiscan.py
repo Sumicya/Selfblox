@@ -77,8 +77,8 @@ class ApiScanCliTests(unittest.TestCase):
 
     def test_colon_calls_require_function_members(self):
         result = self.run_scan(
-            'local ws = game:GetService("Workspace")\\n'
-            'local bad = ws:CurrentCamera()\\n'
+            'local ws = game:GetService("Workspace")\n'
+            'local bad = ws:CurrentCamera()\n'
         )
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("ws:CurrentCamera 是 Property, 不是方法", result.stdout)
