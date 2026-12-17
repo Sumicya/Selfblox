@@ -64,6 +64,9 @@ def scan_config_keys(tokens):
         if (token.text == "key" and nxt and nxt.text == "="
                 and arg and arg.kind == "string"):
             reads.add(arg.value)
+        if (token.text == "save" and nxt and nxt.text == "="
+                and arg and arg.kind == "string"):
+            saves.add(arg.value)
         if (token.text == "num" and nxt and nxt.text == "="
                 and arg and arg.text == "{"):
             first = code[i + 3] if i + 3 < len(code) else None

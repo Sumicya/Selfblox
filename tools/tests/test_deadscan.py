@@ -46,6 +46,12 @@ class DeadscanLexicalViewTests(unittest.TestCase):
         self.assertEqual(reads, {"real"})
         self.assertEqual(saves, {"real"})
 
+    def test_feature_registration_save_field_is_a_write(self):
+        source = 'feature{ kind = "cycle", key = "pchan", save = "pchan" }'
+        reads, saves = scan_config_keys(tokenize(source))
+        self.assertIn("pchan", reads)
+        self.assertIn("pchan", saves)
+
     def test_config_keys_scan_interpolation_code(self):
         source = 'local s = `{opt("live")}`'
         reads, saves = scan_config_keys(tokenize(source))
