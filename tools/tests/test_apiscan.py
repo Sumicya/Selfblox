@@ -24,6 +24,7 @@ class ApiScanCliTests(unittest.TestCase):
                 ]},
                 {"Name": "Part", "Superclass": "Instance", "Tags": [], "Members": [
                     {"Name": "Position", "MemberType": "Property"},
+                    {"Name": "Size", "MemberType": "Property"},
                 ]},
                 {"Name": "DataModel", "Superclass": "Instance", "Tags": [], "Members": [
                     {"Name": "GetService", "MemberType": "Function"},
