@@ -57,26 +57,26 @@ _G.SB = { spd = 60, flyspd = 120, hornkey = "H", only = { "moc", "gun", "sibs" }
 
 ## 从哪下
 
-当前最新代码位于分支 `refactor/2026-12-16`（尚未合入 `main`），拉取并保存到手机目录 `/storage/emulated/0/Download`：
+当前最新代码位于 `main` 分支，拉取并保存到手机目录 `/storage/emulated/0/Download`：
 
 ```bash
-curl -fL "https://raw.githubusercontent.com/Sumicya/Selfblox/refactor/2026-12-16/selfblox.lua" -o "/storage/emulated/0/Download/selfblox.lua" && ls -l "/storage/emulated/0/Download/selfblox.lua"
+curl -fL "https://raw.githubusercontent.com/Sumicya/Selfblox/main/selfblox.lua" -o "/storage/emulated/0/Download/selfblox.lua" && ls -l "/storage/emulated/0/Download/selfblox.lua"
 ```
 
 ## 怎么装
 
 ### 在线加载
 
-在 Delta 执行器内直接运行当前分支最新脚本：
+在 Delta 执行器内直接运行main 分支最新脚本：
 
 ```lua
-loadstring(game:HttpGet("https://raw.githubusercontent.com/Sumicya/Selfblox/refactor/2026-12-16/selfblox.lua"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/Sumicya/Selfblox/main/selfblox.lua"))()
 ```
 
 没菜单时用下面这段代替：编译不过会把原因和实际拿到的字节数打到 Roblox 控制台。
 
 ```lua
-local s = game:HttpGet("https://raw.githubusercontent.com/Sumicya/Selfblox/refactor/2026-12-16/selfblox.lua")
+local s = game:HttpGet("https://raw.githubusercontent.com/Sumicya/Selfblox/main/selfblox.lua")
 local f, e = loadstring(s)
 if not f then warn(("[Selfblox] 编译失败: %s（拿到 %d 字节）"):format(tostring(e), #s)) return end
 f()
