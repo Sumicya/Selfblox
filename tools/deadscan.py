@@ -40,7 +40,7 @@ def source_views(src: str, tokens):
             continue
         for target in targets:
             for i in range(token.start, token.end):
-                if target[i] not in "\\r\\n":
+                if target[i] not in "\r\n":
                     target[i] = " "
     return "".join(code), "".join(comment_free)
 
