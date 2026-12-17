@@ -17,7 +17,7 @@ class BuildTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "VERSION mismatch"):
             verify_version(b'local VERSION = "stale"')
         with self.assertRaisesRegex(ValueError, "exactly one"):
-            verify_version(b'local VERSION = "one"\\nlocal VERSION = "two"')
+            verify_version(b'local VERSION = "one"\nlocal VERSION = "two"')
 
     def test_generated_runtime_matches_ordered_sources(self):
         result = subprocess.run(
