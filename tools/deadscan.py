@@ -45,6 +45,32 @@ def source_views(src: str, tokens):
     return "".join(code), "".join(comment_free)
 
 
+
+def scan_config_keys(tokens):
+    """从词法 token 中识别配置读写；字符串内容本身绝不作为代码扫描。"""
+    code = [
+        token for token in tokens
+        if token.kind not in ("comment", "string_delim", "eof")
+    ]
+    reads, saves = set(), set()
+    for i, token in enumerate(code):
+        if token.kind != "id":
+            continue
+        nxt = code[i + 1] if i + 1 < len(code) else None
+        arg = code[i + 2] if i + 2 < len(code) else None
+        if (token.text in ("opt", "save") and nxt and nxt.text == "("
+                and arg and arg.kind == "string"):
+            (reads if token.text == "opt" else saves).add(arg.value)
+        if (token.text == "key" and nxt and nxt.text == "="
+                and arg and arg.kind == "string"):
+            reads.add(arg.value)
+        if (token.text == "num" and nxt and nxt.text == "="
+                and arg and arg.text == "{"):
+            first = code[i + 3] if i + 3 < len(code) else None
+            if first and first.kind == "string":
+                reads.add(first.value)
+    return reads, saves
+
 def scan_luau(path: Path):
     raw = path.read_text(encoding="utf-8")
     try:
