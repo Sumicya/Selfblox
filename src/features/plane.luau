@@ -400,7 +400,17 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			__newindex = function(tt, key, val)
 				local cur = h[key]
 				if cur ~= nil then
-					if type(val) == "number" and val > cur then h[key] = val end
+					if type(val) == "number" then
+						if val > cur then h[key] = val end
+					else -- 非数字写入/删除意味着游戏已换字段: 放弃接管并保留外部写入
+						h[key] = nil
+						rawset(tt, key, val)
+						if next(h) == nil then
+							local currentMeta = heldMeta[tt]
+						held[tt], heldMeta[tt] = nil, nil
+							if currentMeta and getmetatable(tt) == currentMeta then pcall(setmetatable, tt, nil) end
+						end
+					end
 					return
 				end
 				rawset(tt, key, val)
