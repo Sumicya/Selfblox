@@ -42,6 +42,13 @@ class ApiScanCliTests(unittest.TestCase):
                 cwd=ROOT, text=True, capture_output=True, check=False,
             )
 
+    def test_importing_scanner_has_no_cli_side_effects(self):
+        result = subprocess.run(
+            [sys.executable, "-c", "import tools.apiscan"],
+            cwd=ROOT, text=True, capture_output=True, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_valid_service_instance_property_and_enum(self):
         result = self.run_scan(
             'local ws = game:GetService("Workspace")\n'
