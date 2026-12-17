@@ -58,8 +58,10 @@ def scan_config_keys(tokens):
             continue
         nxt = code[i + 1] if i + 1 < len(code) else None
         arg = code[i + 2] if i + 2 < len(code) else None
+        after_arg = code[i + 3] if i + 3 < len(code) else None
         if (token.text in ("opt", "save") and nxt and nxt.text == "("
-                and arg and arg.kind == "string"):
+                and arg and arg.kind == "string"
+                and after_arg and after_arg.text in (",", ")")):
             (reads if token.text == "opt" else saves).add(arg.value)
         if (token.text == "key" and nxt and nxt.text == "="
                 and arg and arg.kind == "string"):

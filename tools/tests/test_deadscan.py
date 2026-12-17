@@ -46,6 +46,12 @@ class DeadscanLexicalViewTests(unittest.TestCase):
         self.assertEqual(reads, {"real"})
         self.assertEqual(saves, {"real"})
 
+    def test_dynamic_config_keys_are_not_treated_as_static(self):
+        source = 'save("prefix" .. suffix, 1); local x = opt("prefix" .. suffix)'
+        reads, saves = scan_config_keys(tokenize(source))
+        self.assertEqual(reads, set())
+        self.assertEqual(saves, set())
+
     def test_feature_registration_save_field_is_a_write(self):
         source = 'feature{ kind = "cycle", key = "pchan", save = "pchan" }'
         reads, saves = scan_config_keys(tokenize(source))
