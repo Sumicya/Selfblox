@@ -105,6 +105,18 @@ varmap = {"workspace": "Workspace", "game": "DataModel", "me": "Player", "Lighti
 unknown = set()
 
 
+def record_type(name, cls):
+    """只保留无冲突的静态类型; 重赋不同类型或未知值时放弃成员推断。"""
+    if cls is None:
+        unknown.add(name)
+        return
+    previous = varmap.get(name)
+    if previous is not None and previous != cls:
+        unknown.add(name)
+        return
+    varmap.setdefault(name, cls)
+
+
 def infer(k):
     """从 toks[k] 开始的表达式推断类型; 认不出返回 (None, k)。"""
     if is_id(k, "game") and is_op(k + 1, ":") and is_id(k + 2, "GetService") and is_op(k + 3, "(") and toks[k + 4][0] == "str":
@@ -133,10 +145,7 @@ for k, (kind, text, line) in enumerate(toks):
         continue
     if is_op(k + 1, "=") and not is_op(k + 2, "="):
         cls, _ = infer(k + 2)
-        if cls is None:
-            unknown.add(text)
-        else:
-            varmap.setdefault(text, cls)
+        record_type(text, cls)
     elif is_id(k - 1, "local") and not is_op(k + 1, "="):  # local a, b, c = expr
         j, names = k, [text]
         while is_op(j + 1, ",") and toks[j + 2][0] == "id":
@@ -144,10 +153,7 @@ for k, (kind, text, line) in enumerate(toks):
             j += 2
         cls = infer(j + 2)[0] if is_op(j + 1, "=") else None
         for nm in names:
-            if cls is None:
-                unknown.add(nm)
-            else:
-                varmap.setdefault(nm, cls)
+            record_type(nm, cls)
 for nm in unknown:
     varmap.pop(nm, None)
 
