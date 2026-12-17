@@ -29,16 +29,16 @@ class DeadscanLexicalViewTests(unittest.TestCase):
         self.assertEqual(code.count("\n"), source.count("\n"))
 
     def test_masking_preserves_exact_lf_and_crlf_positions(self):
-        for newline in ("\\n", "\\r\\n"):
+        for newline in ("\n", "\r\n"):
             source = (
                 'local hidden = "quoted text" -- comment' + newline
                 + 'local live = 1' + newline
                 + 'print(live)' + newline
             )
             code, comment_free = source_views(source, tokenize(source))
-            expected = [i for i, char in enumerate(source) if char in "\\r\\n"]
-            self.assertEqual([i for i, char in enumerate(code) if char in "\\r\\n"], expected)
-            self.assertEqual([i for i, char in enumerate(comment_free) if char in "\\r\\n"], expected)
+            expected = [i for i, char in enumerate(source) if char in "\r\n"]
+            self.assertEqual([i for i, char in enumerate(code) if char in "\r\n"], expected)
+            self.assertEqual([i for i, char in enumerate(comment_free) if char in "\r\n"], expected)
             self.assertEqual(len(code), len(source))
             self.assertEqual(len(comment_free), len(source))
 
