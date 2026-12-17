@@ -83,6 +83,15 @@ class ApiScanCliTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("ws:CurrentCamera 是 Property, 不是方法", result.stdout)
 
+    def test_table_field_names_do_not_pollute_variable_types(self):
+        result = self.run_scan(
+            'local config = { p = mk("Part") }\n'
+            'local p = game:GetService("Workspace")\n'
+            'local bad = p.Size\n'
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("p (Workspace) 没有成员 Size", result.stdout)
+
     def test_conflicting_reassignments_disable_member_type_inference(self):
         result = self.run_scan(
             'local p = mk("Part")\n'
