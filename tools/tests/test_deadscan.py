@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from tools.deadscan import source_views
+from tools.deadscan import scan_config_keys, source_views
 from tools.luau_lexer import tokenize
 
 
@@ -34,6 +34,22 @@ class DeadscanLexicalViewTests(unittest.TestCase):
         self.assertIn("SmoothPlastic", code)
         self.assertNotIn("literal", code)
         self.assertNotIn("tail", code)
+
+    def test_config_keys_ignore_string_literal_contents(self):
+        source = (
+            'local note = \'save("ghost", 1) opt("ghost") key = "ghost" num = {"ghost"}\'\n'
+            'local a = opt("real")\n'
+            'save("real", 1)\n'
+        )
+        reads, saves = scan_config_keys(tokenize(source))
+        self.assertEqual(reads, {"real"})
+        self.assertEqual(saves, {"real"})
+
+    def test_config_keys_scan_interpolation_code(self):
+        source = 'local s = `{opt("live")}`'
+        reads, saves = scan_config_keys(tokenize(source))
+        self.assertEqual(reads, {"live"})
+        self.assertEqual(saves, set())
 
     def test_comments_inside_interpolation_are_masked(self):
         source = 'local s = `{Enum.Material.SmoothPlastic -- fakeMember\n + 1}`'

@@ -24,9 +24,6 @@ IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 LOCAL = re.compile(
     r"\blocal\s+(?:function\s+)?([A-Za-z_][A-Za-z0-9_]*(?:\s*,\s*[A-Za-z_][A-Za-z0-9_]*)*)"
 )
-OPT_KEY = re.compile(r'\bopt\(\s*"([^"]+)"')
-FEAT_KEY = re.compile(r'\bkey\s*=\s*"([^"]+)"|\bnum\s*=\s*\{\s*"([^"]+)"')
-SAVE_KEY = re.compile(r'\bsave\(\s*"([^"]+)"')
 MD_LINK = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 
 
@@ -54,7 +51,7 @@ def scan_luau(path: Path):
         tokens = tokenize(raw)
     except LexError as exc:
         return [(exc.line, f"Luau 词法错误: {exc}")], []
-    src, comment_free = source_views(raw, tokens)
+    src, _ = source_views(raw, tokens)
     counts = {}
     for m in IDENT.finditer(src):
         w = m.group(0)
