@@ -176,8 +176,12 @@ def table_keys(k):
     return keys, j
 
 
+def member_types(cls, name):
+    return {kind for (member, kind) in M[cls] if member == name}
+
+
 def has_member(cls, name):
-    return any(m == name for (m, _) in M[cls])
+    return bool(member_types(cls, name))
 
 
 global_unknown = collections.defaultdict(list)
@@ -226,6 +230,9 @@ while k < len(toks):
             elif not has_member(cls, mem):
                 have = sorted({t for (m, t) in M[cls] if m == mem})
                 bad(line, "%s (%s) 没有成员 %s%s" % (text, cls, mem, (" (它在别的类上是 %s)" % "/".join(have)) if have else ""))
+            elif is_op(k + 1, ":") and "Function" not in member_types(cls, mem):
+                kinds = "/".join(sorted(member_types(cls, mem)))
+                bad(line, "%s:%s 是 %s, 不是方法" % (text, mem, kinds))
             k += 3
             continue
         if (is_op(k + 1, ".") or is_op(k + 1, ":")) and toks[k + 2][0] == "id" and re.match(r"^[A-Z]", toks[k + 2][1]) and toks[k + 2][1] not in ALL:
