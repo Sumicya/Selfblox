@@ -28,6 +28,25 @@ class DeadscanLexicalViewTests(unittest.TestCase):
         self.assertIn("hiddenIdentifier", comment_free)
         self.assertEqual(code.count("\n"), source.count("\n"))
 
+    def test_masking_preserves_exact_lf_and_crlf_positions(self):
+        for newline in ("\\n", "\\r\\n"):
+            source = (
+                'local hidden = "quoted\\ntext" -- comment\\n'
+                'local live = 1' + newline
+                'print(live)' + newline
+            )
+            code, comment_free = source_views(source, tokenize(source))
+            self.assertEqual(
+                [i for i, char in enumerate(code) if char in "\\r\\n"],
+                [i for i, char in enumerate(source) if char in "\\r\\n"],
+            )
+            self.assertEqual(
+                [i for i, char in enumerate(comment_free) if char in "\\r\\n"],
+                [i for i, char in enumerate(source) if char in "\\r\\n"],
+            )
+            self.assertEqual(len(code), len(source))
+            self.assertEqual(len(comment_free), len(source))
+
     def test_interpolation_expression_remains_code(self):
         source = 'local s = `literal {Enum.Material.SmoothPlastic} tail`'
         code, _ = source_views(source, tokenize(source))
