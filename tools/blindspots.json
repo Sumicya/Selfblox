@@ -34,8 +34,8 @@
   "deferred": [
     {
       "path": "selfblox.lua",
-      "why": "26.12.16.1.168 完成显式 C 上下文、功能运行态隔离、属性补丁所有权恢复和飞机 Damage 包装回滚；本轮无法在容器克隆仓库或运行 Luau，因此这些改动尚未通过 Python unittest、Luau O0/O1/O2、完整 API 扫描与 Delta 真机验收。",
-      "limit": "源码与 manifest 生成文件字节一致只能证明打包正确，不能证明 Luau 语法、Roblox API 或执行器行为正确。合并 main 前必须在可运行工作树执行全部工具检查，并在 Delta 真机验证重复加载、卸载、角色重生、穿墙恢复、载具灯光/座椅恢复、飞机换机和 Damage hook。"
+      "why": "26.12.16.1.168 完成显式 C 上下文、功能运行态隔离、属性补丁所有权恢复和飞机 Damage 包装回滚；本轮无法在容器克隆仓库或运行 Luau，因此这些改动尚未通过 Python unittest、Luau O0/O1/O2、完整 API 扫描与 Delta 真机验收。 本轮在审查功能注册器时发现 cycle schema 条件缺少 end，已在 26.12.17.1.173 修复并同步源码；该修复尚未经过 Luau 编译与 run_layout_test.py 执行。",
+      "limit": "源码与 manifest 生成文件字节一致只能证明打包正确，不能证明 Luau 语法、Roblox API 或执行器行为正确。合并 main 前必须在可运行工作树执行全部工具检查，并在 Delta 真机验证重复加载、卸载、角色重生、穿墙恢复、载具灯光/座椅恢复、飞机换机和 Damage hook。 注册器控制流修复仍需在有 Luau 工具链的工作树执行布局测试与 -O0/-O1/-O2 编译后才能确认。"
     },
     {
       "path": "selfblox.lua",
