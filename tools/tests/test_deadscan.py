@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from tools.deadscan import scan_config_keys, source_views
+from tools.deadscan import scan_config_keys, scan_luau, source_views
 from tools.luau_lexer import tokenize
 
 
@@ -50,6 +51,16 @@ class DeadscanLexicalViewTests(unittest.TestCase):
         reads, saves = scan_config_keys(tokenize(source))
         self.assertEqual(reads, {"live"})
         self.assertEqual(saves, set())
+
+    def test_lexical_error_is_reported_as_diagnostic_not_dead_local(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "broken.luau"
+            path.write_text('local x = "unterminated', encoding="utf-8")
+            dead, writes = scan_luau(path)
+        self.assertEqual(writes, [])
+        self.assertEqual(len(dead), 1)
+        self.assertIn("Luau 词法错误:", dead[0][1])
+        self.assertNotIn("疑似死码", dead[0][1])
 
     def test_comments_inside_interpolation_are_masked(self):
         source = 'local s = `{Enum.Material.SmoothPlastic -- fakeMember\n + 1}`'

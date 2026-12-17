@@ -180,7 +180,10 @@ def main() -> int:
     for p in paths:
         dead, write_only = scan_luau(p)
         for line, name in dead:
-            print(f"{p}:{line}: 疑似死码 local {name}")
+            if name.startswith("Luau 词法错误: "):
+                print(f"{p}:{line}: {name}")
+            else:
+                print(f"{p}:{line}: 疑似死码 local {name}")
             bad += 1
         for key in write_only:
             print(f"{p}: 只写不读配置键 save(\"{key}\")")
