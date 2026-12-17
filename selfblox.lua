@@ -16,7 +16,7 @@
 -- 结构:  六页各自包在 (function() ... end)(); 里。Luau 一个函数里同时在作用域内的局部变量最多 200 个, 超了整份脚本编译失败、loadstring 返回 nil (140 就是这么没菜单的);
 --        显式安装器后主块约 154 个局部; plane 安装器约 165 个 (含上下文参数), 接近 200 上限。新增 plane 逻辑优先抽成局部 helper/独立职责, 不要继续堆顶层 local; 提交前跑 tools/compilecheck.py (-O0/-O1/-O2 三档都要编得过)。
 
-local VERSION = "26.12.17.1.173" -- 单一版本来源; tools/run_*_test.py 会核对这里和 VERSION 文件一致
+local VERSION = "26.12.17.2.174" -- 单一版本来源; tools/run_*_test.py 会核对这里和 VERSION 文件一致
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -590,6 +590,10 @@ local function feature(definition)
 	FEATURES[#FEATURES + 1] = e
 	if n then feature({ kind = "num", key = n[1], def = n[2], label = n.label, group = e.group, w = e.w, bare = true }) end
 end
+local function featureFailed(e)
+	local state = FEATURE_RUNTIME[e]
+	return state ~= nil and state.failed == true
+end
 local function cleanupFeature(e)
 	if not e.off then return end
 	local state = FEATURE_RUNTIME[e]
@@ -597,9 +601,11 @@ local function cleanupFeature(e)
 end
 local function inFeatureScope(e, fn, ...)
 	local state = FEATURE_RUNTIME[e]
+	if state and state.failed then return false, true end
 	local scope = state and state.scope or rootScope
 	local result = table.pack(pcall(withinScope, scope, fn, ...))
 	if not result[1] then
+		if state then state.failed = true end
 		cleanupFeature(e)
 		scope:close()
 		if e.key then
@@ -619,6 +625,7 @@ end
 local KIND = {
 	toggle = function(e, p, w)
 		local set, inst = toggle(p, e.label, F[e.key], function(v)
+			if featureFailed(e) then if W[e.key] then W[e.key](false, true) end; return end
 			F[e.key] = v
 			if e.set then
 				local applied, failed = inFeatureScope(e, function() return e.set(v) end)
@@ -637,6 +644,7 @@ local KIND = {
 	end,
 	hold = function(e, p, w)
 		return hold(p, e.label, function(v)
+			if featureFailed(e) then return false end
 			if e.key then F[e.key] = v end
 			if e.set then
 				local applied, failed = inFeatureScope(e, function() return e.set(v) end)
@@ -647,13 +655,19 @@ local KIND = {
 		end, w)
 	end,
 	btn = function(e, p, w)
-		return btn(p, e.label, function() return inFeatureScope(e, e.fn) end, w)
+		return btn(p, e.label, function() if not featureFailed(e) then return inFeatureScope(e, e.fn) end end, w)
 	end,
 	cycle = function(e, p, w) -- 循环值先应用副作用, 成功后再提交状态与配置
 		local list = e.cycle
 		local function txt(v) if type(e.text) == "function" then return e.text(v) end; return e.text[v] end
 		local inst
 		local function apply(v, quiet)
+			if not quiet and featureFailed(e) then
+				local fallback = list[1]
+				F[e.key] = fallback
+				if inst then inst.Text = txt(fallback); if e.lit then lit(inst, false) end end
+				return false
+			end
 			local previous = F[e.key]
 			F[e.key] = v
 			if not quiet and e.set then
@@ -5231,7 +5245,17 @@ do
 							if not e.key or F[e.key] then
 								local okTick, errTick = pcall(function() withinScope(featureScope, function() e.tick(dt) end) end)
 								if not okTick then
-									if e.key then F[e.key] = false; if type(W[e.key]) == "function" then W[e.key](false, true) end end
+									local runtime = FEATURE_RUNTIME[e]
+									if runtime then runtime.failed = true end
+									if e.key then
+										if e.kind == "cycle" then
+										F[e.key] = e.cycle[1]
+										if type(W[e.key]) == "function" then W[e.key](e.cycle[1], true) end
+										else
+										F[e.key] = false
+										if type(W[e.key]) == "function" then W[e.key](false, true) end
+										end
+									end
 									pcall(function() tickConnection:Disconnect() end)
 									if e.off then pcall(function() withinScope(featureScope, e.off) end) end
 									featureScope:close()
@@ -5260,6 +5284,13 @@ do
 
 				if e.dump then DUMP[e.key] = e.dump end
 			else
+				local runtime = FEATURE_RUNTIME[e] or {}
+				runtime.page, runtime.scope, runtime.failed = pid, featureScope, true
+				FEATURE_RUNTIME[e] = runtime
+				if e.key then
+					if e.kind == "cycle" then F[e.key] = e.cycle[1]; if type(W[e.key]) == "function" then W[e.key](e.cycle[1], true) end
+					else F[e.key] = false; if type(W[e.key]) == "function" then W[e.key](false, true) end end
+				end
 				if e.off then pcall(function() withinScope(featureScope, e.off) end) end
 				featureScope:close()
 				local what = e.label or e.key or k
