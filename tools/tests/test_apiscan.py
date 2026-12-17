@@ -75,6 +75,15 @@ class ApiScanCliTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("推断类型 MissingClass", result.stdout)
 
+    def test_conflicting_reassignments_disable_member_type_inference(self):
+        result = self.run_scan(
+            'local p = mk("Part")\\n'
+            'p = game:GetService("Workspace")\\n'
+            'local camera = p.CurrentCamera\\n'
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("p (Part) 没有成员 CurrentCamera", result.stdout)
+
     def test_truncated_member_expression_does_not_raise_index_error(self):
         result = self.run_scan("local ws = game:GetService(")
         self.assertNotIn("IndexError", result.stdout + result.stderr)
