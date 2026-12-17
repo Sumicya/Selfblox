@@ -590,6 +590,10 @@ local function feature(definition)
 	FEATURES[#FEATURES + 1] = e
 	if n then feature({ kind = "num", key = n[1], def = n[2], label = n.label, group = e.group, w = e.w, bare = true }) end
 end
+local function featureFailed(e)
+	local state = FEATURE_RUNTIME[e]
+	return state ~= nil and state.failed == true
+end
 local function cleanupFeature(e)
 	if not e.off then return end
 	local state = FEATURE_RUNTIME[e]
@@ -597,9 +601,11 @@ local function cleanupFeature(e)
 end
 local function inFeatureScope(e, fn, ...)
 	local state = FEATURE_RUNTIME[e]
+	if state and state.failed then return false, true end
 	local scope = state and state.scope or rootScope
 	local result = table.pack(pcall(withinScope, scope, fn, ...))
 	if not result[1] then
+		if state then state.failed = true end
 		cleanupFeature(e)
 		scope:close()
 		if e.key then
@@ -619,6 +625,7 @@ end
 local KIND = {
 	toggle = function(e, p, w)
 		local set, inst = toggle(p, e.label, F[e.key], function(v)
+			if featureFailed(e) then if W[e.key] then W[e.key](false, true) end; return end
 			F[e.key] = v
 			if e.set then
 				local applied, failed = inFeatureScope(e, function() return e.set(v) end)
@@ -637,6 +644,7 @@ local KIND = {
 	end,
 	hold = function(e, p, w)
 		return hold(p, e.label, function(v)
+			if featureFailed(e) then return false end
 			if e.key then F[e.key] = v end
 			if e.set then
 				local applied, failed = inFeatureScope(e, function() return e.set(v) end)
@@ -647,13 +655,19 @@ local KIND = {
 		end, w)
 	end,
 	btn = function(e, p, w)
-		return btn(p, e.label, function() return inFeatureScope(e, e.fn) end, w)
+		return btn(p, e.label, function() if not featureFailed(e) then return inFeatureScope(e, e.fn) end end, w)
 	end,
 	cycle = function(e, p, w) -- 循环值先应用副作用, 成功后再提交状态与配置
 		local list = e.cycle
 		local function txt(v) if type(e.text) == "function" then return e.text(v) end; return e.text[v] end
 		local inst
 		local function apply(v, quiet)
+			if not quiet and featureFailed(e) then
+				local fallback = list[1]
+				F[e.key] = fallback
+				if inst then inst.Text = txt(fallback); if e.lit then lit(inst, false) end end
+				return false
+			end
 			local previous = F[e.key]
 			F[e.key] = v
 			if not quiet and e.set then
