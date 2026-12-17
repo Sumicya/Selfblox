@@ -56,6 +56,11 @@
       "path": "src/features/recorder.luau",
       "why": "26.12.17.4.176 为设计参数日志遍历增加循环/重复引用检测、32 层深度和 4000 项上限，并新增 tools/log_test.lua 循环表回归用例。",
       "limit": "回归用例尚未执行；需运行 tools/run_log_test.py、Python unittest 与 Luau -O0/-O1/-O2 编译，再验证真实 Design payload 的结构、体积和日志切片行为。"
+    },
+    {
+      "path": "VERSION",
+      "why": "2026-12-17 版本号纠正：26.12.17.1.173 至 26.12.17.4.176 曾在未成功执行 tools/build.py 的情况下写入，现撤回为未发行编号；VERSION 与运行时常量恢复到既有 26.12.16.5.172。",
+      "limit": "容器无法克隆仓库；当前源码与 selfblox.lua 不是经本地唯一构建入口成功产生的正式产物。Python 测试、Luau 编译与真机验收仍未运行。"
     }
   ],
   "open_questions": [
