@@ -16,9 +16,13 @@ VERSION_PREFIX = b'local VERSION = "'
 def verify_version(generated: bytes):
     declared = VERSION_FILE.read_text(encoding="utf-8").strip()
     values = []
+    if not declared:
+        raise ValueError("VERSION file is empty")
     for line in generated.splitlines():
         if line.startswith(VERSION_PREFIX):
-            value = line[len(VERSION_PREFIX):].split(b'"', 1)[0]
+            value, separator, _ = line[len(VERSION_PREFIX):].partition(b'"')
+            if not separator:
+                raise ValueError("malformed runtime VERSION declaration")
             values.append(value.decode("utf-8"))
     if len(values) != 1:
         raise ValueError(f"runtime must contain exactly one VERSION declaration; found {len(values)}")
