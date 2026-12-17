@@ -101,7 +101,17 @@ do
 							if not e.key or F[e.key] then
 								local okTick, errTick = pcall(function() withinScope(featureScope, function() e.tick(dt) end) end)
 								if not okTick then
-									if e.key then F[e.key] = false; if type(W[e.key]) == "function" then W[e.key](false, true) end end
+									local runtime = FEATURE_RUNTIME[e]
+									if runtime then runtime.failed = true end
+									if e.key then
+										if e.kind == "cycle" then
+										F[e.key] = e.cycle[1]
+										if type(W[e.key]) == "function" then W[e.key](e.cycle[1], true) end
+										else
+										F[e.key] = false
+										if type(W[e.key]) == "function" then W[e.key](false, true) end
+										end
+									end
 									pcall(function() tickConnection:Disconnect() end)
 									if e.off then pcall(function() withinScope(featureScope, e.off) end) end
 									featureScope:close()
@@ -130,6 +140,13 @@ do
 
 				if e.dump then DUMP[e.key] = e.dump end
 			else
+				local runtime = FEATURE_RUNTIME[e] or {}
+				runtime.page, runtime.scope, runtime.failed = pid, featureScope, true
+				FEATURE_RUNTIME[e] = runtime
+				if e.key then
+					if e.kind == "cycle" then F[e.key] = e.cycle[1]; if type(W[e.key]) == "function" then W[e.key](e.cycle[1], true) end
+					else F[e.key] = false; if type(W[e.key]) == "function" then W[e.key](false, true) end end
+				end
 				if e.off then pcall(function() withinScope(featureScope, e.off) end) end
 				featureScope:close()
 				local what = e.label or e.key or k
