@@ -90,10 +90,7 @@ def scan_luau(path: Path):
             if counts.get(name, 0) <= 1 and key not in seen:
                 seen.add(key)
                 dead.append((src[: m.start()].count("\n") + 1, name))
-    reads = set(OPT_KEY.findall(comment_free))
-    for k1, k2 in FEAT_KEY.findall(comment_free):
-        reads.add(k1 or k2)
-    saves = set(SAVE_KEY.findall(comment_free))
+    reads, saves = scan_config_keys(tokens)
     write_only = sorted(saves - reads)
     return dead, write_only
 
