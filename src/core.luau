@@ -577,7 +577,7 @@ local function feature(definition)
 	FEATURE_RUNTIME[e] = {}
 	local k = e.kind or "toggle"
 	if k == "hold" and e.key then F[e.key] = false end
-	if k == "cycle" and e.save then CONFIG_SCHEMA[e.save] = { kind = "enum", values = e.cycle }
+	if k == "cycle" and e.save then CONFIG_SCHEMA[e.save] = { kind = "enum", values = e.cycle } end
 	if k == "toggle" or k == "cycle" then
 		local v = e.def
 		if e.save then v = opt(e.save, e.def) end
