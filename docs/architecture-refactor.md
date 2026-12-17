@@ -29,7 +29,7 @@
 
 所有 `__namecall` handler 通过共享 HookManager 登记；没有 handler 接管时回落到安装前的原始 namecall 链。最后一个 handler 离开时才尝试恢复。飞机 Damage 模块另用独立 hookfunction/table wrapper；模块更换时先清理旧包装再安装新包装，安装过程失败则回滚已安装项。hookfunction 能否与其他执行器 hook 安全叠加仍是执行器边界，必须在目标环境验证。
 
-tick 连接统一由 finalize 注册到 PreSimulation / PreRender，并归属功能作用域；低频 loop 使用同一作用域启动，可在关闭时取消。Recorder 的 onerr 保留其可重试策略，其余 tick 错误会关闭功能作用域，避免残留连接持续报错。
+tick 连接统一由 finalize 注册到 PreSimulation / PreRender，并归属功能作用域；低频 loop 使用同一作用域启动，可在关闭时取消。Recorder 的 onerr 保留其可重试策略，其余 tick 错误会关闭功能作用域并将功能标记为终止失败，避免残留连接持续报错。设计参数日志递归限制 32 层、4000 个叶项，并识别循环/重复引用。
 
 ### 配置
 
