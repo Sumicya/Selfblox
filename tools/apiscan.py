@@ -143,7 +143,8 @@ def infer(k):
 for k, (kind, text, line) in enumerate(toks):
     if kind != "id":
         continue
-    if is_op(k + 1, "=") and not is_op(k + 2, "="):
+    if (is_op(k + 1, "=") and not is_op(k + 2, "=")
+            and not any(is_op(k - 1, op) for op in (".", ":", "{", ",", ";"))):
         cls, _ = infer(k + 2)
         record_type(text, cls)
     elif is_id(k - 1, "local") and not is_op(k + 1, "="):  # local a, b, c = expr
