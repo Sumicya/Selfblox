@@ -51,6 +51,11 @@
       "path": "src/features/plane.luau",
       "why": "26.12.17.3.175 修复不扣油元表接管吞掉普通非数字字段替换的问题，并在 tools/flight_test.lua 增加普通赋值回归用例。",
       "limit": "该回归用例尚未执行；需运行 tools/run_flight_test.py 和 compilecheck.py 的 -O0/-O1/-O2，并在 Delta 真机验证油箱表普通赋值、rawset、换机与卸载恢复。"
+    },
+    {
+      "path": "src/features/recorder.luau",
+      "why": "26.12.17.4.176 为设计参数日志遍历增加循环/重复引用检测、32 层深度和 4000 项上限，并新增 tools/log_test.lua 循环表回归用例。",
+      "limit": "回归用例尚未执行；需运行 tools/run_log_test.py、Python unittest 与 Luau -O0/-O1/-O2 编译，再验证真实 Design payload 的结构、体积和日志切片行为。"
     }
   ],
   "open_questions": [
