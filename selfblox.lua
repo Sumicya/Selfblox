@@ -16,7 +16,7 @@
 -- 结构:  六页各自包在 (function() ... end)(); 里。Luau 一个函数里同时在作用域内的局部变量最多 200 个, 超了整份脚本编译失败、loadstring 返回 nil (140 就是这么没菜单的);
 --        显式安装器后主块约 154 个局部; plane 安装器约 165 个 (含上下文参数), 接近 200 上限。新增 plane 逻辑优先抽成局部 helper/独立职责, 不要继续堆顶层 local; 提交前跑 tools/compilecheck.py (-O0/-O1/-O2 三档都要编得过)。
 
-local VERSION = "26.12.17.3.175" -- 单一版本来源; tools/run_*_test.py 会核对这里和 VERSION 文件一致
+local VERSION = "26.12.17.4.176" -- 单一版本来源; tools/run_*_test.py 会核对这里和 VERSION 文件一致
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -2055,9 +2055,15 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 	end
 	local function fmtDesign(d)
 		local out, n = {}, 0
-		local function walk(t, path)
+		local active, visited = {}, {}
+		local function walk(t, path, depth)
+			if n >= 4000 then return end
+			if active[t] then n += 1; out[#out + 1] = path .. " = <循环引用>"; return end
+			if visited[t] then n += 1; out[#out + 1] = path .. " = <重复引用>"; return end
+			if depth >= 32 then n += 1; out[#out + 1] = path .. " = <深度上限>"; return end
+			active[t], visited[t] = true, true
 			local keys = {}
-			for k in pairs(t) do keys[#keys + 1] = k end
+			for k in next, t do keys[#keys + 1] = k end
 			table.sort(keys, function(a, b)
 				local ta, tb = type(a), type(b)
 				if ta ~= tb then return ta < tb end
@@ -2065,18 +2071,19 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 				return tostring(a) < tostring(b)
 			end)
 			for _, k in ipairs(keys) do
-				if n >= 4000 then return end
-				local v = t[k]
+				if n >= 4000 then break end
+				local v = rawget(t, k)
 				local p = if type(k) == "number" then `{path}[{k}]` elseif path == "" then tostring(k) else `{path}.{k}`
 				if type(v) == "table" then
-					if next(v) ~= nil then walk(v, p) else n += 1; out[#out + 1] = p .. " = {}" end -- 152: 空表也留一行, 免得像"没这个参数"
+					if next(v) ~= nil then walk(v, p, depth + 1) else n += 1; out[#out + 1] = p .. " = {}" end -- 空表也留一行, 免得像"没这个参数"
 				else
 					n += 1
 					out[#out + 1] = `{p} = {fmtVal(v)}`
 				end
 			end
+			active[t] = nil
 		end
-		walk(d, "")
+		walk(d, "", 0)
 		if n >= 4000 then out[#out + 1] = "…还有没列的 (行数上限 4000)" end
 		return out
 	end
