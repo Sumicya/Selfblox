@@ -55,12 +55,6 @@ _G.SB = { spd = 60, flyspd = 120, hornkey = "H", only = { "moc", "gun", "sibs" }
 - Luau 一个函数里同时在作用域内的局部变量最多 200 个，超了整份脚本编译失败、`loadstring` 返回 nil（真机上就是「直连能访问但没菜单」，140 就是这么死的）。各页分别包在 `(function() ... end)();` 里，主块只占一百出头；新加代码别往主块顶格塞 `local`，提交前跑 `python3 tools/compilecheck.py`（-O0 / -O1 / -O2 三档都要编得过）。
 - 仓库不带假引擎替身，功能行为以 Delta 真机实测为准。使用执行器违反 Roblox 服务条款，脚本按原样提供，风险由使用者自行承担。
 
-### 许可证
-
-Copyright (C) 2026 Sumicya
-
-本程序按 GNU 通用公共许可证第 3 版（GPL-3.0-or-later）分发，不含任何担保，全文见 [LICENSE](LICENSE)。
-
 ## 从哪下
 
 当前最新代码位于分支 `refactor/2026-12-16`（尚未合入 `main`），拉取并保存到手机目录 `/storage/emulated/0/Download`：
