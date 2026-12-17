@@ -123,6 +123,10 @@ do
 	logFns.autoParams({ wings = { { wing = { rootChord = 6, sweep = -20 }, controls = { { kind = "flap", travel = 0, flapTravel = 30 } } } }, tail = { finSweep = 32 }, radials = {}, payloadPosition = 0.3889 })
 	local atxt2 = files["Selfblox_log.txt"] or ""
 	check("B26 自动抓参数: 改了报「跟上次比改 N 处」逐行 old → new; 重发一模一样只留一行", has(atxt2, "跟上次比改 2 处") and has(atxt2, "wings[1].wing.sweep: -25 → -20") and has(atxt2, "wings[1].controls[1].flapTravel: 60 → 30") and has(atxt2, "跟上次一样"), atxt2:sub(-300))
+	local cyclic = { name = "cyclic-design" }; cyclic.self = cyclic
+	logFns.autoParams(cyclic)
+	local atxt3 = files["Selfblox_log.txt"] or ""
+	check("B27 循环引用设计表: 有界终止并记录循环标记", has(atxt3, "self = <循环引用>"), atxt3:sub(-160))
 	design = { wings = { { wing = { rootChord = 4.95 } } } }
 end
 
