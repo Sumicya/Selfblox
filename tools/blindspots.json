@@ -13,12 +13,12 @@
     {
       "path": "tools/flight_test.lua",
       "why": "自测用的假游戏：userdata 版 Vector3 / CFrame 桩、getgc 列表、极简积分式模拟器（气动表是输入 / 镜像表是输入 / 两张表都是输出三种模型），由 tools/run_flight_test.py 从 src/features/plane.luau 抽取飞行增强子路径运行，不随产品分发。",
-      "limit": "桩不等于 Roblox/Delta：getgc 列表的形状、执行器对 typeof 的实现、游戏每帧重写哪些字段、气动表是不是模拟器的输入，都只能由真机日志判定。"
+      "limit": "桩不等于 Roblox/Delta：getgc 列表的形状、执行器对 typeof 的实现、游戏每帧重写哪些字段、气动表是不是模拟器的输入，都只能由真机日志判定。 新增 Q10：同 key/同油量的重复 GC 油箱候选必须因歧义而跳过；该桩测试仍需在 Luau runner 和 Delta 真机验证。"
     },
     {
       "path": "tools/weap_test.lua",
       "why": "自测用的假游戏（由 tools/run_weap_test.py 从 src/features/plane.luau 抽取 installWeapons 子函数）：假 PlaneNet.{Design, Rearm} Remote、GC 表与 JSON 编解码；不随产品分发。",
-      "limit": "桩不等于 Roblox/Delta：真机 GC 里设计表与弹药状态表在哪、弹药字段叫什么、服务器是否按自己的设计副本校验发射，都只能由真机日志判定。"
+      "limit": "桩不等于 Roblox/Delta：真机 GC 里设计表与弹药状态表在哪、弹药字段叫什么、服务器是否按自己的设计副本校验发射，都只能由真机日志判定。 新增 N3b/N3c：覆盖只存在于 fuselage.sections 的 AIM-9L 与 an_m64 映射及扣减回拉；假游戏不证明服务端弹药状态一定采用同一字段。"
     },
     {
       "path": "tools/apiscan.py",
@@ -138,6 +138,11 @@
       "path": "selfblox.lua",
       "why": "飞机页的「飞机不损坏」（137）没有上真机。136 的真机 dump 只有界面上的损坏提示（DamageCard / DamageCallout）和 Remote 流量，RS 里 Damage 模块有哪些函数、内部状态表叫什么都没看到，钩哪些函数是按名字意思猜的（hit / damage / burn / blast / explode / impact …）。",
       "limit": "需要一份开着「飞机不损坏」挨打时的真机 dump（看「飞机不损坏」几行里装了哪些函数、拦下 / 放行了哪些调用），才能知道：导弹 / 炸弹 / 机炮的损坏有没有真的被拦住，撞地是不是仍然坠毁（名字带 crash / wreck / touch 的函数故意不拦），别人的飞机显示有没有受影响，会不会卡在「已判坠毁但没变残骸」的状态。若放行的调用里有真正记损坏的函数（比如每帧的 update），要按 dump 里的函数名和上值名字再收紧。"
+    },
+    {
+      "path": "src/features/plane.luau",
+      "why": "真机设计日志显示部分弹药型号/数量位于 fuselage.sections（例如 bomb/bombs、missile/missiles），并非全部挂在 radials；另外 GC 可能同时包含同 key 的多张油箱表。",
+      "limit": "现已把舱段挂载型号纳入本机武器映射，并将油箱认领改为名称优先、数值回退双向唯一；歧义候选会跳过而非误写。仍需 Delta 真机验证油箱补满/不扣、舱段炸弹/导弹/机炮实际扣数后回拉，以及服务端是否接受客户端状态。"
     }
   ]
 }
