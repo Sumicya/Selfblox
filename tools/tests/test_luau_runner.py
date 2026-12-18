@@ -15,7 +15,9 @@ from tools.run_steer_test import extract
 class LuauRunnerTests(unittest.TestCase):
     def test_resolves_explicit_path_and_path_command(self):
         self.assertEqual(resolve_executable(sys.executable), str(Path(sys.executable).resolve()))
-        self.assertEqual(resolve_executable(Path(sys.executable).name), resolve_executable(name=Path(sys.executable).name))
+        command = resolve_executable(Path(sys.executable).name)
+        self.assertIsNotNone(command)
+        self.assertEqual(command, resolve_executable(name=Path(sys.executable).name))
 
     def test_rejects_missing_or_non_executable_path(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -29,6 +31,11 @@ class LuauRunnerTests(unittest.TestCase):
         result = run_tool(sys.executable, ["-c", "print('runner-ok'); raise SystemExit(7)"], cwd=Path.cwd())
         self.assertEqual(result.returncode, 7)
         self.assertIn("runner-ok", result.stdout)
+
+    def test_run_tool_reports_missing_executable(self):
+        result = run_tool("/path/that/does/not/exist", [], cwd=Path.cwd())
+        self.assertEqual(result.returncode, 126)
+        self.assertIn("EXEC_ERROR", result.stdout)
 
     def test_run_tool_turns_timeout_into_exit_124(self):
         result = run_tool(sys.executable, ["-c", "import time; time.sleep(2)"], cwd=Path.cwd(), timeout=0.05)
