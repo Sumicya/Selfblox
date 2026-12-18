@@ -1209,12 +1209,20 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			table.sort(out)
 			return table.concat(out, ",")
 		end
-		local function mine(a) -- 首参所有权: 有界递归追踪机架表里的零件与 owner; 不完整时保守拦截
-			if typeof(a) == "Instance" then return which(a) ~= 0 end
-			if type(a) ~= "table" then return true end
-			local stack, seen = { { t = a, d = 0 } }, {}
-			local other, complete, budget = false, true, 256
-			while #stack > 0 and budget > 0 do
+		local function mine(...) -- 全参数所有权: lose 的机架/弹出/分组/损坏表可能分列传入; 共享预算有界递归
+			local stack, seen, roots = {}, {}, {}
+			local n, localRef, foreignRef, evidence, complete, budget = select("#", ...), false, false, false, true, 256
+			for i = 1, n do
+				local a = select(i, ...)
+				if typeof(a) == "Instance" then
+					local w = which(a)
+					if w == 1 then localRef = true elseif w == 0 then foreignRef, evidence = true, true end
+				elseif type(a) == "table" then
+					stack[#stack + 1] = { t = a, d = 0 }
+					roots[#roots + 1] = a
+				end
+			end
+			while #stack > 0 and budget > 0 and not localRef do
 				local e = table.remove(stack)
 				if not seen[e.t] then
 					seen[e.t] = true
@@ -1224,22 +1232,24 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 						local ty = typeof(v)
 						if ty == "Instance" then
 							local w = which(v)
-							if w == 1 then return true elseif w == 0 then other = true end
+							if w == 1 then localRef = true; break elseif w == 0 then foreignRef, evidence = true, true end
 						elseif type(v) == "table" then
 							if e.d < 4 then stack[#stack + 1] = { t = v, d = e.d + 1 }
 							else complete = false end
 						end
 						if k == "owner" or k == "userId" or k == "ownerId" or k == "player" then
-							if v == me then return true end
-							if (ty == "number" and v ~= me.UserId) or (ty == "string" and v ~= me.Name) or (ty == "Instance" and v ~= me) then other = true end
+							if v == me then localRef = true; break end
+							if (ty == "number" and v ~= me.UserId) or (ty == "string" and v ~= me.Name) or (ty == "Instance" and v ~= me) then foreignRef, evidence = true, true end
 						end
 					end
 				end
 			end
 			if #stack > 0 then complete = false end
-			if other and complete then return false end
-			local ok, ks = pcall(keysOf, a)
-			if ok and not gSeenK[ks] then gSeenK[ks] = true; gNote(`认不出首参(表): {ks}{not complete and " (扫描到上限)" or ""}`) end
+			if localRef then return true end
+			if foreignRef and evidence and complete then return false end
+			local root = roots[1]
+			local ok, ks = root and pcall(keysOf, root)
+			if ok and not gSeenK[ks] then gSeenK[ks] = true; gNote(`认不出参数表: {ks}{not complete and " (扫描到上限)" or ""}`) end
 			return true
 		end
 		local function wrap(t, depth, hk, names) -- 表里的函数换成带开关的壳 (子表 / 元表 __index 也换; 工厂返回的表由 call 接着换)
@@ -1262,10 +1272,10 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 					end
 					local h = clo(function(...)
 						if F.pguard then
-							if not hit or not mine((...)) then
+							if not hit or not mine(...) then
 								gPassed += 1
 								if not gSeenP[n] then gSeenP[n] = true; gNote(`放行 {n}({args(...)})`) end
-								if hit and type((...)) == "table" and not gSeenP[n .. ":表"] then gSeenP[n .. ":表"] = true; gNote(`放行 {n}: 首参表指着别人的飞机`) end
+								if hit and type((...)) == "table" and not gSeenP[n .. ":表"] then gSeenP[n .. ":表"] = true; gNote(`放行 {n}: 参数表指着别人的飞机`) end
 							else
 								gBlocked += 1
 								if not gSeen[n] then gSeen[n] = true; gNote(`拦下 {n}({args(...)})`) end
