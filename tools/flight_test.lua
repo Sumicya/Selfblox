@@ -251,7 +251,8 @@ local function newWorld(o)
 		for _, tk in pairs(W.tanks) do W.gcFalse[#W.gcFalse + 1] = tk end
 		if o.ambiguousTank then
 			local source = W.tanks["wing:2"]
-			W.gcFalse[#W.gcFalse + 1] = { key = "wing:2", liquid = source.liquid, liquidCapacity = source.liquidCapacity, oxidiser = source.oxidiser, oxidiserCapacity = source.oxidiserCapacity }
+			W.ambiguousTank = { key = "wing:2", liquid = source.liquid, liquidCapacity = source.liquidCapacity, oxidiser = source.oxidiser, oxidiserCapacity = source.oxidiserCapacity }
+			W.gcFalse[#W.gcFalse + 1] = W.ambiguousTank
 		end
 		for _, r in pairs(W.reg) do W.gcFalse[#W.gcFalse + 1] = r end
 		if W.cam then W.gcFalse[#W.gcFalse + 1] = W.cam end
@@ -1022,7 +1023,7 @@ do
 	check("Q9 没认上的油箱表进了备注 (key / liquid / oxidiser / mixture / system)", st4.pins == 6 and C4.hasIn(L4, "油箱表(没认) key=wing:2 liquid=216.8564/216.8564 oxidiser=216.8564/216.8564 mixture=1 system=rocket"), `钉 {st4.pins}`)
 	local C5 = newCase({ throttle = 1, ambiguousTank = true })
 	C5.setToggle("pfuel", true); C5.save(); C5.run(2)
-	local ambiguous = C5.W.gcFalse[#C5.W.gcFalse]
+	local ambiguous = C5.W.ambiguousTank
 	check("Q10 同 key/同油量的重复 GC 油箱候选不做歧义认领, 避免误写别的飞机", C5.stat().pins == 12 and ambiguous.liquid == 87.80935 and C5.W.tanks["wing:2"].liquid > 87.80935, tostring(C5.stat().pins) .. "/" .. tostring(ambiguous.liquid))
 end
 
