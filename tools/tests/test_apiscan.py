@@ -160,6 +160,24 @@ class ApiScanCliTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("GetService", result.stdout)
 
+    def test_local_function_declaration_shadows_outer_typed_name(self):
+        result = self.run_scan(
+            'local p = mk("Part")\\n'
+            'do local function p() return nil end end\\n'
+            'local camera = p.CurrentCamera\\n'
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("p (Part) 没有成员 CurrentCamera", result.stdout)
+
+    def test_named_function_declaration_invalidates_same_name(self):
+        result = self.run_scan(
+            'local p = mk("Part")\\n'
+            'function p() return nil end\\n'
+            'local camera = p.CurrentCamera\\n'
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("p (Part) 没有成员 CurrentCamera", result.stdout)
+
     def test_truncated_member_expression_does_not_raise_index_error(self):
         result = self.run_scan("local ws = game:GetService(")
         self.assertNotIn("IndexError", result.stdout + result.stderr)
