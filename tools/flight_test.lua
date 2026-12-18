@@ -1262,7 +1262,7 @@ do
 	W.dmg.lose({ design = { geometry = { parts = { W.otherParts[1] } } }, eject = {}, groups = {}, lost = {} }, {}, {})
 	check("T32 lose 的深层参数明确指向别人飞机时放行", W.ds.heat == h3 + 17 and W.ds.n.lose == 1, tostring(W.ds.heat))
 	local h4 = W.ds.heat
-	W.dmg.lose({ design = { geometry = { parts = { W.otherParts[1] } }, owner = 999 }, eject = {}, groups = {}, lost = {} }, {}, {})
+	W.dmg.lose({ design = { geometry = { parts = { W.otherParts[1] }, ownerId = 999 }, eject = {}, groups = {}, lost = {} }, {}, {})
 	check("T33 lose 的嵌套 ownerId/owner 信息能证明外机归属时放行", W.ds.heat == h4 + 17 and W.ds.n.lose == 2, tostring(W.ds.heat))
 	local C2 = newCase()
 	local W2 = C2.W
