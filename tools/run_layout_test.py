@@ -4,10 +4,9 @@
 import argparse
 import os
 import re
-import tempfile
 from pathlib import Path
 
-from luau_runner import resolve_executable, run_tool, verify_runtime_version
+from luau_runner import resolve_executable, run_luau_test, verify_runtime_version
 
 ROOT = Path(__file__).resolve().parents[1]
 verify_runtime_version(ROOT)
@@ -149,10 +148,7 @@ if not executable:
 if args.timeout <= 0:
     ap.error("--timeout 必须大于 0")
 
-with tempfile.NamedTemporaryFile(suffix=".luau", mode="w", encoding="utf-8") as f:
-    f.write(test)
-    f.flush()
-    result = run_tool(executable, [f.name], cwd=ROOT, timeout=args.timeout)
-    print(result.stdout, end="")
-    if result.returncode:
-        raise SystemExit(result.returncode)
+raise SystemExit(run_luau_test(
+    test, executable=executable, cwd=ROOT, timeout=args.timeout,
+    prefix="layout_test_", label="布局测试", success_marker="layout: rows/order/width OK",
+))
