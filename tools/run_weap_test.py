@@ -10,7 +10,6 @@ from pathlib import Path
 from luau_runner import resolve_executable, run_tool, verify_runtime_version
 
 ROOT = Path(__file__).resolve().parents[1]
-verify_runtime_version(ROOT)
 SRC = ROOT / "src" / "features" / "plane.luau"
 TPL = ROOT / "tools" / "weap_test.lua"
 MARK = "--@@WEAP@@"
@@ -47,6 +46,7 @@ def weap_section(text):
 
 
 def main():
+    verify_runtime_version(ROOT)
     ap = argparse.ArgumentParser()
     ap.add_argument("--luau", default=os.environ.get("LUAU"))
     ap.add_argument("--timeout", type=float, default=180.0, help="Luau 自测超时秒数")
