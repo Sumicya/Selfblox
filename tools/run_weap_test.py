@@ -7,21 +7,24 @@
 luau 可执行文件: --luau > 环境变量 LUAU > PATH 里的 luau。
 退出码: 0 = 全过 (WEAP_OK); 1 = 有失败或 luau 跑不起来。
 """
-# 版本一致: VERSION 文件 == selfblox.lua 里的常量 (156 漏升过, 面板冒充旧版; 157 起每套测试先核对)
-import pathlib as _pl, re as _re
-_vf = _pl.Path("VERSION").read_text().strip()
-_m = _re.search(r'local VERSION = "([^"]+)"', _pl.Path("selfblox.lua").read_text())
-assert _m and _m.group(1) == _vf, f"VERSION 不一致: 文件 {_vf} vs 代码 {_m.group(1) if _m else '?'}"
-
-
 import argparse
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+from luau_runner import resolve_executable, run_tool, verify_runtime_version
+
+ROOT = Path(__file__).resolve().parents[1]
+verify_runtime_version(ROOT)
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
 SRC = os.path.join(ROOT, "src", "features", "plane.luau")
 TPL = os.path.join(ROOT, "tools", "weap_test.lua")
 MARK = "--@@WEAP@@"
@@ -59,10 +62,14 @@ def weap_section(text):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--luau", default=os.environ.get("LUAU") or shutil.which("luau"))
+    ap.add_argument("--luau", default=os.environ.get("LUAU"))
+    ap.add_argument("--timeout", type=float, default=180.0, help="Luau 自测超时秒数")
     ap.add_argument("--keep", action="store_true", help="保留合并出来的临时文件 (打印路径)")
     args = ap.parse_args()
-    if not args.luau or not os.path.isfile(args.luau):
+    args.luau = resolve_executable(args.luau)
+    if args.timeout <= 0:
+        ap.error("--timeout 必须大于 0")
+    if not args.luau:
         sys.exit("找不到 luau: 用 --luau 指定, 或设环境变量 LUAU, 或把 luau 放进 PATH")
 
     with open(SRC, encoding="utf-8") as f:
@@ -78,7 +85,7 @@ def main():
         f.write(merged)
     try:
         print("武器段 %d 行 → %s" % (section.count("\n") + 1, path))
-        r = subprocess.run([args.luau, path], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+        r = run_tool(args.luau, [path], cwd=ROOT, timeout=args.timeout)
         sys.stdout.write(r.stdout)
         if r.returncode != 0:
             print("luau 退出码 %d" % r.returncode)
