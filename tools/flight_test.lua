@@ -287,6 +287,7 @@ local function newWorld(o)
 	W.cls = { damage = function(_, amt) rec("cls.damage"); W.ds.heat += amt end, cool = function() rec("cls.cool"); W.ds.cool += 1 end } -- 对象的方法放在元表 __index 里
 	W.dmg = {
 		hit = function(_, amt) rec("hit"); W.ds.heat += amt end,
+		lose = function() rec("lose"); W.ds.heat += 17 end,
 		blast = function() rec("blast"); W.ds.heat += 50 end,
 		onCrash = function() rec("onCrash"); W.ds.heat += 999 end,
 		addHeat = function(_, amt) rec("addHeat"); W.ds.heat += amt end,
@@ -1254,6 +1255,15 @@ do
 	W.dmg.hit({ x = 1, y = 2 }, 5) -- 认不出是谁的: 拦, 备注记下键名
 	W.dmg.hit({ owner = 999 }, 5) -- 主人字段是别人: 放行
 	check("T29 表里指着我的零件 → 拦; 认不出的表 → 拦 (备注带键名); 主人字段是别人 → 放行", W.ds.heat == h1 + 5 and W.ds.n.hit == 2 and C.has("认不出首参(表): x,y") and #C.warns == 0, tostring(W.ds.heat) .. " / 实际调了 " .. tostring(W.ds.n.hit))
+	local h2 = W.ds.heat
+	W.dmg.lose({ design = { geometry = { parts = { W.parts[1] } } }, eject = {}, groups = {}, lost = {} }, {}, {})
+	check("T31 日志中的 lose(table,table,table) 被识别为损坏入口; 深层自机零件引用被拦", W.ds.heat == h2 and not W.ds.n.lose, tostring(W.ds.heat))
+	local h3 = W.ds.heat
+	W.dmg.lose({ design = { geometry = { parts = { W.otherParts[1] } } }, eject = {}, groups = {}, lost = {} }, {}, {})
+	check("T32 lose 的深层参数明确指向别人飞机时放行", W.ds.heat == h3 + 17 and W.ds.n.lose == 1, tostring(W.ds.heat))
+	local h4 = W.ds.heat
+	W.dmg.lose({ design = { geometry = { parts = { W.otherParts[1] } }, owner = 999 }, eject = {}, groups = {}, lost = {} }, {}, {})
+	check("T33 lose 的嵌套 ownerId/owner 信息能证明外机归属时放行", W.ds.heat == h4 + 17 and W.ds.n.lose == 2, tostring(W.ds.heat))
 	local C2 = newCase()
 	local W2 = C2.W
 	W2.parts[4].Name = "Bomb" -- 挂架上的弹药模型
