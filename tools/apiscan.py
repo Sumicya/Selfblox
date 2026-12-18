@@ -113,7 +113,10 @@ def main(argv=None):
     for i, token in enumerate(toks):
         if token[0] != "id":
             continue
-        if is_id(i - 1, "local") and not is_id(i, "function"):
+        if is_id(i - 1, "local") and is_id(i, "function") and toks[i + 1][0] == "id":
+            declarations[toks[i + 1][1]] += 1
+            ambiguous_names.add(toks[i + 1][1])
+        elif is_id(i - 1, "local"):
             j = i
             while toks[j][0] == "id":
                 declarations[toks[j][1]] += 1
@@ -132,6 +135,8 @@ def main(argv=None):
     for i, token in enumerate(toks):
         if token[0] != "id" or token[1] != "function":
             continue
+        if toks[i + 1][0] == "id" and (is_op(i + 2, "(") or is_op(i + 2, "<")):
+            ambiguous_names.add(toks[i + 1][1])
         j = i + 1
         while j < len(toks) and not is_op(j, "("):
             if is_op(j, "=") or is_op(j, ";") or is_id(j, "end"):
