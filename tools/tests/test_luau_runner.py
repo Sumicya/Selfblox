@@ -15,9 +15,11 @@ from tools.run_steer_test import extract
 class LuauRunnerTests(unittest.TestCase):
     def test_resolves_explicit_path_and_path_command(self):
         self.assertEqual(resolve_executable(sys.executable), str(Path(sys.executable).resolve()))
-        command = resolve_executable(Path(sys.executable).name)
-        self.assertIsNotNone(command)
-        self.assertEqual(command, resolve_executable(name=Path(sys.executable).name))
+        search_path = str(Path(sys.executable).parent) + os.pathsep + os.environ.get("PATH", "")
+        with patch.dict("os.environ", {"PATH": search_path}):
+            command = resolve_executable(Path(sys.executable).name)
+            self.assertIsNotNone(command)
+            self.assertEqual(command, resolve_executable(name=Path(sys.executable).name))
 
     def test_rejects_missing_or_non_executable_path(self):
         with tempfile.TemporaryDirectory() as tmp:
