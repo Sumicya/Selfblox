@@ -1,16 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""跑「志」页自测: 直接加载 src/features/recorder.luau 的 installRecorder(C), 塞进 tools/log_test.lua 的 --@@LOG@@, 再用 luau 跑合并出来的临时文件。
-
-用法 (仓库根目录):
-    python3 tools/run_log_test.py [--luau /path/to/luau]
-luau 可执行文件: --luau > 环境变量 LUAU > PATH 里的 luau。
-退出码: 0 = 全过 (LOG_OK); 1 = 有失败或 luau 跑不起来。
-"""
+"""跑「志」页自测，直接加载 recorder.luau 的 installRecorder(C)。"""
 import argparse
 import os
-import shutil
-import subprocess
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -19,20 +12,12 @@ from luau_runner import resolve_executable, run_tool, verify_runtime_version
 
 ROOT = Path(__file__).resolve().parents[1]
 verify_runtime_version(ROOT)
-import os
-import re
-import shutil
-import subprocess
-import sys
-import tempfile
-
-SRC = os.path.join(ROOT, "src/features/recorder.luau")
-TPL = os.path.join(ROOT, "tools", "log_test.lua")
+SRC = ROOT / "src" / "features" / "recorder.luau"
+TPL = ROOT / "tools" / "log_test.lua"
 MARK = "--@@LOG@@"
 PAGE = re.compile(r'\s*feature\{ kind = "page", id = "(\w+)"')
 FEAT = re.compile(r'\s*feature\{(.*)')
 LABEL = re.compile(r'label = "([^"]*)"')
-# 录制相关的控件 (139 起全在志页): 清单里每个都应该只在志页出现一次
 MOVED = ["写报告", "武器诊断"]
 
 
