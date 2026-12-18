@@ -1292,6 +1292,15 @@ do -- 名字是自己挂的武器 (设计表里的 size / kind): 掉一次就钉
 	C.fire(W.weapRem, "bomb", 1, 0, 0, 0)
 	C.tick()
 	check("N3 没有 most 的炸弹表: 自己的名字掉一次也钉 (拉回见过的最大 4)", mineBomb.stack == 4 and C.has("weap", "mk84 stack=4 (目标 4, 掉过 1 次 最近 -1 @bomb 钉 wbomb)"), tostring(mineBomb.stack) .. " | " .. all(C):sub(1, 900))
+	local sectionMissile = { left = 2, most = 2, name = "AIM-9L" }
+	local sectionBomb = { kind = "an_m64", stack = 19, slot = 3 }
+	W.tables[#W.tables + 1], W.tables[#W.tables + 1] = sectionMissile, sectionBomb
+	C.fire(W.designRem, W.json, nil, nil); C.run(60 * 3)
+	check("N3b 机身舱段设计里的 AIM-9L / an_m64 也进入本机武器名映射", C.has("weap", "AIM-9L left=2 most=2") and C.has("weap", "an_m64 stack=19"), all(C):sub(1, 1000))
+	sectionMissile.left -= 1; sectionBomb.stack -= 1
+	C.fire(W.weapRem, "launch", 1, 0, 0, 0); C.tick()
+	C.fire(W.weapRem, "bomb", 1, 0, 0, 0); C.tick()
+	check("N3c 舱段挂载的导弹与炸弹掉数后分别按无限导弹/无限炸弹拉回", sectionMissile.left == 2 and sectionBomb.stack == 19 and C.has("weap", "AIM-9L left=2 most=2") and C.has("weap", "an_m64 stack=19"), tostring(sectionMissile.left) .. "/" .. tostring(sectionBomb.stack))
 end
 do -- 开火那一刻才建的弹药表: 补拍一份新名单赶在窗口里扫到
 	local C = newCase()
