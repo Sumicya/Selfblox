@@ -63,7 +63,7 @@ def run_luau_test(source, *, executable, cwd, timeout=180, prefix="luau_test_",
 
     fd, path = tempfile.mkstemp(prefix=prefix, suffix=".luau")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\\n") as stream:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
             stream.write(source)
         print(f"{label} {source.count(chr(10)) + 1} 行 → {path}")
         result = run_tool(executable, [path], cwd=cwd, timeout=timeout)
