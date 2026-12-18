@@ -18,11 +18,12 @@ END_HANDLERS = "\n\tend\n"
 
 
 def extract(source, start, end, label):
-    if source.count(start) != 1 or source.count(end) != 1:
-        raise ValueError(f"{label} 标记必须各出现一次")
-    a, b = source.index(start), source.index(end)
-    if b <= a:
-        raise ValueError(f"{label} 标记顺序错误")
+    if source.count(start) != 1:
+        raise ValueError(f"{label} 起始标记必须出现一次")
+    a = source.index(start)
+    b = source.find(end, a + len(start))
+    if b < 0:
+        raise ValueError(f"{label} 结束标记缺失或顺序错误")
     return source[a:b]
 
 
