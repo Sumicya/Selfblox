@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tools.luau_runner import resolve_executable, run_tool, verify_runtime_version
+from tools.luau_runner import resolve_executable, run_luau_test, run_tool, verify_runtime_version
 
 
 class LuauRunnerTests(unittest.TestCase):
@@ -30,6 +30,21 @@ class LuauRunnerTests(unittest.TestCase):
         result = run_tool(sys.executable, ["-c", "import time; time.sleep(2)"], cwd=Path.cwd(), timeout=0.05)
         self.assertEqual(result.returncode, 124)
         self.assertIn("TIMEOUT", result.stdout)
+
+
+    def test_run_luau_test_enforces_marker_and_cleans_temporary_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = run_luau_test(
+                "print('LU_TEST_OK')", executable=sys.executable, cwd=tmp,
+                success_marker="LU_TEST_OK", prefix="unit_",
+            )
+            self.assertEqual(result, 0)
+            result = run_luau_test(
+                "print('missing')", executable=sys.executable, cwd=tmp,
+                success_marker="LU_TEST_OK", prefix="unit_",
+            )
+            self.assertEqual(result, 1)
+            self.assertEqual(list(Path(tmp).iterdir()), [])
 
     def test_version_verification_is_root_relative_and_strict(self):
         with tempfile.TemporaryDirectory() as tmp:
