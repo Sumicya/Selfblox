@@ -109,6 +109,24 @@ class ApiScanCliTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("p (Part) 没有成员 CurrentCamera", result.stdout)
 
+    def test_multi_variable_declaration_does_not_copy_first_rhs_type(self):
+        result = self.run_scan(
+            'local a, b = mk("Part"), game:GetService("Workspace")\\n'
+            'local camera = b.CurrentCamera\\n'
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("b (Part) 没有成员 CurrentCamera", result.stdout)
+
+    def test_multi_target_reassignment_invalidates_all_previous_types(self):
+        result = self.run_scan(
+            'local p = mk("Part")\\n'
+            'local q = mk("Part")\\n'
+            'p, q = game:GetService("Workspace"), nil\\n'
+            'local camera = p.CurrentCamera\\n'
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("p (Part) 没有成员 CurrentCamera", result.stdout)
+
     def test_truncated_member_expression_does_not_raise_index_error(self):
         result = self.run_scan("local ws = game:GetService(")
         self.assertNotIn("IndexError", result.stdout + result.stderr)
