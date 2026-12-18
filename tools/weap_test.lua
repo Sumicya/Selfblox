@@ -1276,6 +1276,7 @@ do -- 名字是自己挂的武器 (设计表里的 size / kind): 掉一次就钉
 	C.fire(W.designRem, W.json, nil, nil)
 	C.setToggle("wammo", true)
 	C.setToggle("wbomb", true)
+	C.setToggle("wmissile", true)
 	C.run(60)
 	local mine = { left = 14, most = 14, name = "LAU-68" } -- 自己挂的火箭巢 (设计表里 size = lau68)
 	local mineBomb = { kind = "mk84", stack = 4, slot = 2 } -- 自己挂的炸弹 (没有 most)
