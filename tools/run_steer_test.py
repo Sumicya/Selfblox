@@ -5,9 +5,8 @@ import argparse
 import os
 from pathlib import Path
 import sys
-import tempfile
 
-from luau_runner import resolve_executable, run_tool, verify_runtime_version
+from luau_runner import resolve_executable, run_luau_test, verify_runtime_version
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "selfblox.lua"
@@ -70,17 +69,11 @@ def main(argv=None):
     except (OSError, ValueError) as exc:
         print(f"steer test source error: {exc}", file=sys.stderr)
         return 2
-    path = None
-    try:
-        with tempfile.NamedTemporaryFile(mode="w", suffix=".luau", encoding="utf-8", delete=False) as file:
-            file.write(test)
-            path = file.name
-        result = run_tool(executable, [path], cwd=ROOT, timeout=args.timeout)
-        print(result.stdout, end="")
-        return result.returncode
-    finally:
-        if path and os.path.exists(path):
-            os.unlink(path)
+    return run_luau_test(
+        test, executable=executable, cwd=ROOT, timeout=args.timeout,
+        prefix="steer_test_", label="转向测试",
+        success_marker="steer: track tap, continuous travel, release, folded drag OK",
+    )
 
 
 if __name__ == "__main__":
