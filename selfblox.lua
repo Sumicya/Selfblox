@@ -3383,8 +3383,8 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			if #stack > 0 then complete = false end
 			if localRef then return true end
 			if foreignRef and evidence and complete then return false end
-			local root = roots[1]
-			local ok, ks = root and pcall(keysOf, root)
+			local root, ok, ks = roots[1], false, nil
+			if root then ok, ks = pcall(keysOf, root) end
 			if ok and not gSeenK[ks] then gSeenK[ks] = true; gNote(`认不出参数表: {ks}{not complete and " (扫描到上限)" or ""}`) end
 			return true
 		end
