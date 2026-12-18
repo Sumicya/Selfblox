@@ -127,19 +127,28 @@ def main(argv=None):
                 if not is_op(j + 1, ","):
                     break
                 j += 2
-        # 函数参数可能遮蔽任意外层变量。参数列表里所有形参名均保守排除。
-        if is_op(i - 1, "("):
-            depth, j = 1, i
-            while j < len(toks) and depth:
-                if is_op(j, "("):
-                    depth += 1
-                elif is_op(j, ")"):
-                    depth -= 1
-                elif depth == 1 and toks[j][0] == "id" and not is_id(j - 1, "typeof"):
-                    if is_op(j + 1, ",") or is_op(j + 1, ":") or is_op(j + 1, ")"):
-                        if any(is_id(k, "function") for k in range(max(0, i - 8), i)):
-                            ambiguous_names.add(toks[j][1])
-                j += 1
+    # 函数参数可能遮蔽任意外层变量。只从 function 声明定位参数列表，
+    # 不把普通函数调用的实参误当形参。
+    for i, token in enumerate(toks):
+        if token[0] != "id" or token[1] != "function":
+            continue
+        j = i + 1
+        while j < len(toks) and not is_op(j, "("):
+            if is_op(j, "=") or is_op(j, ";") or is_id(j, "end"):
+                break
+            j += 1
+        if not is_op(j, "("):
+            continue
+        depth = 1
+        j += 1
+        while j < len(toks) and depth:
+            if is_op(j, "("):
+                depth += 1
+            elif is_op(j, ")"):
+                depth -= 1
+            elif depth == 1 and toks[j][0] == "id":
+                ambiguous_names.add(toks[j][1])
+            j += 1
     ambiguous_names.update(name for name, count in declarations.items() if count > 1)
 
 
