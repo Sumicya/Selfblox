@@ -16,7 +16,10 @@ import argparse
 import os
 import sys
 
-from luau_runner import resolve_executable, run_tool
+try:
+    from .luau_runner import resolve_executable, run_tool
+except ImportError:
+    from luau_runner import resolve_executable, run_tool
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "selfblox.lua")
