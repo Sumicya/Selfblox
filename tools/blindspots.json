@@ -22,7 +22,7 @@
     },
     {
       "path": "tools/apiscan.py",
-      "why": "完整 apiscan.py 上次运行用的官方 API Dump 是 2026-12-01；2026-12-16 从 Roblox Client Tracker 提交 c35bde6d52887c25fa3f041d18dcf9dfb70428fe（提交说明 0.751.0.7511587，日期 2026-12-14）取到较新的 API-Dump.json。本轮只做 Enum / GetService / Instance.new / mk 类名子集核对：45 个枚举引用、10 个服务名、41 个 Instance.new/mk 类名引用均未发现缺项；完整 apiscan.py 尚未执行。 2026-12-18 对多变量声明与多目标重赋值采用保守 unknown 策略，避免把首个 RHS 类型复制给其他目标或沿用旧类型；新增两类回归用例。 2026-12-18 进一步识别重复 local 声明、函数参数、for 循环变量与局部 game 遮蔽；任何可能跨作用域混淆的名称全局禁用类型推断，并新增四项回归用例。",
+      "why": "完整 apiscan.py 上次运行用的官方 API Dump 是 2026-12-01；2026-12-16 从 Roblox Client Tracker 提交 c35bde6d52887c25fa3f041d18dcf9dfb70428fe（提交说明 0.751.0.7511587，日期 2026-12-14）取到较新的 API-Dump.json。本轮只做 Enum / GetService / Instance.new / mk 类名子集核对：45 个枚举引用、10 个服务名、41 个 Instance.new/mk 类名引用均未发现缺项；完整 apiscan.py 尚未执行。 2026-12-18 对多变量声明与多目标重赋值采用保守 unknown 策略，避免把首个 RHS 类型复制给其他目标或沿用旧类型；新增两类回归用例。 2026-12-18 进一步识别重复 local 声明、函数参数、for 循环变量与局部 game 遮蔽；任何可能跨作用域混淆的名称全局禁用类型推断，并新增四项回归用例。 同时将 local function 与具名 function 声明加入名称遮蔽集合，新增两项回归用例。",
       "limit": "这仍是保守名称级降级，不是完整 Luau parser / lexical scope tree；局部名称一旦重复会在整个文件禁用其推断，可能漏报。类型注解、复杂多目标赋值、闭包捕获及函数表达式等仍未逐作用域建模。需运行 tools/tests/test_apiscan.py 并使用与目标客户端匹配的官方 API Dump 执行完整扫描。"
     },
     {
