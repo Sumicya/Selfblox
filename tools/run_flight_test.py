@@ -4,10 +4,9 @@
 import argparse
 import os
 import sys
-import tempfile
 from pathlib import Path
 
-from luau_runner import resolve_executable, run_tool, verify_runtime_version
+from luau_runner import resolve_executable, run_luau_test, verify_runtime_version
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "features" / "plane.luau"
@@ -50,25 +49,11 @@ def main():
         sys.exit("tools/flight_test.lua 里应该正好有一行 " + MARK)
     merged = tpl.replace(MARK, section)
 
-    fd, path = tempfile.mkstemp(prefix="flight_test_", suffix=".lua")
-    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
-        f.write(merged)
-    try:
-        print("飞行段 %d 行 → %s" % (section.count("\n") + 1, path))
-        r = run_tool(args.luau, [path], cwd=ROOT, timeout=args.timeout)
-        sys.stdout.write(r.stdout)
-        if r.returncode != 0:
-            print("luau 退出码 %d" % r.returncode)
-            return 1
-        if "FLIGHT_OK" not in r.stdout: # 自测跑完但有失败项时 luau 自己还是退出 0, 所以退出码不够, 还得看有没有打印 OK 标记
-            print("自测没打印 FLIGHT_OK: 有失败项")
-            return 1
-        return 0
-    finally:
-        if args.keep:
-            print("保留: " + path)
-        else:
-            os.unlink(path)
+    return run_luau_test(
+        merged, executable=args.luau, cwd=ROOT, timeout=args.timeout,
+        prefix="flight_test_", label="飞行段", success_marker="FLIGHT_OK",
+        keep=args.keep,
+    )
 
 
 if __name__ == "__main__":
