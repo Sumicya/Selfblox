@@ -2118,6 +2118,16 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 						end
 					end
 				end
+				-- 真实设计日志: 炸弹/导弹也可装在 fuselage.sections, 不一定出现在 radials.
+				local fuselage = rawget(own or {}, "fuselage")
+				for _, section in ipairs(type(fuselage) == "table" and rawget(fuselage, "sections") or {}) do
+					if type(section) == "table" then
+						for field, sw in pairs({ bomb = "wbomb", missile = "wmissile", rocket = "wammo", torpedo = "wbomb" }) do
+							local model, count = rawget(section, field), rawget(section, field .. "s")
+							if type(model) == "string" and model ~= "" and (type(count) ~= "number" or count > 0) then nameSwMap[norm(model)] = sw end
+						end
+					end
+				end
 				for key in pairs(uiItems) do -- 界面武器项 "kind:size" 的 size 就是游戏的叫法 (真机: rockets:hydra)
 					local kd, sz = key:match("^([^:]+):(.+)$")
 					local sw = kd and KIND_SW[kd]
