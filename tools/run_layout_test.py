@@ -7,9 +7,10 @@ import re
 import tempfile
 from pathlib import Path
 
-from luau_runner import resolve_executable, run_tool
+from luau_runner import resolve_executable, run_tool, verify_runtime_version
 
 ROOT = Path(__file__).resolve().parents[1]
+verify_runtime_version(ROOT)
 src = (ROOT / "selfblox.lua").read_text(encoding="utf-8")
 
 # 只保留每条 feature 声明的布局字段；函数体和运行逻辑由测试替身隔离。
