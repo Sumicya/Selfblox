@@ -3309,7 +3309,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			local okRestore = pcall(hookfunction, a, o)
 			return okCall and result == 1 and okRestore
 		end
-		local HIT = { "hit", "damage", "hurt", "break", "destroy", "burn", "blast", "explode", "strike", "ignite", "detach", "sever", "overheat", "scorch", "smash", "shatter", "rupture", "inflict", "collide", "impact", "detonate" } -- 名字里带这些就算「让零件坏掉」
+		local HIT = { "hit", "damage", "hurt", "lose", "break", "destroy", "burn", "blast", "explode", "strike", "ignite", "detach", "sever", "overheat", "scorch", "smash", "shatter", "rupture", "inflict", "collide", "impact", "detonate" } -- 名字里带这些就算「让零件坏掉」
 		local SAFE = { "report", "summary", "card", "callout", "feed", "percent", "ratio", "share", "text", "label", "format", "color", "icon", "sound", "hud", "log", "count", "total", "info" } -- 带这些的是给界面看的, 拦了界面会炸
 		local function has(list, n, from) for _, p in ipairs(list) do if n:find(p, from or 1, true) then return true end end end
 		local function starts(list, n) for _, p in ipairs(list) do if n:sub(1, #p) == p then return true end end end
@@ -3345,35 +3345,37 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			table.sort(out)
 			return table.concat(out, ",")
 		end
-		local function mine(a) -- 第一个参数是不是我飞机上的东西 (认不出是谁的: 宁可多拦)
+		local function mine(a) -- 首参所有权: 有界递归追踪机架表里的零件与 owner; 不完整时保守拦截
 			if typeof(a) == "Instance" then return which(a) ~= 0 end
 			if type(a) ~= "table" then return true end
-			-- 143: 游戏的「机架」表 (真机 hit 的第一个参数就是这种表): 表里指着的零件是谁的 / 主人字段是不是我 —— 认得出是别人飞机的就放行
-			local other, n = false, 0
-			for k, v in next, a do
-				n += 1
-				if n > 48 then break end
-				local ty = typeof(v)
-				if ty == "Instance" then
-					local w = which(v)
-					if w == 1 then return true elseif w == 0 then other = true end
-				elseif type(v) == "table" then
-					local m = 0
-					for _, v2 in next, v do
-						m += 1
-						if m > 48 then break end
-						if typeof(v2) == "Instance" then
-							local w = which(v2)
+			local stack, seen = { { t = a, d = 0 } }, {}
+			local other, complete, budget = false, true, 256
+			while #stack > 0 and budget > 0 do
+				local e = table.remove(stack)
+				if not seen[e.t] then
+					seen[e.t] = true
+					for k, v in next, e.t do
+						budget -= 1
+						if budget < 0 then complete = false; break end
+						local ty = typeof(v)
+						if ty == "Instance" then
+							local w = which(v)
 							if w == 1 then return true elseif w == 0 then other = true end
+						elseif type(v) == "table" then
+							if e.d < 4 then stack[#stack + 1] = { t = v, d = e.d + 1 }
+							else complete = false end
+						end
+						if k == "owner" or k == "userId" or k == "ownerId" or k == "player" then
+							if v == me then return true end
+							if (ty == "number" and v ~= me.UserId) or (ty == "string" and v ~= me.Name) or (ty == "Instance" and v ~= me) then other = true end
 						end
 					end
-				elseif k == "owner" or k == "userId" or k == "ownerId" or k == "player" then
-					if (ty == "number" and v ~= me.UserId) or (ty == "string" and v ~= me.Name) then other = true end
 				end
 			end
-			if other then return false end
+			if #stack > 0 then complete = false end
+			if other and complete then return false end
 			local ok, ks = pcall(keysOf, a)
-			if ok and not gSeenK[ks] then gSeenK[ks] = true; gNote(`认不出首参(表): {ks}`) end
+			if ok and not gSeenK[ks] then gSeenK[ks] = true; gNote(`认不出首参(表): {ks}{not complete and " (扫描到上限)" or ""}`) end
 			return true
 		end
 		local function wrap(t, depth, hk, names) -- 表里的函数换成带开关的壳 (子表 / 元表 __index 也换; 工厂返回的表由 call 接着换)
