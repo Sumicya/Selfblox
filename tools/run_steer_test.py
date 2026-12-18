@@ -7,7 +7,7 @@ from pathlib import Path
 import sys
 import tempfile
 
-from luau_runner import resolve_executable, run_tool
+from luau_runner import resolve_executable, run_tool, verify_runtime_version
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "selfblox.lua"
@@ -59,6 +59,7 @@ def main(argv=None):
     parser.add_argument("--luau", default=os.environ.get("LUAU"))
     parser.add_argument("--timeout", type=float, default=180.0)
     args = parser.parse_args(argv)
+    verify_runtime_version(ROOT)
     executable = resolve_executable(args.luau)
     if not executable:
         parser.error("找不到 luau: 用 --luau 指定、设 LUAU 或加入 PATH")
