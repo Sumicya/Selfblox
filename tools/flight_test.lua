@@ -1024,7 +1024,7 @@ do
 	local C5 = newCase({ throttle = 1, ambiguousTank = true })
 	C5.setToggle("pfuel", true); C5.save(); C5.run(2)
 	local ambiguous = C5.W.ambiguousTank
-	check("Q10 同 key/同油量的重复 GC 油箱候选不做歧义认领, 避免误写别的飞机", C5.stat().pins == 12 and ambiguous.liquid == 87.80935 and C5.W.tanks["wing:2"].liquid > 87.80935, tostring(C5.stat().pins) .. "/" .. tostring(ambiguous.liquid))
+	check("Q10 同 key/同油量的重复 GC 油箱候选不做歧义认领, 避免误写别的飞机", C5.stat().pins == 12 and ambiguous.liquid == 87.80935 and C5.W.tanks["wing:2"].liquid < 87.80935, tostring(C5.stat().pins) .. "/" .. tostring(ambiguous.liquid))
 end
 
 do
