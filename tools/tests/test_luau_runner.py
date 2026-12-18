@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
+import os
 import sys
 import tempfile
 import unittest
@@ -53,7 +54,7 @@ class LuauRunnerTests(unittest.TestCase):
     def test_compilecheck_resolves_bare_command_from_path_and_environment(self):
         with tempfile.TemporaryDirectory() as tmp:
             compiler = Path(tmp) / "luau-compile"
-            compiler.write_text("#!/bin/sh\\nexit 0\\n", encoding="utf-8")
+            compiler.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
             compiler.chmod(0o755)
             with patch.dict("os.environ", {"PATH": tmp, "LUAU_COMPILE": "luau-compile"}):
                 self.assertEqual(find_compiler("luau-compile"), str(compiler))
