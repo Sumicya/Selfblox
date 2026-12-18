@@ -256,7 +256,7 @@ def main(argv=None):
                     bad(line, "Enum.%s.%s 不存在" % (e, it))
                 k += 5
                 continue
-            if text == "game" and is_op(k + 1, ":") and is_id(k + 2, "GetService") and is_op(k + 3, "(") and toks[k + 4][0] == "str":
+            if text == "game" and "game" not in ambiguous_names and is_op(k + 1, ":") and is_id(k + 2, "GetService") and is_op(k + 3, "(") and toks[k + 4][0] == "str":
                 s = toks[k + 4][1]
                 if s not in classes:
                     bad(line, "GetService(%r): 没有这个类" % s)
