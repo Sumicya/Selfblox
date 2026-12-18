@@ -33,6 +33,11 @@
   ],
   "deferred": [
     {
+      "path": "tools/luau_runner.py",
+      "why": "2026-12-18 将 Luau 可执行文件解析、子进程超时/错误处理、临时测试文件生命周期和成功标记检查收敛为共享执行层，并接入布局、转向、飞行、速度、武器、录制与三档编译入口；新增 Python 回归测试。",
+      "limit": "本轮受限于无本地仓库工作树且没有对应 Actions run，尚未执行 tools/tests/test_luau_runner.py、完整 Python unittest、各 Luau 模块 runner 和 compilecheck.py。需在仓库工作树运行 python3 -m unittest discover -s tools/tests -v、全部 tools/run_*_test.py 与 python3 tools/compilecheck.py，并核验从仓库根目录以外调用的行为。"
+    },
+    {
       "path": "selfblox.lua",
       "why": "26.12.16.1.168 完成显式 C 上下文、功能运行态隔离、属性补丁所有权恢复和飞机 Damage 包装回滚；本轮无法在容器克隆仓库或运行 Luau，因此这些改动尚未通过 Python unittest、Luau O0/O1/O2、完整 API 扫描与 Delta 真机验收。 本轮在审查功能注册器时发现 cycle schema 条件缺少 end，已在 26.12.17.1.173 修复并同步源码；该修复尚未经过 Luau 编译与 run_layout_test.py 执行。",
       "limit": "源码与 manifest 生成文件字节一致只能证明打包正确，不能证明 Luau 语法、Roblox API 或执行器行为正确。合并 main 前必须在可运行工作树执行全部工具检查，并在 Delta 真机验证重复加载、卸载、角色重生、穿墙恢复、载具灯光/座椅恢复、飞机换机和 Damage hook。 注册器控制流修复仍需在有 Luau 工具链的工作树执行布局测试与 -O0/-O1/-O2 编译后才能确认。"
