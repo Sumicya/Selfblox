@@ -22,8 +22,8 @@
     },
     {
       "path": "tools/apiscan.py",
-      "why": "完整 apiscan.py 上次运行用的官方 API Dump 是 2026-12-01；2026-12-16 从 Roblox Client Tracker 提交 c35bde6d52887c25fa3f041d18dcf9dfb70428fe（提交说明 0.751.0.7511587，日期 2026-12-14）取到较新的 API-Dump.json。本轮只做 Enum / GetService / Instance.new / mk 类名子集核对：45 个枚举引用、10 个服务名、41 个 Instance.new/mk 类名引用均未发现缺项；完整 apiscan.py 尚未执行。",
-      "limit": "上述子集核对不覆盖成员属性/方法、ui() 动态类名与类型推断，不等于 apiscan.py 全量通过；目标客户端版本与 dump 不一致时仍可能不同。需在可运行 Python 的环境中执行 python3 tools/apiscan.py --api <API-Dump.json>，并保留扫描输出。"
+      "why": "完整 apiscan.py 上次运行用的官方 API Dump 是 2026-12-01；2026-12-16 从 Roblox Client Tracker 提交 c35bde6d52887c25fa3f041d18dcf9dfb70428fe（提交说明 0.751.0.7511587，日期 2026-12-14）取到较新的 API-Dump.json。本轮只做 Enum / GetService / Instance.new / mk 类名子集核对：45 个枚举引用、10 个服务名、41 个 Instance.new/mk 类名引用均未发现缺项；完整 apiscan.py 尚未执行。 2026-12-18 对多变量声明与多目标重赋值采用保守 unknown 策略，避免把首个 RHS 类型复制给其他目标或沿用旧类型；新增两类回归用例。",
+      "limit": "上述子集核对不覆盖成员属性/方法、ui() 动态类名与类型推断，不等于 apiscan.py 全量通过；目标客户端版本与 dump 不一致时仍可能不同。需在可运行 Python 的环境中执行 python3 tools/apiscan.py --api <API-Dump.json>，并保留扫描输出。 当前仍未建完整 Luau 词法作用域树：函数参数、for 变量和嵌套 local 同名遮蔽可能使按标识符名称汇总的类型推断产生漏报或误报；多目标左值含索引/属性表达式时也不作完整逐项推断。"
     },
     {
       "path": "tools/log_test.lua",
