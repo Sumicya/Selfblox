@@ -3,9 +3,12 @@
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
+from tools.compilecheck import find_compiler
 from tools.luau_runner import resolve_executable, run_luau_test, run_tool, verify_runtime_version
+from tools.run_steer_test import extract
 
 
 class LuauRunnerTests(unittest.TestCase):
@@ -45,6 +48,36 @@ class LuauRunnerTests(unittest.TestCase):
             )
             self.assertEqual(result, 1)
             self.assertEqual(list(Path(tmp).iterdir()), [])
+
+
+    def test_compilecheck_resolves_bare_command_from_path_and_environment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            compiler = Path(tmp) / "luau-compile"
+            compiler.write_text("#!/bin/sh\\nexit 0\\n", encoding="utf-8")
+            compiler.chmod(0o755)
+            with patch.dict("os.environ", {"PATH": tmp, "LUAU_COMPILE": "luau-compile"}):
+                self.assertEqual(find_compiler("luau-compile"), str(compiler))
+                self.assertEqual(find_compiler(None), str(compiler))
+
+    def test_compilecheck_prefers_sibling_compiler(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            luau = Path(tmp) / "luau"
+            compiler = Path(tmp) / "luau-compile"
+            for executable in (luau, compiler):
+                executable.write_text("#!/bin/sh\\nexit 0\\n", encoding="utf-8")
+                executable.chmod(0o755)
+            with patch.dict("os.environ", {"PATH": tmp}, clear=False):
+                os.environ.pop("LUAU_COMPILE", None)
+                self.assertEqual(find_compiler(None), str(compiler))
+
+    def test_steering_extractor_reports_missing_or_duplicate_markers(self):
+        self.assertEqual(extract("prefix START body END suffix", "START", "END", "case"), "START body ")
+        with self.assertRaisesRegex(ValueError, "起始标记"):
+            extract("no marker", "START", "END", "case")
+        with self.assertRaisesRegex(ValueError, "起始标记"):
+            extract("START one START two END", "START", "END", "case")
+        with self.assertRaisesRegex(ValueError, "结束标记"):
+            extract("START without end", "START", "END", "case")
 
     def test_version_verification_is_root_relative_and_strict(self):
         with tempfile.TemporaryDirectory() as tmp:
