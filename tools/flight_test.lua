@@ -1268,6 +1268,15 @@ do
 	local cyclic = { design = {} }; cyclic.design.back = cyclic
 	W.dmg.lose(cyclic, {}, {})
 	check("T34 lose 的循环机架表有界终止, 未识别归属时保守拦截", W.ds.heat == h5 and W.ds.n.lose == 2, tostring(W.ds.heat))
+		local h6 = W.ds.heat
+		W.dmg.lose({ design = {}, eject = {}, groups = {}, lost = {} }, { parts = { W.parts[1] } }, {})
+		check("T35 自机零件只出现在第二参数时仍拦截", W.ds.heat == h6 and W.ds.n.lose == 2, tostring(W.ds.heat))
+		local h7 = W.ds.heat
+		W.dmg.lose({ design = {}, eject = {}, groups = {}, lost = {} }, { parts = { W.otherParts[1] } }, {})
+		check("T36 外机零件只出现在第二参数时放行", W.ds.heat == h7 + 17 and W.ds.n.lose == 3, tostring(W.ds.heat))
+		local h8 = W.ds.heat
+		W.dmg.lose({ parts = { W.otherParts[1] } }, { parts = { W.parts[1] } }, {})
+		check("T37 多参数同时含外机和自机引用时以自机引用优先拦截", W.ds.heat == h8 and W.ds.n.lose == 3, tostring(W.ds.heat))
 	local C2 = newCase()
 	local W2 = C2.W
 	W2.parts[4].Name = "Bomb" -- 挂架上的弹药模型
