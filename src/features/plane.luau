@@ -453,30 +453,40 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		local h = held[o]
 		return h and h[k] or nil
 	end
-	local function claimTanks(s) -- 143: 每次存档: 在候选里按数值认油箱 (几百张表, 不卡) —— 认上就钉到它自己的容量
-		local hits, linkT = 0, {}
-		for name, t in pairs(s.tanks) do
-			if type(t) == "table" and type(t[1]) == "number" then
-				local a, ox = t[1], t[2]
+	local function claimTanks(s) -- 168: 名字优先; 数值回退必须双向唯一, 防止同型外机油箱一起被钉
+		local hits, linkT, choices, owners = 0, {}, {}, {}
+		for name, saved in pairs(s.tanks) do
+			if type(saved) == "table" and type(saved[1]) == "number" then
+				local exact, fallback = {}, {}
 				for o in pairs(tankC) do
-					local lq, lc = tget(o, "liquid"), tget(o, "liquidCapacity")
-					if type(lq) == "number" and type(lc) == "number" and lc > 0 then
-						local oq = tget(o, "oxidiser")
-						local hit = (a > 0 and math.abs(lq - a) <= 0.0051) -- 存档里的 liquid 舍到两位小数
-							or (type(ox) == "number" and ox > 0 and type(oq) == "number" and math.abs(oq - ox) <= 0.0051) -- 只有氧化剂对得上也算
-						if not hit then local kk = rawget(o, "key"); hit = type(kk) == "string" and kk == name end -- 量对不上 (空油箱) 时看名字
-						if hit and not (table.isfrozen and table.isfrozen(o)) then
-							linkT[o] = name
-							pin(o, "liquid", `油箱.{name}.liquid`, lc, name, "liquid")
-							hits += 1
-							local oc = tget(o, "oxidiserCapacity")
-							if type(oq) == "number" and type(oc) == "number" and oc > 0 then pin(o, "oxidiser", `油箱.{name}.oxidiser`, oc, name, "oxidiser"); hits += 1 end
+					if not (table.isfrozen and table.isfrozen(o)) then
+						if rawget(o, "key") == name then exact[#exact + 1] = o
+						else
+							local lq, lc = tget(o, "liquid"), tget(o, "liquidCapacity")
+							if type(lq) == "number" and type(lc) == "number" and lc > 0 then
+								local oq = tget(o, "oxidiser")
+								if (saved[1] > 0 and math.abs(lq - saved[1]) <= 0.0051) or (type(saved[2]) == "number" and saved[2] > 0 and type(oq) == "number" and math.abs(oq - saved[2]) <= 0.0051) then fallback[#fallback + 1] = o end
+							end
 						end
 					end
 				end
+				local matches = #exact > 0 and exact or fallback
+				if #matches == 1 then choices[name] = matches[1]; owners[matches[1]] = (owners[matches[1]] or 0) + 1 end
 			end
 		end
-		for o in pairs(tankR) do -- 登记项指向已认领的油箱表: g 钉到容量, k 是比例 (0~1) 就钉到 1
+		for name, o in pairs(choices) do
+			if owners[o] == 1 then
+				local lq, lc, oq = tget(o, "liquid"), tget(o, "liquidCapacity"), tget(o, "oxidiser")
+				if type(lq) == "number" and type(lc) == "number" and lc > 0 then
+					linkT[o] = name
+					pin(o, "liquid", `油箱.{name}.liquid`, lc, name, "liquid")
+					hits += 1
+					local oc = tget(o, "oxidiserCapacity")
+					if type(oq) == "number" and type(oc) == "number" and oc > 0 then pin(o, "oxidiser", `油箱.{name}.oxidiser`, oc, name, "oxidiser"); hits += 1 end
+				end
+			end
+		end
+		for o in pairs(tankR) do -- 登记项只跟随已唯一认领的油箱
 			local t = rawget(o, "t")
 			local nm = t and linkT[t]
 			if nm and not (table.isfrozen and table.isfrozen(o)) then
