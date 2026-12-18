@@ -1,3 +1,10 @@
+## 2026-12-18 · 飞机损坏入口按真机日志补全
+
+- **日志证据**：Selfblox_log.txt 的 Damage 模块导出 44 个函数；日志实际出现 `lose(table,table,table)` 被放行，同时飞机 UI 记录 `SHOT OFF` / `DESTROYED`。旧名称规则只命中 `breaks`，漏掉 `lose`。
+- **损坏入口**：将 `lose` 纳入 Damage 变更函数识别；所有权检查改为有界递归追踪机架表，覆盖多层嵌套的零件 Instance 与 owner 字段。扫描预算耗尽或深度不足时保守拦截，不因部分扫描结果误放行外机。
+- **回归覆盖**：飞行测试增加真机签名 `lose(table,table,table)`，覆盖深层自机零件拦截、深层外机零件放行和 owner 归属判断。
+- **验证边界**：源码与测试已写入 main；本环境未运行 Luau runner、编译或 Delta 真机测试。该修复尚不能标记为真机有效，后续以相同 DamageCallout / DamageCard 不再出现损坏记录且外机仍正常损坏为验收标准。
+
 ## 2026-12-18 · Luau 测试执行层重构
 
 - **执行器解析**：新增 `tools/luau_runner.py`，统一解析显式路径、PATH 命令与环境变量配置；修复 `--luau luau` / `--luau-compile luau-compile` 被误判为文件路径的问题。
