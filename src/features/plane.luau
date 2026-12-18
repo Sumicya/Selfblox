@@ -457,20 +457,24 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		local hits, linkT, choices, owners = 0, {}, {}, {}
 		for name, saved in pairs(s.tanks) do
 			if type(saved) == "table" and type(saved[1]) == "number" then
-				local exact, fallback = {}, {}
+				local exact, exactLinked, exactValue, fallback = {}, {}, {}, {}
 				for o in pairs(tankC) do
 					if not (table.isfrozen and table.isfrozen(o)) then
-						if rawget(o, "key") == name then exact[#exact + 1] = o
-						else
-							local lq, lc = tget(o, "liquid"), tget(o, "liquidCapacity")
-							if type(lq) == "number" and type(lc) == "number" and lc > 0 then
-								local oq = tget(o, "oxidiser")
-								if (saved[1] > 0 and math.abs(lq - saved[1]) <= 0.0051) or (type(saved[2]) == "number" and saved[2] > 0 and type(oq) == "number" and math.abs(oq - saved[2]) <= 0.0051) then fallback[#fallback + 1] = o end
-							end
-						end
+						local lq, lc, oq = tget(o, "liquid"), tget(o, "liquidCapacity"), tget(o, "oxidiser")
+						local valueHit = (type(lq) == "number" and saved[1] > 0 and math.abs(lq - saved[1]) <= 0.0051)
+							or (type(oq) == "number" and type(saved[2]) == "number" and saved[2] > 0 and math.abs(oq - saved[2]) <= 0.0051)
+						if rawget(o, "key") == name then
+							exact[#exact + 1] = o
+								if valueHit then exactValue[#exactValue + 1] = o end
+								for r in pairs(tankR) do if rawget(r, "t") == o then exactLinked[#exactLinked + 1] = o; break end end
+						elseif valueHit and type(lc) == "number" and lc > 0 then fallback[#fallback + 1] = o end
 					end
 				end
-				local matches = #exact > 0 and exact or fallback
+				local matches = fallback
+				if #exactLinked == 1 then matches = exactLinked
+				elseif #exactLinked > 1 then matches = #exactValue == 1 and exactValue or exactLinked
+				elseif #exact == 1 then matches = exact
+				elseif #exact > 1 then matches = exactValue end
 				if #matches == 1 then choices[name] = matches[1]; owners[matches[1]] = (owners[matches[1]] or 0) + 1 end
 			end
 		end
