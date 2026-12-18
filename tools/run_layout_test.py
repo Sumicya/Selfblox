@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """用实际功能清单与 finalize 建页循环验证父行、宽度和排序；不执行功能回调。"""
+import argparse
 import os
 import re
-import subprocess
 import tempfile
 from pathlib import Path
 
-src = (Path(__file__).resolve().parents[1] / "selfblox.lua").read_text(encoding="utf-8")
+from luau_runner import resolve_executable, run_tool
+
+ROOT = Path(__file__).resolve().parents[1]
+src = (ROOT / "selfblox.lua").read_text(encoding="utf-8")
 
 # 只保留每条 feature 声明的布局字段；函数体和运行逻辑由测试替身隔离。
 decls = []
@@ -135,7 +138,20 @@ assert(not found["pierce:num"] and not found["logmax:num"] and not found["dbrake
 print("layout: rows/order/width OK")
 '''
 
+ap = argparse.ArgumentParser()
+ap.add_argument("--luau", default=os.environ.get("LUAU"))
+ap.add_argument("--timeout", type=float, default=180.0)
+args = ap.parse_args()
+executable = resolve_executable(args.luau)
+if not executable:
+    raise SystemExit("找不到 luau: 用 --luau 指定、设 LUAU 或加入 PATH")
+if args.timeout <= 0:
+    ap.error("--timeout 必须大于 0")
+
 with tempfile.NamedTemporaryFile(suffix=".luau", mode="w", encoding="utf-8") as f:
     f.write(test)
     f.flush()
-    subprocess.run([os.environ.get("LUAU", "luau"), f.name], check=True)
+    result = run_tool(executable, [f.name], cwd=ROOT, timeout=args.timeout)
+    print(result.stdout, end="")
+    if result.returncode:
+        raise SystemExit(result.returncode)
