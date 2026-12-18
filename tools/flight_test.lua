@@ -1262,8 +1262,12 @@ do
 	W.dmg.lose({ design = { geometry = { parts = { W.otherParts[1] } } }, eject = {}, groups = {}, lost = {} }, {}, {})
 	check("T32 lose 的深层参数明确指向别人飞机时放行", W.ds.heat == h3 + 17 and W.ds.n.lose == 1, tostring(W.ds.heat))
 	local h4 = W.ds.heat
-	W.dmg.lose({ design = { geometry = { parts = { W.otherParts[1] }, ownerId = 999 }, eject = {}, groups = {}, lost = {} }, {}, {})
+	W.dmg.lose({ design = { geometry = { ownerId = 999 } }, eject = {}, groups = {}, lost = {} }, {}, {})
 	check("T33 lose 的嵌套 ownerId/owner 信息能证明外机归属时放行", W.ds.heat == h4 + 17 and W.ds.n.lose == 2, tostring(W.ds.heat))
+	local h5 = W.ds.heat
+	local cyclic = { design = {} }; cyclic.design.back = cyclic
+	W.dmg.lose(cyclic, {}, {})
+	check("T34 lose 的循环机架表有界终止, 未识别归属时保守拦截", W.ds.heat == h5 and W.ds.n.lose == 2, tostring(W.ds.heat))
 	local C2 = newCase()
 	local W2 = C2.W
 	W2.parts[4].Name = "Bomb" -- 挂架上的弹药模型
