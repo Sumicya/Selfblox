@@ -1,16 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""跑「动」页速度模块自测: 直接加载 src/features/movement.luau 的 installMovement(C), 塞进 tools/moc_test.lua 的 --@@MOC@@, 再用 luau 跑合并出来的临时文件。
-
-用法 (仓库根目录):
-    python3 tools/run_moc_test.py [--luau /path/to/luau]
-luau 可执行文件: --luau > 环境变量 LUAU > PATH 里的 luau。
-退出码: 0 = 全过 (MOC_OK); 1 = 有失败或 luau 跑不起来。
-"""
+"""跑「动」页速度模块自测，直接加载 movement.luau 的 installMovement(C)。"""
 import argparse
 import os
-import shutil
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -19,14 +11,8 @@ from luau_runner import resolve_executable, run_tool, verify_runtime_version
 
 ROOT = Path(__file__).resolve().parents[1]
 verify_runtime_version(ROOT)
-import os
-import shutil
-import subprocess
-import sys
-import tempfile
-
-SRC = os.path.join(ROOT, "src/features/movement.luau")
-TPL = os.path.join(ROOT, "tools", "moc_test.lua")
+SRC = ROOT / "src" / "features" / "movement.luau"
+TPL = ROOT / "tools" / "moc_test.lua"
 MARK = "--@@MOC@@"
 
 
