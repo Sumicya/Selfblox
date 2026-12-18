@@ -14,42 +14,45 @@ luau-compile: --luau-compile > 环境变量 LUAU_COMPILE > 和 luau 放在一起
 """
 import argparse
 import os
-import shutil
-import subprocess
 import sys
+
+from luau_runner import resolve_executable, run_tool
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "selfblox.lua")
 
 
 def find_compiler(arg):
-    if arg:
-        return arg
-    if os.environ.get("LUAU_COMPILE"):
-        return os.environ["LUAU_COMPILE"]
-    luau = shutil.which("luau")
+    configured = arg or os.environ.get("LUAU_COMPILE")
+    if configured:
+        return resolve_executable(configured)
+    luau = resolve_executable(name="luau")
     if luau:
-        sib = os.path.join(os.path.dirname(luau), "luau-compile")
-        if os.path.isfile(sib):
-            return sib
-    return shutil.which("luau-compile")
+        sibling = os.path.join(os.path.dirname(luau), "luau-compile")
+        resolved = resolve_executable(sibling)
+        if resolved:
+            return resolved
+    return resolve_executable(name="luau-compile")
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("src", nargs="?", default=SRC)
     ap.add_argument("--luau-compile", default=None)
+    ap.add_argument("--timeout", type=float, default=180.0, help="每档编译超时秒数")
     args = ap.parse_args()
     lc = find_compiler(args.luau_compile)
-    if not lc or not os.path.isfile(lc):
+    if args.timeout <= 0:
+        ap.error("--timeout 必须大于 0")
+    if not lc:
         sys.exit("找不到 luau-compile: 用 --luau-compile 指定, 或设环境变量 LUAU_COMPILE, 或把它和 luau 放在同一个目录")
     if not os.path.isfile(args.src):
         sys.exit("找不到要编的文件: " + args.src)
 
     bad = 0
     for level in (0, 1, 2):
-        r = subprocess.run([lc, "-O%d" % level, args.src], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        out = r.stdout.decode("utf-8", "replace")
+        r = run_tool(lc, ["-O%d" % level, args.src], cwd=os.getcwd(), timeout=args.timeout)
+        out = r.stdout
         if r.returncode == 0 and "CompileError" not in out and "SyntaxError" not in out:
             print("ok   -O%d  %s" % (level, os.path.basename(args.src)))
             continue
