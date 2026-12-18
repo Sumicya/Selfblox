@@ -252,7 +252,9 @@ local function newWorld(o)
 		if o.ambiguousTank then
 			local source = W.tanks["wing:2"]
 			W.ambiguousTank = { key = "wing:2", liquid = source.liquid, liquidCapacity = source.liquidCapacity, oxidiser = source.oxidiser, oxidiserCapacity = source.oxidiserCapacity }
+			W.ambiguousReg = { g = source.liquid, k = source.liquid / source.liquidCapacity, n = "wing:2", t = W.ambiguousTank }
 			W.gcFalse[#W.gcFalse + 1] = W.ambiguousTank
+			W.gcFalse[#W.gcFalse + 1] = W.ambiguousReg
 		end
 		for _, r in pairs(W.reg) do W.gcFalse[#W.gcFalse + 1] = r end
 		if W.cam then W.gcFalse[#W.gcFalse + 1] = W.cam end
