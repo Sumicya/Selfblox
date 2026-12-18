@@ -6,7 +6,10 @@ import os
 from pathlib import Path
 import sys
 
-from luau_runner import resolve_executable, run_luau_test, verify_runtime_version
+try:
+    from .luau_runner import resolve_executable, run_luau_test, verify_runtime_version
+except ImportError:
+    from luau_runner import resolve_executable, run_luau_test, verify_runtime_version
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "selfblox.lua"
