@@ -54,8 +54,8 @@
     },
     {
       "path": "src/features/plane.luau",
-      "why": "26.12.17.3.175 修复不扣油元表接管吞掉普通非数字字段替换的问题，并在 tools/flight_test.lua 增加普通赋值回归用例。",
-      "limit": "该回归用例尚未执行；需运行 tools/run_flight_test.py 和 compilecheck.py 的 -O0/-O1/-O2，并在 Delta 真机验证油箱表普通赋值、rawset、换机与卸载恢复。"
+      "why": "飞机保护按真机日志补全 Damage.lose 损坏入口，并对首参机架表做有界递归所有权识别。",
+      "limit": "新增 lose(table,table,table) 的静态回归用例尚未执行；需要 Luau -O0/-O1/-O2 与 Delta 真机挨打验证，确认自机不再出现 SHOT OFF/DESTROYED、外机仍正常损坏，且撞地/坠毁流程不被阻断。"
     },
     {
       "path": "src/features/recorder.luau",
