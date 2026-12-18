@@ -106,6 +106,42 @@ def main(argv=None):
     varmap = {"workspace": "Workspace", "game": "DataModel", "me": "Player", "Lighting": "Lighting", "cam0": "Camera"}
     unknown = set()
 
+    # 词法名称映射不是词法作用域: 一旦某名称可能被局部变量、参数或循环变量遮蔽,
+    # 就全局关闭该名称的类型推断。宁可少报, 也不把外层/内建类型套到内层同名变量。
+    declarations = collections.Counter()
+    ambiguous_names = set()
+    for i, token in enumerate(toks):
+        if token[0] != "id":
+            continue
+        if is_id(i - 1, "local") and not is_id(i, "function"):
+            j = i
+            while toks[j][0] == "id":
+                declarations[toks[j][1]] += 1
+                if not is_op(j + 1, ","):
+                    break
+                j += 2
+        if is_id(i - 1, "for"):
+            j = i
+            while toks[j][0] == "id":
+                ambiguous_names.add(toks[j][1])
+                if not is_op(j + 1, ","):
+                    break
+                j += 2
+        # 函数参数可能遮蔽任意外层变量。参数列表里所有形参名均保守排除。
+        if is_op(i - 1, "("):
+            depth, j = 1, i
+            while j < len(toks) and depth:
+                if is_op(j, "("):
+                    depth += 1
+                elif is_op(j, ")"):
+                    depth -= 1
+                elif depth == 1 and toks[j][0] == "id" and not is_id(j - 1, "typeof"):
+                    if is_op(j + 1, ",") or is_op(j + 1, ":") or is_op(j + 1, ")"):
+                        if any(is_id(k, "function") for k in range(max(0, i - 8), i)):
+                            ambiguous_names.add(toks[j][1])
+                j += 1
+    ambiguous_names.update(name for name, count in declarations.items() if count > 1)
+
 
     def record_type(name, cls):
         """只保留无冲突的静态类型; 重赋不同类型或未知值时放弃成员推断。"""
@@ -168,7 +204,7 @@ def main(argv=None):
                 and not any(is_op(k - 1, op) for op in (".", ":", "{", ",", ";"))):
             cls, _ = infer(k + 2)
             record_type(text, cls)
-    for nm in unknown:
+    for nm in unknown | ambiguous_names:
         varmap.pop(nm, None)
 
 
