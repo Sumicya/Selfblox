@@ -145,18 +145,29 @@ def main(argv=None):
     for k, (kind, text, line) in enumerate(toks):
         if kind != "id":
             continue
-        if (is_op(k + 1, "=") and not is_op(k + 2, "=")
-                and not any(is_op(k - 1, op) for op in (".", ":", "{", ",", ";"))):
-            cls, _ = infer(k + 2)
-            record_type(text, cls)
-        elif is_id(k - 1, "local") and not is_op(k + 1, "="):  # local a, b, c = expr
+        if is_id(k - 1, "local") and not is_op(k + 1, "="):
+            # 多变量声明的 RHS 与 LHS 需要逐项解析; 当前只支持单目标推断, 多目标一律降为 unknown。
             j, names = k, [text]
             while is_op(j + 1, ",") and toks[j + 2][0] == "id":
                 names.append(toks[j + 2][1])
                 j += 2
-            cls = infer(j + 2)[0] if is_op(j + 1, "=") else None
+            cls = infer(j + 2)[0] if len(names) == 1 and is_op(j + 1, "=") else None
             for nm in names:
                 record_type(nm, cls)
+        elif (is_op(k + 1, ",")
+                and not any(is_op(k - 1, op) for op in (".", ":", "{", ",", ";"))):
+            # 多目标重赋值不能继续沿用任一目标的旧类型。
+            j, names = k, [text]
+            while is_op(j + 1, ",") and toks[j + 2][0] == "id":
+                names.append(toks[j + 2][1])
+                j += 2
+            if is_op(j + 1, "="):
+                for nm in names:
+                    record_type(nm, None)
+        elif (is_op(k + 1, "=") and not is_op(k + 2, "=")
+                and not any(is_op(k - 1, op) for op in (".", ":", "{", ",", ";"))):
+            cls, _ = infer(k + 2)
+            record_type(text, cls)
     for nm in unknown:
         varmap.pop(nm, None)
 
