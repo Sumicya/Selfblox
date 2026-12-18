@@ -182,7 +182,7 @@ local DESIGN = {
 	},
 	fuselage = { squareness = 2, length = 16.885, sections = {
 		{ kind = "nose", size = "1.25", length = 4.3, fuel = "liquid", cargo = 0, fill = 1 },
-		{ kind = "adapter", size = "1.25", length = 4, fuel = "liquid", cargo = 0, doors = "bottom", missile = "aim9l", missiles = 2, uid = 2, fill = 0.4 },
+		{ kind = "adapter", size = "1.25", length = 4, fuel = "liquid", cargo = 0, doors = "bottom", missile = "aim9l", missiles = 2, bomb = "an_m64", bombs = 19, uid = 2, fill = 0.4 },
 	} },
 	wings = { { wing = { tipTwist = 1, sweep = 48 }, mounts = {} } },
 }
