@@ -339,20 +339,20 @@ local function installMovement(C) -- ═════════ 动: 角色 (�
 		-- 游=游戏自己这一步, 净=换成 spd 之后实际该有的速度。两个并排打, 真机上一眼看得出换没换成。
 		return string.format("摇杆=(%.2f,%.2f,%.2f)|%.2f 指=%s(%d) 拦=%d(%.2f) 模块=%s 门=%s 游=%.1f 净=%.1f格/秒 推=%d/跑=%d 态=%s 位=(%.0f,%.0f,%.0f) 游戏=%s", md.X, md.Y, md.Z, md.Magnitude, held and "有" or "无", nT, pinNow and 1 or 0, pinMd, modTxt, gateTxt, gateSpd, netSpd, pushN, tickN, (okS and st and tostring(st.Name)) or "?", q.X, q.Y, q.Z, uiTxt())
 	end }
-	feature{ w = 1/3, key = "speed", label = "速度", num = { "spd", 16 }, init = function() on(RunService.PostSimulation, speedPost) end, tick = speedTick, set = function(v) if v then moving, stopT, lastMd, lastPos, relT, pinNow = false, 0, Vector3.zero, nil, 0, false end end, off = function() stopMove(); restoreSpeed() end }
-	feature{ w = 1/3, kind = "cycle", key = "spdmode", save = "spdmode", def = "root", cycle = { "root", "walk", "cframe" }, text = function(v) return v end, set = function() stopMove(); restoreSpeed() end }
-	feature{ w = 1/3, key = "fly", label = "飞行", num = { "flyspd", 50 }, tick = flyTick, off = stopFly }
-	feature{ w = 1/3, kind = "cycle", key = "joyside", save = "joyside", def = "left", cycle = { "left", "right", "off" }, text = function(v) return ({ left = "左摇杆", right = "右摇杆", off = "摇杆关" })[v] end }
-	feature{ w = 1/3, key = "jump", label = "高跳", num = { "jump", 50 }, tick = jumpTick, off = restoreJump }
-	feature{ w = 1/3, key = "infjump", label = "无限跳", init = function() on(UIS.JumpRequest, function() local h = hum(); if F.infjump and h then h:ChangeState(Enum.HumanoidStateType.Jumping) end end) end }
-	feature{ w = 1/3, key = "spin", label = "旋转", num = { "spin", 50 }, tick = spinTick, off = stopSpin }
-	feature{ w = 1/3, key = "nv", label = "夜视", tick = nvTick, set = function(v) if v then nvOn() end end, off = nvOff }
-	feature{ w = 1/3, key = "clip", label = "穿墙", tick = clipTick, off = function() reclipAll(col) end }
-	feature{ w = 1/3, kind = "num", key = "promptdist", def = 1000, label = "距离" }
-	feature{ w = 1/3, kind = "cycle", key = "nocd", def = "off", cycle = { "off", "normal", "force" }, text = { off = "互动关", normal = "秒互动", force = "强制互动" }, lit = true, set = setNocd, off = function() setNocd("off") end,
+	feature{ layout = "triple", w = 1/3, key = "speed", label = "速度", num = { "spd", 16 }, init = function() on(RunService.PostSimulation, speedPost) end, tick = speedTick, set = function(v) if v then moving, stopT, lastMd, lastPos, relT, pinNow = false, 0, Vector3.zero, nil, 0, false end end, off = function() stopMove(); restoreSpeed() end }
+	feature{ layout = "triple", w = 1/3, kind = "cycle", key = "spdmode", save = "spdmode", def = "root", cycle = { "root", "walk", "cframe" }, text = function(v) return v end, set = function() stopMove(); restoreSpeed() end }
+	feature{ layout = "triple", w = 1/3, key = "fly", label = "飞行", num = { "flyspd", 50 }, tick = flyTick, off = stopFly }
+	feature{ layout = "triple", w = 1/3, kind = "cycle", key = "joyside", save = "joyside", def = "left", cycle = { "left", "right", "off" }, text = function(v) return ({ left = "左摇杆", right = "右摇杆", off = "摇杆关" })[v] end }
+	feature{ layout = "triple", w = 1/3, key = "jump", label = "高跳", num = { "jump", 50 }, tick = jumpTick, off = restoreJump }
+	feature{ layout = "triple", w = 1/3, key = "infjump", label = "无限跳", init = function() on(UIS.JumpRequest, function() local h = hum(); if F.infjump and h then h:ChangeState(Enum.HumanoidStateType.Jumping) end end) end }
+	feature{ layout = "triple", w = 1/3, key = "spin", label = "旋转", num = { "spin", 50 }, tick = spinTick, off = stopSpin }
+	feature{ layout = "triple", w = 1/3, key = "nv", label = "夜视", tick = nvTick, set = function(v) if v then nvOn() end end, off = nvOff }
+	feature{ layout = "triple", w = 1/3, key = "clip", label = "穿墙", tick = clipTick, off = function() reclipAll(col) end }
+	feature{ layout = "triple", w = 1/3, kind = "num", key = "promptdist", def = 1000, label = "距离" }
+	feature{ layout = "triple", w = 1/3, kind = "cycle", key = "nocd", def = "off", cycle = { "off", "normal", "force" }, text = { off = "互动关", normal = "秒互动", force = "强制互动" }, lit = true, set = setNocd, off = function() setNocd("off") end,
 		init = function() on(workspace.DescendantAdded, function(p) if F.nocd ~= "off" then patch(p) end end) end }
-	feature{ kind = "hold", w = 0.5, key = "up", label = "▲ 上升", h = 36 }
-	feature{ kind = "hold", w = 0.5, key = "down", label = "▼ 下降", h = 36 }
+	feature{ kind = "hold", layout = "pair", w = 0.5, key = "up", label = "▲ 上升", h = 36 }
+	feature{ kind = "hold", layout = "pair", w = 0.5, key = "down", label = "▼ 下降", h = 36 }
 	feature{ kind = "tick", off = function() if att then att:Destroy(); att = nil end end } -- 只在卸载时: 飞行 / 旋转共用的 Attachment
 	feature{ kind = "dump", key = "ui", dump = function(forLog)
 		-- 日志行 16KB 护栏砍掉的那部分在这里补全: 3699 个物件砍掉 3381 个, 等于没列。
