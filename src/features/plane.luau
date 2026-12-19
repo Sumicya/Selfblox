@@ -2619,6 +2619,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				if type(wing) == "table" then
 					-- log4: wings[2].controls[1].lostMask 新增 3。
 					clearDamageMask(rawget(wing, "controls"))
+					clearDamageMask(rawget(wing, "mounts")) -- 发动机 / 挂架部件也有 lostMask, 重构时不能漏掉
 					-- 左右切损只在字段存在时恢复，避免给普通设计表注入新字段。
 					for _, field in ipairs(WING_CUT_FIELDS) do
 						if rawget(wing, field) ~= nil and rawget(wing, field) ~= 0 then
