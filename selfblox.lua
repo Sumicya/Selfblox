@@ -4513,7 +4513,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 						local frz = table.isfrozen and table.isfrozen(o)
 						if not frz then
 							if j.own and same(rawget(o, "radials"), j.own) then j.pin[#j.pin + 1] = o end
-							if not cand[o] and shapeN < SHAPE_MAX then
+							if (F.wmissile or F.wammo or F.wbomb) and not cand[o] and shapeN < SHAPE_MAX then
 								local key, cap, name = shapeCheck(o)
 								if key then
 									local x = rawget(o, key)
@@ -4840,8 +4840,17 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				pcall(wWire) -- 167: 武器往来 (服务器推送) —— 开关没开也要挂, 全录才收得到
 				pcall(wFlush) -- 攒的往来行写进日志 (0.5 秒一批)
 				if F.wdiag then stepDiag(now); pcall(shapeStep, now) end -- 诊断分帧跑: 每帧只扫几毫秒, 不卡游戏 (135 真机一开诊断就卡死); 形状扫描顺手一起走 (142)
-				local want = F.wmissile or F.wammo or F.wbomb or F.pguard -- 飞机不损坏也要独立扫描并恢复自机设计表, 不能依赖无限武器开关
+				local want = F.wmissile or F.wammo or F.wbomb
 				if not want then
+						if F.pguard then -- 飞机不损坏独立维护自机设计表, 不依赖无限武器开关
+							if (dirty or now - lastScan > 8) and now - lastScan > 2.5 then
+								dirty, lastScan = false, now; scanN += 1
+								local ok, err = pcall(scan)
+								if not ok then warn(`[Selfblox] 飞机损坏恢复扫描: {tostring(err)}`) end
+							end
+							pcall(shapeStep, now)
+							apply()
+						end
 						if F.wdiag then acc += dt; if acc >= 0.5 then acc = 0; say("weap_status", status()) end end
 						return
 				end
