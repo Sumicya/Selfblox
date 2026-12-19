@@ -4657,6 +4657,24 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 					local k = type(r) == "table" and KIND_SW[rawget(r, "kind")]
 					if k and F[k] and rawget(r, "lostMask") ~= nil then rawset(r, "lostMask", nil); wr += 1 end
 				end
+				-- log4: 自机 Design 表的损坏不只在 radials / fuselage.sections。
+				-- 真机新增字段：wings[*].controls[*].lostMask、wings[*].cutLeft/cutRight、
+				-- wings[*].mounts[*].lostMask。它们分别对应舵面、机翼切损和发动机/挂架部件。
+				if F.pguard then
+					for _, wing in ipairs(rawget(t, "wings") or {}) do
+						if type(wing) == "table" then
+							for _, control in ipairs(rawget(wing, "controls") or {}) do
+								if type(control) == "table" and rawget(control, "lostMask") ~= nil then rawset(control, "lostMask", nil); wr += 1 end
+							end
+							for _, field in ipairs({ "cutLeft", "cutRight" }) do
+								if rawget(wing, field) ~= nil then rawset(wing, field, 0); wr += 1 end
+							end
+							for _, mount in ipairs(rawget(wing, "mounts") or {}) do
+								if type(mount) == "table" and rawget(mount, "lostMask") ~= nil then rawset(mount, "lostMask", nil); wr += 1 end
+							end
+						end
+					end
+				end
 				local osec = rawget(rawget(own, "fuselage") or {}, "sections")
 				local sectionKinds = {
 					{ model = "missile", count = "missiles", sw = "wmissile" },
