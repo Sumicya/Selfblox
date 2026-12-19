@@ -510,7 +510,7 @@ local body = mk("Frame", { Name = "SB_Body", Size = UDim2.fromOffset(PW, bodyH),
 on(title:GetPropertyChangedSignal("Position"), function() body.Position = title.Position + UDim2.fromOffset(0, ROW) end)
 local tabs = row(body)
 tabs.Size = UDim2.new(1, 0, 0, ROW)
-local scroll = mk("ScrollingFrame", { Name = "SB_MenuScroll", Position = UDim2.fromOffset(0, ROW), Size = UDim2.new(1, 0, 1, -ROW), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4, ScrollBarImageTransparency = 0.25, ScrollingDirection = Enum.ScrollingDirection.Y, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0, 0, 0, 0), ElasticBehavior = Enum.ElasticBehavior.WhenScrollable }, body)
+local scroll = mk("ScrollingFrame", { Name = "SB_MenuScroll", Position = UDim2.fromOffset(0, ROW), Size = UDim2.new(1, 0, 1, -ROW), Active = true, BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4, ScrollBarImageTransparency = 0.25, ScrollingDirection = Enum.ScrollingDirection.Y, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0, 0, 0, 0), ElasticBehavior = Enum.ElasticBehavior.WhenScrollable }, body)
 mk("UIPadding", { PaddingBottom = UDim.new(0, 4) }, scroll)
 local fitActivePage -- 视口变化时夹住标题栏, 菜单内容固定高度并独立滚动
 fitActivePage = function()
