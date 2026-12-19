@@ -510,7 +510,7 @@ local body = mk("Frame", { Name = "SB_Body", Size = UDim2.fromOffset(PW, bodyH),
 on(title:GetPropertyChangedSignal("Position"), function() body.Position = title.Position + UDim2.fromOffset(0, ROW) end)
 local tabs = row(body)
 tabs.Size = UDim2.new(1, 0, 0, ROW)
-local scroll = mk("ScrollingFrame", { Name = "SB_MenuScroll", Position = UDim2.fromOffset(0, ROW), Size = UDim2.new(1, 0, 1, -ROW), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4, ScrollBarImageTransparency = 0.25, ScrollingDirection = Enum.ScrollingDirection.Y, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0, 0, 0, 0), ElasticBehavior = Enum.ElasticBehavior.WhenScrollable }, body)
+local scroll = mk("ScrollingFrame", { Name = "SB_MenuScroll", Position = UDim2.fromOffset(0, ROW), Size = UDim2.new(1, 0, 1, -ROW), Active = true, BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4, ScrollBarImageTransparency = 0.25, ScrollingDirection = Enum.ScrollingDirection.Y, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0, 0, 0, 0), ElasticBehavior = Enum.ElasticBehavior.WhenScrollable }, body)
 mk("UIPadding", { PaddingBottom = UDim.new(0, 4) }, scroll)
 local fitActivePage -- 视口变化时夹住标题栏, 菜单内容固定高度并独立滚动
 fitActivePage = function()
@@ -3972,6 +3972,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		--    PlaneNet 的武器往来 (自己发出去的开火 / 补弹, 服务器推回来的广播) 就逐条写进日志, 也进 weap dump。
 		local wTrail, wTrailOf, wCount, wSent, wGot, wPend = {}, {}, 0, 0, 0, {}
 		local wShots, wShotTotal = {}, 0 -- 每次实际发出的开火事件独立记时; 不做同类合并
+		ownTbl[wShots] = true
 		local wConn, wLastFlush, wDropped = nil, -1e9, 0
 		local function wArg(v)
 			local t = type(v)
