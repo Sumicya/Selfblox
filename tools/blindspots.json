@@ -54,8 +54,8 @@
     },
     {
       "path": "src/features/plane.luau",
-      "why": "飞机保护按真机日志补全 Damage.lose 损坏入口，并对首参机架表做有界递归所有权识别。；2026-12-19 按新日志补充油箱登记 n/t 身份认领、同名旧 pin 替换，以及机身段 bombs/rockets/torpedoes 计数回拉。；2026-12-19 高机动改为读取原生世界角速度并投影到局部轴直接积分，油箱认领建立登记正反索引并限制 GC 扫描预算并保留逐帧回填。",
-      "limit": "新增 lose(table,table,table) 的静态回归用例尚未执行；需要 Luau -O0/-O1/-O2 与 Delta 真机挨打验证，确认自机不再出现 SHOT OFF/DESTROYED、外机仍正常损坏，且撞地/坠毁流程不被阻断。 新增 U6/N3d 回归用例尚未执行，服务端权威状态与真实游戏数据结构仍需真机确认。 新增高机动原生角速度输入模拟测试与逐帧油量回填测试，仍需真机确认角速度坐标/符号及 Delta 帧预算。"
+      "why": "飞机保护按真机日志补全 Damage.lose 损坏入口，并对首参机架表做有界递归所有权识别。；2026-12-19 按新日志补充油箱登记 n/t 身份认领、同名旧 pin 替换，以及机身段 bombs/rockets/torpedoes 计数回拉。；2026-12-19 高机动改为读取原生世界角速度并投影到局部轴直接积分，油箱认领建立登记正反索引并限制 GC 扫描预算并保留逐帧回填。 2026-12-19 按日志采样修正 UI 诊断：纳入 TextBox，分开标记 [SB]/[GAME]，采集绝对坐标、尺寸与 TextBounds，并提高自家界面在截断时的优先级。",
+      "limit": "新增 lose(table,table,table) 的静态回归用例尚未执行；需要 Luau -O0/-O1/-O2 与 Delta 真机挨打验证，确认自机不再出现 SHOT OFF/DESTROYED、外机仍正常损坏，且撞地/坠毁流程不被阻断。 新增 U6/N3d 回归用例尚未执行，服务端权威状态与真实游戏数据结构仍需真机确认。 新增高机动原生角速度输入模拟测试与逐帧油量回填测试，仍需真机确认角速度坐标/符号及 Delta 帧预算。 UI 几何读数仍是采样时刻的 Roblox AbsolutePosition/AbsoluteSize/TextBounds；尚未在不同 DPI、旋转、窄屏和展开页面下执行真机验收，日志中的游戏 UI 仍不能替代 Selfblox 自身布局实测。"
     },
     {
       "path": "src/features/recorder.luau",
