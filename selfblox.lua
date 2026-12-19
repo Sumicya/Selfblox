@@ -3755,15 +3755,17 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			local roll = (F.prollR and "右" or "") .. (F.prollL and "左" or "")
 			local maneuver = F.pmaneuver and "高机动=开(原生角速度×3直接姿态)" or "高机动=关"
 			local holdActive, holdFallback, holdBlocked = 0, 0, 0
-			for _, e in ipairs(fuel) do
-				local h = held[e.t]
-				if h and h[e.k] ~= nil and heldMeta[e.t] == getmetatable(e.t) then holdActive += 1
-				else
-					local okRead, value = pcall(function() return e.t[e.k] end)
-					if okRead and type(value) == "number" then
-						local okWrite = pcall(function() e.t[e.k] = value end)
-						if okWrite then holdFallback += 1 else holdBlocked += 1 end
-					else holdBlocked += 1 end
+			if F.pfuelHold then
+				for _, e in ipairs(fuel) do
+					local h = held[e.t]
+					if h and h[e.k] ~= nil and heldMeta[e.t] == getmetatable(e.t) then holdActive += 1
+					else
+						local okRead, value = pcall(function() return e.t[e.k] end)
+						if okRead and type(value) == "number" then
+							local okWrite = pcall(function() e.t[e.k] = value end)
+							if okWrite then holdFallback += 1 else holdBlocked += 1 end
+						else holdBlocked += 1 end
+					end
 				end
 			end
 			L[#L + 1] = `-- 飞行增强: 力度={S.pthrust}(生效 {string.format("%g", math.clamp(nn(S.pthrust), 0, THRUST_MAX))}) 按住加速={tostring(F.paccel)} 按住减速={tostring(F.pdecel)} 左移={tostring(F.pshiftL)} 右移={tostring(F.pshiftR)} {maneuver} 响应={tostring(F.presp)}/{S.presp} 翻滚={roll ~= "" and roll or "无"}/{S.proll} 油={tostring(F.oil)}(补满={tostring(F.pfuel)} 不扣={tostring(F.pfuelHold)}) 活表={#liveT}张 (候选 {(cands and #cands or 0)} / 钉 {#fuel} / 扫描 {scanN} / 未果 {fails} / 写 速{wrV} 气{wrS} 姿{wrR} 坡{wrB} 角{wrA} 移{wrP} 油{wrF} / 油箱表 {tankN}张 认{tankHits} 托{holdActive} 回填{holdFallback} 不可写{holdBlocked} / 位移速率 {string.format("%.0f", vNow)})`
