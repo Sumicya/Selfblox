@@ -481,33 +481,31 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		end
 		for name, saved in pairs(s.tanks) do
 			if type(saved) == "table" and type(saved[1]) == "number" then
-				local exact, exactLinked, exactValue, exactReg, fallback, exactLinkedValue, exactRegValue = {}, {}, {}, {}, {}, {}, {}
+				local exact, exactLinked, exactReg, fallback = {}, {}, {}, {}
 				for o in pairs(tankC) do
 					if not (table.isfrozen and table.isfrozen(o)) then
 						local lq, lc, oq = tget(o, "liquid"), tget(o, "liquidCapacity"), tget(o, "oxidiser")
-						local valueHit = (type(lq) == "number" and saved[1] > 0 and math.abs(lq - saved[1]) <= 0.0051)
-							or (type(oq) == "number" and type(saved[2]) == "number" and saved[2] > 0 and math.abs(oq - saved[2]) <= 0.0051)
-						if regNames[name] and regNames[name][o] then
-							exactReg[#exactReg + 1] = o
-							if valueHit then exactRegValue[#exactRegValue + 1] = o end
-						end
-						if rawget(o, "key") == name then
-							exact[#exact + 1] = o
-							if valueHit then exactValue[#exactValue + 1] = o end
-							if regLinked[o] then
-								exactLinked[#exactLinked + 1] = o
-								if valueHit then exactLinkedValue[#exactLinkedValue + 1] = o end
+						local liquidHit = type(lq) == "number" and ((saved[1] > 0 and math.abs(lq - saved[1]) <= 0.0051) or (saved[1] <= 0 and math.abs(lq) <= 0.0051))
+						local oxidiserHit = type(oq) == "number" and type(saved[2]) == "number" and ((saved[2] > 0 and math.abs(oq - saved[2]) <= 0.0051) or (saved[2] <= 0 and math.abs(oq) <= 0.0051))
+						local valueHit = liquidHit or oxidiserHit
+						-- 名称/登记关系不能越过存档数值: GC 里有其他玩家同名油箱, 必须先证明数值属于当前存档。
+						if valueHit then
+							if type(lc) == "number" and lc > 0 then fallback[#fallback + 1] = o end
+							if regNames[name] and regNames[name][o] then exactReg[#exactReg + 1] = o end
+							if rawget(o, "key") == name then
+								exact[#exact + 1] = o
+								if regLinked[o] then exactLinked[#exactLinked + 1] = o end
 							end
-						elseif valueHit and type(lc) == "number" and lc > 0 then fallback[#fallback + 1] = o end
+						end
 					end
 				end
 				local matches = fallback
 				if #exactLinked == 1 then matches = exactLinked
-				elseif #exactLinked > 1 then matches = #exactLinkedValue == 1 and exactLinkedValue or exactLinked
+				elseif #exactLinked > 1 then matches = exactLinked
 				elseif #exactReg == 1 then matches = exactReg
-				elseif #exactReg > 1 then matches = #exactRegValue == 1 and exactRegValue or exactReg
+				elseif #exactReg > 1 then matches = exactReg
 				elseif #exact == 1 then matches = exact
-				elseif #exact > 1 then matches = exactValue end
+				elseif #exact > 1 then matches = exact end
 				if #matches == 1 then choices[name] = matches[1]; owners[matches[1]] = (owners[matches[1]] or 0) + 1 end
 			end
 		end
