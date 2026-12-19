@@ -2390,8 +2390,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	local held = setmetatable({}, { __mode = "k" }) -- 143: 真·不扣油接管中的表 → { [键] = 值 }
 	local heldMeta = setmetatable({}, { __mode = "k" }) -- 只撤销仍由本模块持有的元表, 不覆盖游戏后续安装的元表
 	local holdN, holdFail = 0, 0 -- 接管了几处 / 想接管没接成的
-	local TANK_STEP, TANK_BUDGET, TANK_EVERY = 4096, 0.001, 180
-	local fuelAt, FUEL_EVERY = -1e9, 0.08 -- 一帧最多过这么多对象 / 这么多秒 / 每隔这么久重走一遍 (换飞机时 clear / resume 会立刻重走)
+	local TANK_STEP, TANK_BUDGET, TANK_EVERY = 4096, 0.001, 180 -- GC 候选扫描每帧最多约 1ms; 完整重扫每 180 秒一次, 换机立即重扫
 	ownTbl[tankC], ownTbl[tankR], ownTbl[held] = true, true, true
 	ownTbl[FMKEYS], ownTbl[liveT], ownTbl[liveOf] = true, true, true
 	local function near(a, b) return math.abs(a - b) <= 1e-6 * (1 + math.abs(b)) end -- 活表里的数可能是 float32 来的, 不能只认全等
@@ -3037,10 +3036,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		end
 		return true
 	end
-	local function fuelTick(force)
-		local now = os.clock()
-		if not force and now - fuelAt < FUEL_EVERY then return end
-		fuelAt = now
+	local function fuelTick()
 		for i = #fuel, 1, -1 do
 			local e = fuel[i]
 			local h = held[e.t]
