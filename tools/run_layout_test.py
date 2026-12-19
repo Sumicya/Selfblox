@@ -21,7 +21,7 @@ for line in src.splitlines():
     if not line.lstrip().startswith("feature{"):
         continue
     header = re.split(r"\b(?:init|info|fn|tick|text|set|off|dump|loop|onerr)\s*=", line, maxsplit=1)[0]
-    fields = re.findall(r'\b(?:key|id|group|kind|tab|w|h|newRow|hidden) = (?:"[^"\n]*"|1/3|[.\d]+|true)', header)
+    fields = re.findall(r'\b(?:key|id|group|kind|tab|w|h|newRow|hidden|layout) = (?:"[^"\n]*"|1/3|[.\d]+|true)', header)
     paired = re.search(r'num = \{ "[^"\n]+", [\d.]+ \}', header)
     if paired:
         fields.append(paired[0])
@@ -134,6 +134,11 @@ same(1/3,"drift:toggle","dacc:num","ddec:num")
 same(1/3,"clip:toggle","promptdist:num","nocd:cycle")
 same(1/3,"presp:toggle","presp:num")
 same(1/3,"wmissile:toggle","wammo:toggle","wbomb:toggle")
+for _,key in ipairs({"pmaneuver:toggle","oil:cycle","pguard:toggle"}) do
+ local item=assert(found[key],key)
+ assert(item[2]==1,key.." important full-width")
+end
+assert(found["pmYawL:hold"]==nil and found["pmPitchUp:hold"]==nil and found["pmanrate:num"]==nil)
 assert(found["carmode:cycle"] and found["oil:cycle"])
 assert(not found["clipmode:cycle"] and not found["carclip:toggle"])
 assert(pages.gun and not pages.aim and not pages.grab and not pages.hud and #FAILED==0)
