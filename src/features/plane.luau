@@ -1878,9 +1878,9 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			local stamp = clock(true)
 			wShotTotal += 1
 			wShots[#wShots + 1] = { at = stamp, verb = tostring(verb), body = body }
-			if #wShots > 80 then table.remove(wShots, 1) end
-			local line = `开火 {stamp} {tostring(verb)} {body}`
-			if #wPend < 120 then wPend[#wPend + 1] = line else wDropped += 1 end
+			if #wShots > 256 then table.remove(wShots, 1) end
+			local line = `开火#{wShotTotal} {stamp} {tostring(verb)} {body}`
+			if #wPend < 512 then wPend[#wPend + 1] = line else wDropped += 1 end
 		end
 		local function wRec(dir, verb, body)
 			if dir == "发" then wSent += 1 else wGot += 1 end
@@ -1893,7 +1893,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			wTrailOf[key] = r
 			wTrail[#wTrail + 1] = r
 			if #wTrail > 160 then local old = table.remove(wTrail, 1); wTrailOf[wLine(old.dir, old.verb, old.body)] = nil end
-			if #wPend < 120 then wPend[#wPend + 1] = `{stamp} {key}` else wDropped += 1 end
+			if #wPend < 512 then wPend[#wPend + 1] = `{stamp} {key}` else wDropped += 1 end
 		end
 		local function wFlush() -- 日志写入节流: 0.5 秒一批, 录制 / 录明细都没开就只留在内存 (dump 里还看得到)
 			if #wPend == 0 then return end
@@ -3146,7 +3146,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			local L = { `-- 武器: 导弹={tostring(F.wmissile)} 机炮={tostring(F.wammo)} 炸弹={tostring(F.wbomb)} {status()} 自动补弹上次返回={rearmRes}` }
 				L[#L + 1] = `-- 武器往来: 记到 {wCount} 种 (发 {wSent} / 收 {wGot}), 服务器推送连接={wConn and "已挂" or "没挂 (PlaneNet.Weapons 还没出现)"}, 日志={if (F.rec or F.logdetail) then "开" else "关 (只留在这里)"}, 开火即补={fireFixN} 次`
 				L[#L + 1] = `-- 武器使用时刻: 累计 {wShotTotal} 次, 保留最近 {#wShots} 次`
-				for i = math.max(1, #wShots - 19), #wShots do local r = wShots[i]; L[#L + 1] = `  开火 {r.at} {r.verb} {r.body}` end
+				for i = math.max(1, #wShots - 39), #wShots do local r = wShots[i]; L[#L + 1] = `  开火#{i + wShotTotal - #wShots} {r.at} {r.verb} {r.body}` end
 				for _, x in ipairs(notes) do L[#L + 1] = "  探针 " .. x .. ((noteN[x] or 1) > 1 and ` ×{noteN[x]}` or "") end -- 147: 探针数到几张一样的表就 ×N
 				for _, x in ipairs(side) do L[#L + 1] = `  钩子 {x} ×{sideN[x]} (累计, 末次 {sideT[x]})` end -- 147: 累计几次 + 末次时刻, 不再每行一条「(第 N 次)」
 				for i = math.max(1, #wTrail - 30), #wTrail do local r = wTrail[i]; L[#L + 1] = `  往来 {r.at} {r.dir} {r.verb} {r.body}{(r.n > 1 and " ×" .. r.n or "")}` end
