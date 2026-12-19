@@ -153,14 +153,17 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		if not pg then return {} end
 		local out = {}
 		for _, rootGui in ipairs(pg:GetChildren()) do
+			local own = rootGui.Name == "Selfblox"
 			if rootGui.Name ~= "KeyStore" and rootGui.Name ~= "PhoneGame" and rootGui.Name ~= "LoadingScreen" and (not rootGui:IsA("ScreenGui") or rootGui.Enabled) then
 				for _, d in ipairs(rootGui:GetDescendants()) do
-					if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Visible then
+					if (d:IsA("TextLabel") or d:IsA("TextButton") or d:IsA("TextBox")) and d.Visible then
 						local tx = d.Text
 						if type(tx) == "string" and #tx > 0 and #tx <= 120 then
 							local full = d:GetFullName()
 							if not full:find("Tiles.", 1, true) and not full:find("EngineCatalogue", 1, true) then
-								out[#out + 1] = `  {full:gsub("^.*PlayerGui%.", "")} = "{tx:gsub("\n", " ")}"`
+								local p, z, tb = d.AbsolutePosition, d.AbsoluteSize, d.TextBounds
+								local tag = own and "SB" or "GAME"
+								out[#out + 1] = "  [" .. tag .. "] " .. full:gsub("^.*PlayerGui%.", "") .. " @" .. math.floor(p.X) .. "," .. math.floor(p.Y) .. " " .. math.floor(z.X) .. "x" .. math.floor(z.Y) .. " text=" .. math.floor(tb.X) .. "x" .. math.floor(tb.Y) .. " = \"" .. tx:gsub("\n", " ") .. "\""
 							end
 						end
 					end
@@ -172,12 +175,12 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			-- 167: 武器相关的读数 (弹药数 / 挂点 / Picker.Item_*) 不能因为按字母排到后面就被截掉 ——
 			-- 全录里最需要看的就是这几行, 先保它们, 剩下的按顺序补到 150。
 			local n, keep, rest = #out, {}, {}
-			local HOT = { "weapon", "picker", "item_", "missile", "bomb", "rocket", "ammo", "gun", "rearm", "fan.", "hud.weapons", "loadout", "armament" }
+			local HOT = { "[sb]", "weapon", "picker", "item_", "missile", "bomb", "rocket", "ammo", "gun", "rearm", "fan.", "hud.weapons", "loadout", "armament" }
 			for _, l in ipairs(out) do
 				local low = l:lower()
 				local hot = false
 				for _, w in ipairs(HOT) do if low:find(w, 1, true) then hot = true; break end end
-				if hot and #keep < 60 then keep[#keep + 1] = l else rest[#rest + 1] = l end
+				if hot and #keep < 90 then keep[#keep + 1] = l else rest[#rest + 1] = l end
 			end
 			local merged = keep
 			for _, l in ipairs(rest) do
@@ -185,7 +188,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				merged[#merged + 1] = l
 			end
 			table.sort(merged)
-			merged[#merged + 1] = `  …UI 读数共 {n} 条(截留 150, 其中武器相关 {#keep} 条必留)`
+			merged[#merged + 1] = `  …UI 读数共 {n} 条(截留 150, 自家控件与武器相关优先 {#keep} 条)`
 			return merged
 		end
 		return out
