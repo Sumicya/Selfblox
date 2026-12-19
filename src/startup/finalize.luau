@@ -1,39 +1,20 @@
 local function installFinalize(C)
-	local opt, persistConfig, save, clock, withinScope, withScope, spawn, dumpKeys, on, mk, hum, root, lit, ord, ui, row, text, btn, toggle, num, toast, VERSION, RunService, Http, me, saved, needsConfigMigration, KNOWN, LOGFILE, DUMPFILE, alive, DUMP, rootScope, ownTbl, ROW, gui, TS_HEAD, heldReleases, cam0, vp, pos, title, body, fold, fitActivePage, tabs, runtimeHooks, F, S, W, FEATURES, ACTIVE, FEATURE_RUNTIME, KIND, NOUI = C.opt, C.persistConfig, C.save, C.clock, C.withinScope, C.withScope, C.spawn, C.dumpKeys, C.on, C.mk, C.hum, C.root, C.lit, C.ord, C.ui, C.row, C.text, C.btn, C.toggle, C.num, C.toast, C.VERSION, C.RunService, C.Http, C.me, C.saved, C.needsConfigMigration, C.KNOWN, C.LOGFILE, C.DUMPFILE, C.alive, C.DUMP, C.rootScope, C.ownTbl, C.ROW, C.gui, C.TS_HEAD, C.heldReleases, C.cam0, C.vp, C.pos, C.title, C.body, C.fold, C.fitActivePage, C.tabs, C.runtimeHooks, C.F, C.S, C.W, C.FEATURES, C.ACTIVE, C.FEATURE_RUNTIME, C.KIND, C.NOUI
+	local opt, persistConfig, save, clock, withinScope, withScope, spawn, dumpKeys, on, mk, hum, root, lit, ord, ui, row, text, btn, toggle, num, toast, VERSION, RunService, Http, me, saved, needsConfigMigration, KNOWN, LOGFILE, DUMPFILE, alive, DUMP, rootScope, ownTbl, ROW, gui, TS_HEAD, heldReleases, cam0, vp, pos, title, body, scroll, fitActivePage, tabs, runtimeHooks, F, S, W, FEATURES, ACTIVE, FEATURE_RUNTIME, KIND, NOUI = C.opt, C.persistConfig, C.save, C.clock, C.withinScope, C.withScope, C.spawn, C.dumpKeys, C.on, C.mk, C.hum, C.root, C.lit, C.ord, C.ui, C.row, C.text, C.btn, C.toggle, C.num, C.toast, C.VERSION, C.RunService, C.Http, C.me, C.saved, C.needsConfigMigration, C.KNOWN, C.LOGFILE, C.DUMPFILE, C.alive, C.DUMP, C.rootScope, C.ownTbl, C.ROW, C.gui, C.TS_HEAD, C.heldReleases, C.cam0, C.vp, C.pos, C.title, C.body, C.scroll, C.fitActivePage, C.tabs, C.runtimeHooks, C.F, C.S, C.W, C.FEATURES, C.ACTIVE, C.FEATURE_RUNTIME, C.KIND, C.NOUI
 	local wanted = C.wanted
 for _, e in ipairs(FEATURES) do if e.kind == "page" and wanted(e.id) then ACTIVE[#ACTIVE + 1] = e end end
 local pages, tabBtns, BUILT, FAILED = {}, {}, {}, {}
 local activePage
-local function pageHeight(pg)
-	local h = 0
-	for _, child in ipairs(pg:GetChildren()) do
-		if child.ClassName ~= "UIListLayout" and child.Visible then
-			local y = child.Size and child.Size.Y
-			local n = y and y.Offset or 0
-			if child.AutomaticSize == Enum.AutomaticSize.Y then n = math.max(n, child.AbsoluteSize.Y) end
-			h += n
-		end
-	end
-	return h
-end
-fitActivePage = function()
-	local pg = pages[activePage]
-	local v = cam0 and cam0.ViewportSize or vp
-	if not pg or v.Y <= 0 then return end
-	local maxY = math.max(v.Y - ROW * 2 - pageHeight(pg) - 8, 0) -- 标题+页签+当前页+8px 底边距
-	local p = title.Position
-	local y = math.clamp(p.Y.Offset, 0, maxY)
-	if y ~= p.Y.Offset then title.Position = UDim2.fromOffset(p.X.Offset, y); save("pos", { p.X.Offset, y }) end
-end
+-- 菜单视口固定高度; 内容高度由 ScrollingFrame.AutomaticCanvasSize 管理。
 local function show(name)
 	for n, pg in pairs(pages) do pg.Visible = n == name; lit(tabBtns[n], n == name) end
 	activePage = name
+	scroll.CanvasPosition = Vector2.zero
 	fitActivePage()
 	save("tab", name)
 end
 do
 	local page, pid, cur, used, curH, curKids
-	local curGroup, curGName -- 158: 当前组容器/组名 (建页游标, 跟 cur/used/curH 一起)
+	local curGroup, curGName -- 当前分组容器/名称; 分组只作标题, 不再折叠
 	-- 收行: 三列/两列/重要单列由 feature.layout 明确决定; 不足一行的遗留控件均分, 不留空白。
 	local function closeRow()
 		if cur and curKids and #curKids > 0 and used < 0.999 then
@@ -50,32 +31,19 @@ do
 			closeRow()
 			page, pid, cur, curGroup, curGName = nil, e.id, nil, nil, nil
 			if wanted(e.id) then
-				page = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Visible = false, LayoutOrder = ord() }, body)
+				page = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Visible = false, LayoutOrder = ord() }, scroll)
 				mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 0) }, page)
 				pages[e.id] = page
 				tabBtns[e.id] = btn(tabs, e.tab, function() show(e.id) end, 1 / #ACTIVE)
 			end
 		elseif page then
-			-- 158 分组折叠 (主人选「分组折叠」): e.group = "组名" 的控件收进可折叠容器, 点组头展开/收起, 折没折存盘记住
-			if e.group then
-				if e.group ~= curGName then
-					closeRow()
-					curGName, cur, used, curH = e.group, nil, 0, nil
-					local head = ui("TextButton", page, nil, { TextSize = TS_HEAD })
-					curGroup = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = ord() }, page)
-					mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 0) }, curGroup)
-					local gk = `fold.{pid}.{e.group}`
-					local groupFrame = curGroup
-					local gopen = opt(gk, true)
-					curGroup.Visible = gopen
-					head.Text = (if gopen then `▾ {e.group}` else `▸ {e.group}`)
-					on(head.Activated, function()
-						gopen = not groupFrame.Visible
-						groupFrame.Visible = gopen
-						head.Text = (if gopen then `▾ {e.group}` else `▸ {e.group}`)
-						save(gk, gopen)
-					end)
-				end
+			-- 分组标题保留, 组内项目始终展开; 长页面统一由菜单滚动条浏览。
+			if e.group and e.group ~= curGName then
+				closeRow()
+				curGName, cur, used, curH = e.group, nil, 0, nil
+				local head = ui("TextLabel", page, nil, { TextSize = TS_HEAD, Text = e.group, TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, TextColor3 = Color3.fromRGB(180, 190, 205) })
+				curGroup = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = ord() }, page)
+				mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 0) }, curGroup)
 			end
 			local parent, w, controlW, full = curGroup or page, e.w or (if k == "text" then 1 else 1/3), nil, false
 			if NOUI[k] then -- 无控件，不消耗行宽
