@@ -2609,7 +2609,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	end
 	local function claimTanks(s) -- 名称/登记关系只做辅助; 存档数值必须先匹配, 防止 GC 中其他飞机同名油箱串线
 		local hits, choices, owners, regNames, regLinked, rejected = 0, {}, {}, {}, {}, 0
-		local function valueMatches(value, savedValue, capacity)
+		local function valueMatches(value, savedValue)
 			if type(value) ~= "number" or type(savedValue) ~= "number" then return false end
 			-- 存档液量按两位小数序列化; 只容许舍入误差, 不用容量百分比放宽身份匹配。
 			return math.abs(value - savedValue) <= 0.0051
@@ -2630,7 +2630,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 					if not (table.isfrozen and table.isfrozen(o)) then
 						local lq, lc = tget(o, "liquid"), tget(o, "liquidCapacity")
 						local oq, oc = tget(o, "oxidiser"), tget(o, "oxidiserCapacity")
-						local valueHit = valueMatches(lq, saved[1], lc) and (type(saved[2]) ~= "number" or saved[2] <= 0 or valueMatches(oq, saved[2], oc))
+						local valueHit = valueMatches(lq, saved[1]) and (type(saved[2]) ~= "number" or saved[2] <= 0 or valueMatches(oq, saved[2]))
 						local keyHit = rawget(o, "key") == name
 						local regHit = regNames[name] and regNames[name][o]
 						if (keyHit or regHit) and not valueHit then rejected += 1 end
