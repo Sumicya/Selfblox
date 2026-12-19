@@ -2302,9 +2302,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 							if not full:find("Tiles.", 1, true) and not full:find("EngineCatalogue", 1, true) then
 								local p, z, tb = d.AbsolutePosition, d.AbsoluteSize, d.TextBounds
 								local tag = own and "SB" or "GAME"
-								local align = tostring(d.TextXAlignment) .. "/" .. tostring(d.TextYAlignment)
-								local anchor = d.AnchorPoint
-								out[#out + 1] = "  [" .. tag .. "] " .. full:gsub("^.*PlayerGui%.", "") .. " @" .. math.floor(p.X) .. "," .. math.floor(p.Y) .. " " .. math.floor(z.X) .. "x" .. math.floor(z.Y) .. " text=" .. math.floor(tb.X) .. "x" .. math.floor(tb.Y) .. " align=" .. align .. " anchor=" .. string.format("%.2f,%.2f", anchor.X, anchor.Y) .. " = \"" .. tx:gsub("\n", " ") .. "\""
+								out[#out + 1] = "  [" .. tag .. "] " .. full:gsub("^.*PlayerGui%.", "") .. " @" .. math.floor(p.X) .. "," .. math.floor(p.Y) .. " " .. math.floor(z.X) .. "x" .. math.floor(z.Y) .. " text=" .. math.floor(tb.X) .. "x" .. math.floor(tb.Y) .. " = \"" .. tx:gsub("\n", " ") .. "\""
 							end
 						end
 					end
@@ -2312,24 +2310,24 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			end
 		end
 		table.sort(out)
-		if #out > 300 then
+		if #out > 150 then
 			-- 167: 武器相关的读数 (弹药数 / 挂点 / Picker.Item_*) 不能因为按字母排到后面就被截掉 ——
-			-- 全录里最需要看的就是这几行, 先保它们, 剩下的按顺序补到 300。
+			-- 全录里最需要看的就是这几行, 先保它们, 剩下的按顺序补到 150。
 			local n, keep, rest = #out, {}, {}
 			local HOT = { "[sb]", "weapon", "picker", "item_", "missile", "bomb", "rocket", "ammo", "gun", "rearm", "fan.", "hud.weapons", "loadout", "armament" }
 			for _, l in ipairs(out) do
 				local low = l:lower()
 				local hot = false
 				for _, w in ipairs(HOT) do if low:find(w, 1, true) then hot = true; break end end
-				if hot and #keep < 180 then keep[#keep + 1] = l else rest[#rest + 1] = l end
+				if hot and #keep < 90 then keep[#keep + 1] = l else rest[#rest + 1] = l end
 			end
 			local merged = keep
 			for _, l in ipairs(rest) do
-				if #merged >= 300 then break end
+				if #merged >= 150 then break end
 				merged[#merged + 1] = l
 			end
 			table.sort(merged)
-			merged[#merged + 1] = `  …UI 读数共 {n} 条(截留 300, 自家控件与武器相关优先 {#keep} 条)`
+			merged[#merged + 1] = `  …UI 读数共 {n} 条(截留 150, 自家控件与武器相关优先 {#keep} 条)`
 			return merged
 		end
 		return out
@@ -4651,49 +4649,64 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			if not ok or type(gc) ~= "table" then return end
 			shapeJob = { gc = gc, k = nil, own = rawget(own, "radials"), pin = {}, win = shotWin, fast = fast == true }
 		end
-		local function apply() -- 每帧: 钉住的表拉回「什么都没丢」
-			for _, t in ipairs(pinned) do
-				for _, r in ipairs(rawget(t, "radials") or {}) do
-					local k = type(r) == "table" and KIND_SW[rawget(r, "kind")]
-					if k and F[k] and rawget(r, "lostMask") ~= nil then rawset(r, "lostMask", nil); wr += 1 end
+		local function clearDamageMask(list)
+			if type(list) ~= "table" then return end
+			for _, part in ipairs(list) do
+				if type(part) == "table" and rawget(part, "lostMask") ~= nil then
+					rawset(part, "lostMask", nil)
+					wr += 1
 				end
-				-- log4: 自机 Design 表的损坏不只在 radials / fuselage.sections。
-				-- 真机新增字段：wings[*].controls[*].lostMask、wings[*].cutLeft/cutRight、
-				-- wings[*].mounts[*].lostMask。它们分别对应舵面、机翼切损和发动机/挂架部件。
-				if F.pguard then
-					for _, wing in ipairs(rawget(t, "wings") or {}) do
-						if type(wing) == "table" then
-							for _, control in ipairs(rawget(wing, "controls") or {}) do
-								if type(control) == "table" and rawget(control, "lostMask") ~= nil then rawset(control, "lostMask", nil); wr += 1 end
-							end
-							for _, field in ipairs({ "cutLeft", "cutRight" }) do
-								if rawget(wing, field) ~= nil then rawset(wing, field, 0); wr += 1 end
-							end
-							for _, mount in ipairs(rawget(wing, "mounts") or {}) do
-								if type(mount) == "table" and rawget(mount, "lostMask") ~= nil then rawset(mount, "lostMask", nil); wr += 1 end
-							end
+			end
+		end
+		local WING_CUT_FIELDS = { "cutLeft", "cutRight" }
+		local function restoreWingDamage(design)
+			for _, wing in ipairs(rawget(design, "wings") or {}) do
+				if type(wing) == "table" then
+					-- log4: wings[2].controls[1].lostMask 新增 3。
+					clearDamageMask(rawget(wing, "controls"))
+					-- 左右切损只在字段存在时恢复，避免给普通设计表注入新字段。
+					for _, field in ipairs(WING_CUT_FIELDS) do
+						if rawget(wing, field) ~= nil and rawget(wing, field) ~= 0 then
+							rawset(wing, field, 0)
+							wr += 1
 						end
 					end
 				end
-				local osec = rawget(rawget(own, "fuselage") or {}, "sections")
-				local sectionKinds = {
-					{ model = "missile", count = "missiles", sw = "wmissile" },
-					{ model = "bomb", count = "bombs", sw = "wbomb" },
-					{ model = "rocket", count = "rockets", sw = "wammo" },
-					{ model = "torpedo", count = "torpedoes", sw = "wbomb" },
-				}
-				for i, s in ipairs(rawget(rawget(t, "fuselage") or {}, "sections") or {}) do
-					local o = type(osec) == "table" and osec[i]
-					if type(s) == "table" and type(o) == "table" then
-						for _, spec in ipairs(sectionKinds) do
-							local model, target = rawget(o, spec.model), rawget(o, spec.count)
-							if F[spec.sw] and type(model) == "string" and model ~= "" and type(target) == "number" then
-								if rawget(s, spec.count) ~= target then rawset(s, spec.count, target); wr += 1 end
-								if rawget(s, "lostMask") ~= nil then rawset(s, "lostMask", nil); wr += 1 end
-							end
+			end
+		end
+		local SECTION_WEAPONS = {
+			{ model = "missile", count = "missiles", switch = "wmissile" },
+			{ model = "bomb", count = "bombs", switch = "wbomb" },
+			{ model = "rocket", count = "rockets", switch = "wammo" },
+			{ model = "torpedo", count = "torpedoes", switch = "wbomb" },
+		}
+		local function restoreSectionWeapons(design)
+			local originalSections = rawget(rawget(own, "fuselage") or {}, "sections")
+			local liveSections = rawget(rawget(design, "fuselage") or {}, "sections")
+			for i, section in ipairs(type(liveSections) == "table" and liveSections or {}) do
+				local original = type(originalSections) == "table" and originalSections[i]
+				if type(section) == "table" and type(original) == "table" then
+					for _, spec in ipairs(SECTION_WEAPONS) do
+						local model, target = rawget(original, spec.model), rawget(original, spec.count)
+						if F[spec.switch] and type(model) == "string" and model ~= "" and type(target) == "number" then
+							if rawget(section, spec.count) ~= target then rawset(section, spec.count, target); wr += 1 end
+							if rawget(section, "lostMask") ~= nil then rawset(section, "lostMask", nil); wr += 1 end
 						end
 					end
 				end
+			end
+		end
+		local function apply() -- 每帧只对已钉住的自机设计表执行分域恢复
+			for _, design in ipairs(pinned) do
+				for _, radial in ipairs(rawget(design, "radials") or {}) do
+					local switch = type(radial) == "table" and KIND_SW[rawget(radial, "kind")]
+					if switch and F[switch] and rawget(radial, "lostMask") ~= nil then
+						rawset(radial, "lostMask", nil)
+						wr += 1
+					end
+				end
+				if F.pguard then restoreWingDamage(design) end
+				restoreSectionWeapons(design)
 			end
 		end
 		local function status()
