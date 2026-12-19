@@ -1427,7 +1427,7 @@ do -- 167: 武器进全录 —— 开关一个没开, 开火 / 服务器推送�
 	C.run(40)
 	local shotLog = table.concat(C.logs, "\\n")
 	local shotLines = 0
-	for _ in shotLog:gmatch("开火 %d%d:%d%d:%d%d") do shotLines += 1 end
+	for _ in shotLog:gmatch("开火#%d+ %d%d:%d%d:%d%d") do shotLines += 1 end
 	check("W3b 连续两发逐条写日志: 各自带时间戳, 不被往来聚合吞掉", shotLines >= 2 and shotLog:find("bomb 1 mk84", 1, true) ~= nil, shotLog:sub(-500))
 	C.setToggle("wbomb", true)
 	W.live.bomb = 0
