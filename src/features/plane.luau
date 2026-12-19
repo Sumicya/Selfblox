@@ -299,8 +299,8 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		calib(b, o, gb, gp, `认领#{scanN} 气动表`)
 		return b
 	end
-	local function flightOn() return F.paccel or F.pdecel or F.pshiftL or F.pshiftR or F.presp or F.prollL or F.prollR or F.pfuel end
-	local function needLive() return F.paccel or F.pdecel or F.pshiftL or F.pshiftR or F.presp or F.prollL or F.prollR end
+	local function flightOn() return F.paccel or F.pdecel or F.pshiftL or F.pshiftR or F.presp or F.prollL or F.prollR or F.pmaneuver or F.pmYawL or F.pmYawR or F.pmPitchUp or F.pmPitchDown or F.pfuel end
+	local function needLive() return F.paccel or F.pdecel or F.pshiftL or F.pshiftR or F.presp or F.prollL or F.prollR or F.pmaneuver or F.pmYawL or F.pmYawR or F.pmPitchUp or F.pmPitchDown end
 	local function isState(o) -- 存档里那张表的形状: 油量/油箱/姿态是表, 位置/线速度/角速度/时钟是数字
 		if type(o) ~= "table" or type(rawget(o, "levels")) ~= "table" or type(rawget(o, "tanks")) ~= "table" or type(rawget(o, "r")) ~= "table" then return false end
 		for _, k in ipairs(STATE_NUM) do if type(rawget(o, k)) ~= "number" then return false end end
@@ -947,12 +947,25 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		if pl < 1 then return nil, nil end
 		return math.atan2((rx * px + ry * py + rz * pz) / pl, (ux * px + uy * py + uz * pz) / pl), math.asin(math.clamp((fx * px + fy * py + fz * pz) / pl, -1, 1))
 	end
-	local function turn(s, b, th) -- 绕机头轴转 th 弧度 (正 = 右滚): 右' = 右·cos − 上·sin, 上' = 上·cos + 右·sin
-		if b.vk then s[b.vk] = s[b.vk] * CFrame.Angles(0, 0, -th); return end
-		local r, c, sn = s[b.rk], math.cos(th), math.sin(th)
-		local rx, ry, rz, ux, uy, uz = r[1], r[4], r[7], r[2], r[5], r[8]
-		r[1], r[4], r[7] = rx * c - ux * sn, ry * c - uy * sn, rz * c - uz * sn
-		r[2], r[5], r[8] = ux * c + rx * sn, uy * c + ry * sn, uz * c + rz * sn
+	local function turn(s, b, roll, pitch, yaw) -- 直接绕机体局部轴改姿态; 正值分别为抬头/右偏航/右滚
+		pitch, yaw = pitch or 0, yaw or 0
+		if b.vk then s[b.vk] = s[b.vk] * CFrame.Angles(pitch, -yaw, -roll); return end
+		local r = s[b.rk]
+		local rx, ry, rz, ux, uy, uz, fx, fy, fz = r[1], r[4], r[7], r[2], r[5], r[8], r[3], r[6], r[9]
+		local c, sn
+		if roll ~= 0 then
+			c, sn = math.cos(roll), math.sin(roll)
+			rx, ry, rz, ux, uy, uz = rx * c - ux * sn, ry * c - uy * sn, rz * c - uz * sn, ux * c + rx * sn, uy * c + ry * sn, uz * c + rz * sn
+		end
+		if yaw ~= 0 then
+			c, sn = math.cos(yaw), math.sin(yaw)
+			rx, ry, rz, fx, fy, fz = rx * c + fx * sn, ry * c + fy * sn, rz * c + fz * sn, fx * c - rx * sn, fy * c - ry * sn, fz * c - rz * sn
+		end
+		if pitch ~= 0 then
+			c, sn = math.cos(pitch), math.sin(pitch)
+			ux, uy, uz, fx, fy, fz = ux * c + fx * sn, uy * c + fy * sn, uz * c + fz * sn, fx * c - ux * sn, fy * c - uy * sn, fz * c - uz * sn
+		end
+		r[1], r[4], r[7], r[2], r[5], r[8], r[3], r[6], r[9] = rx, ry, rz, ux, uy, uz, fx, fy, fz
 	end
 	local function unit3(x, y, z) -- 归一成单位向量 (力度 = 每秒挪多少格, 跟表里那个方向向量多长无关)
 		local m = math.sqrt(x * x + y * y + z * z)
@@ -1039,6 +1052,9 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		local pmove = nn(S.pchan) ~= 2 -- 156: 通道 1 挪位置 / 2 按键油门 / 3 双管; 2 号通道不挪位置
 		local side = (F.pshiftR and 1 or 0) - (F.pshiftL and 1 or 0) -- +1 右移, -1 左移 (两个一起按 = 不动)
 		local dir = (F.prollR and 1 or 0) - (F.prollL and 1 or 0) -- +1 右滚 (顺时针), -1 左滚 (逆时针)
+		local pitchDir = F.pmaneuver and ((F.pmPitchUp and 1 or 0) - (F.pmPitchDown and 1 or 0)) or 0
+		local yawDir = F.pmaneuver and ((F.pmYawR and 1 or 0) - (F.pmYawL and 1 or 0)) or 0
+		local manRate = math.clamp(nn(S.pmanrate), 5, 720) * math.pi / 180 * dt
 		local str = math.clamp(nn(S.pthrust), 0, THRUST_MAX) -- 力度: 每秒多走 (加速) / 少走 (减速) / 横着走 (左右移) 多少格
 		local rate = math.clamp(nn(S.proll), 5, 720) * math.pi / 180 * dt -- 翻滚: 这一帧转多少弧度
 		local resp = F.presp and math.clamp(nn(S.presp), 1, 1.9) - 1 or 0
@@ -1134,8 +1150,8 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 						if x ~= ox or y ~= oy or z ~= oz then set3(s, b.ang, x, y, z); wrA += 1 end
 						e.pw = { x, y, z }
 					end
-					if b.rot and dir ~= 0 then
-						turn(s, b.rot, dir * rate)
+					if b.rot and (dir ~= 0 or pitchDir ~= 0 or yawDir ~= 0) then
+						turn(s, b.rot, dir * rate, pitchDir * manRate, yawDir * manRate)
 						wrR += 1
 					end
 					if pmove and (sgn ~= 0 or side ~= 0) then -- 156: 挪位置回归 (通道1/3; 155 拆掉过 —— 主人实测「135 是可以的」)
@@ -1483,7 +1499,8 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		if flightOn() then -- 开着才打, 关着不给日志添字节
 			local c = snap
 			local roll = (F.prollR and "右" or "") .. (F.prollL and "左" or "")
-			L[#L + 1] = `-- 飞行增强: 力度={S.pthrust}(生效 {string.format("%g", math.clamp(nn(S.pthrust), 0, THRUST_MAX))}) 按住加速={tostring(F.paccel)} 按住减速={tostring(F.pdecel)} 左移={tostring(F.pshiftL)} 右移={tostring(F.pshiftR)} 响应={tostring(F.presp)}/{S.presp} 翻滚={roll ~= "" and roll or "无"}/{S.proll} 油={tostring(F.oil)}(补满={tostring(F.pfuel)} 不扣={tostring(F.pfuelHold)}) 活表={#liveT}张 (候选 {(cands and #cands or 0)} / 钉 {#fuel} / 扫描 {scanN} / 未果 {fails} / 写 速{wrV} 气{wrS} 姿{wrR} 坡{wrB} 角{wrA} 移{wrP} 油{wrF} / 油箱表 {tankN}张 认{tankHits} 托{holdN} / 位移速率 {string.format("%.0f", vNow)})`
+			local maneuver = F.pmaneuver and (`高机动=开 偏航={tostring(F.pmYawL)}/{tostring(F.pmYawR)} 俯仰={tostring(F.pmPitchUp)}/{tostring(F.pmPitchDown)} 速={tostring(S.pmanrate)}°/秒`) or "高机动=关"
+			L[#L + 1] = `-- 飞行增强: 力度={S.pthrust}(生效 {string.format("%g", math.clamp(nn(S.pthrust), 0, THRUST_MAX))}) 按住加速={tostring(F.paccel)} 按住减速={tostring(F.pdecel)} 左移={tostring(F.pshiftL)} 右移={tostring(F.pshiftR)} {maneuver} 响应={tostring(F.presp)}/{S.presp} 翻滚={roll ~= "" and roll or "无"}/{S.proll} 油={tostring(F.oil)}(补满={tostring(F.pfuel)} 不扣={tostring(F.pfuelHold)}) 活表={#liveT}张 (候选 {(cands and #cands or 0)} / 钉 {#fuel} / 扫描 {scanN} / 未果 {fails} / 写 速{wrV} 气{wrS} 姿{wrR} 坡{wrB} 角{wrA} 移{wrP} 油{wrF} / 油箱表 {tankN}张 认{tankHits} 托{holdN} / 位移速率 {string.format("%.0f", vNow)})`
 			if c then
 				local gb, gp = geoAtt(c.r, c.x, c.y, c.z)
 				L[#L + 1] = `  存档: clock={string.format("%.1f", c.clock)} airborne={tostring(c.airborne)} throttle={tostring(c.throttle)} 速={string.format("%.1f", math.sqrt(c.vx * c.vx + c.vy * c.vy + c.vz * c.vz))} 坡度={string.format("%.1f", math.deg(gb))}° 俯仰={string.format("%.1f", math.deg(gp))}° 角速=({string.format("%.3f", c.wx)},{string.format("%.3f", c.wy)},{string.format("%.3f", c.wz)}) levels={fmt(c.levels)}`
@@ -1624,6 +1641,12 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		toast("飞测开始 (8 秒): 期间做 加速/减速/转弯 动作, 到点自动把速度和转弯率写进日志")
 	end }
 	feature{ group = "飞行",  key = "presp", label = "响应", num = { "presp", 1.5 }, set = setFlight }
+	feature{ group = "飞行",  key = "pmaneuver", label = "高机动（直接姿态）", set = setFlight }
+	feature{ group = "飞行",  kind = "num", key = "pmanrate", def = 180, label = "高机动°/秒" }
+	feature{ group = "飞行",  kind = "hold", w = 0.5, key = "pmYawL", label = "高机动 ◀ 偏航", h = 36, set = setFlight }
+	feature{ group = "飞行",  kind = "hold", w = 0.5, key = "pmYawR", label = "高机动 ▶ 偏航", h = 36, set = setFlight }
+	feature{ group = "飞行",  kind = "hold", w = 0.5, key = "pmPitchUp", label = "高机动 ▲ 俯仰", h = 36, set = setFlight }
+	feature{ group = "飞行",  kind = "hold", w = 0.5, key = "pmPitchDown", label = "高机动 ▼ 俯仰", h = 36, set = setFlight }
 	-- 167 去重: 「无限油」+「不扣油*」两个开关说同一件事 → 一个三档钮 (关 / 补满 / 不扣)。
 		-- 内部仍用 F.pfuel (补满) 和 F.pfuelHold (接管写入), 只是不再各占一个控件。
 		local function setOil(v)
