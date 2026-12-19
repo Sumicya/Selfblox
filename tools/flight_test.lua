@@ -1409,6 +1409,16 @@ end
 
 do
 	print("V 真·不扣油 (实验开关)")
+	check("V0 防回归: 油箱写入必须单字段 pcall + 读回验证, 不能让一个字段异常中断 assist", FLIGHT:find("local function fuelWrite(e, target)", 1, true) ~= nil and FLIGHT:find("fuelWrite(e, e.g)", 1, true) ~= nil and FLIGHT:find("tankStale, tankRetryAt = true, -1e9", 1, true) ~= nil, "isolated write / readback / rescan")
+	local C8 = newCase({})
+	C8.setToggle("pfuel", true); C8.save(); C8.run(2)
+	local blocked = C8.W.tanks["wing:1"]
+	local blockedValue = blocked.liquid
+	rawset(blocked, "liquid", nil)
+	setmetatable(blocked, { __index = function(_, k) if k == "liquid" then return blockedValue end end, __newindex = function(o, k, v) if k == "liquid" then error("read-only tank field") end; rawset(o, k, v) end })
+	C8.tick(1 / 60)
+	check("V15 单个只读油箱写入失败: 其他油箱仍正常补满, 写失败被记录而不打断飞行增强", C8.W.tanks["wing:2"].liquid == C8.W.tanks["wing:2"].liquidCapacity and C8.has("写失败"), tostring(C8.W.tanks["wing:2"].liquid) .. " / " .. tostring(C8.W.tanks["wing:2"].liquidCapacity))
+
 	local C = newCase({})
 	local W = C.W
 	C.setToggle("pfuel", true)
