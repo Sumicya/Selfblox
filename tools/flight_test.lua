@@ -1087,6 +1087,20 @@ do
 	check("Q14 GC 活表扫描不得用非零油量的 key 回退抢认外机油箱",
 		C9.stat().pins == 15 and near(C9.W.tanks["wing:2"].liquid, C9.W.tanks["wing:2"].liquidCapacity - 2 / 60, 1e-6) and near(C9.W.foreignTank.liquid, 137.80935, 1e-9),
 		`pins={C9.stat().pins} actual={C9.W.tanks["wing:2"].liquid} foreign={C9.W.foreignTank.liquid}`)
+	local C10 = newCase({ throttle = 1 })
+	local W10 = C10.W
+	C10.setToggle("pfuel", true); C10.save(); C10.run(2)
+	local oldTank = W10.tanks["wing:2"]
+	local newTank = { key = "wing:2", liquid = 120, liquidCapacity = 216.8564, oxidiser = 0, oxidiserCapacity = 0, mixture = 0, system = "jet", auto = false, spread = 1 }
+	local newReg = { g = 120, k = 120 / 216.8564, n = "wing:2", t = newTank }
+	W10.tanks["wing:2"], W10.reg["wing:2"] = newTank, newReg
+	W10.gcFalse[#W10.gcFalse + 1], W10.gcTrue[#W10.gcTrue + 1] = newTank, newTank
+	W10.gcFalse[#W10.gcFalse + 1], W10.gcTrue[#W10.gcTrue + 1] = newReg, newReg
+	oldTank.liquid = 17 -- 模拟换机后旧对象仍留在 GC, 但已不属于当前存档
+	C10.save(); C10.run(2); C10.run(60)
+	check("Q15 换机后同名油箱对象重建: 旧表解绑, GC 重扫并认领新表",
+		C10.stat().pins == 15 and near(newTank.liquid, newTank.liquidCapacity - 2 / 60, 1e-6) and near(oldTank.liquid, 17, 1e-9),
+		`pins={C10.stat().pins} new={newTank.liquid} old={oldTank.liquid}`)
 end
 
 do
