@@ -2607,8 +2607,16 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		local h = held[o]
 		return h and h[k] or nil
 	end
-	local function claimTanks(s) -- 名称、登记关系优先; 数值回退必须双向唯一
-		local hits, linkT, choices, owners, regNames, regLinked = 0, {}, {}, {}, {}, {}
+	local function claimTanks(s) -- 名称/登记关系只做辅助; 存档数值必须先匹配, 防止 GC 中其他飞机同名油箱串线
+		local hits, choices, owners, regNames, regLinked, rejected = 0, {}, {}, {}, {}, 0
+		local function valueMatches(value, savedValue, capacity)
+			if type(value) ~= "number" or type(savedValue) ~= "number" then return false end
+			local tolerance = 0.0051 -- 存档余量保留两位小数
+			if type(capacity) == "number" and capacity > 0 then
+				tolerance = math.max(tolerance, math.min(capacity * 0.01, math.max(math.abs(savedValue) * 0.01, 0.05)))
+			end
+			return math.abs(value - savedValue) <= tolerance
+		end
 		-- 一次遍历登记项建立索引; 避免每个油箱候选重复扫描 tankR (O(油箱×登记项)).
 		for r in pairs(tankR) do
 			local name, t = rawget(r, "n"), rawget(r, "t")
@@ -2620,36 +2628,34 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		end
 		for name, saved in pairs(s.tanks) do
 			if type(saved) == "table" and type(saved[1]) == "number" then
-				local exact, exactLinked, exactValue, exactReg, fallback, exactLinkedValue, exactRegValue = {}, {}, {}, {}, {}, {}, {}
+				local exact, exactLinked, exactReg, fallback = {}, {}, {}, {}
 				for o in pairs(tankC) do
 					if not (table.isfrozen and table.isfrozen(o)) then
-						local lq, lc, oq = tget(o, "liquid"), tget(o, "liquidCapacity"), tget(o, "oxidiser")
-						local valueHit = (type(lq) == "number" and saved[1] > 0 and math.abs(lq - saved[1]) <= 0.0051)
-							or (type(oq) == "number" and type(saved[2]) == "number" and saved[2] > 0 and math.abs(oq - saved[2]) <= 0.0051)
-						if regNames[name] and regNames[name][o] then
-							exactReg[#exactReg + 1] = o
-							if valueHit then exactRegValue[#exactRegValue + 1] = o end
-						end
-						if rawget(o, "key") == name then
-							exact[#exact + 1] = o
-							if valueHit then exactValue[#exactValue + 1] = o end
-							if regLinked[o] then
-								exactLinked[#exactLinked + 1] = o
-								if valueHit then exactLinkedValue[#exactLinkedValue + 1] = o end
+						local lq, lc = tget(o, "liquid"), tget(o, "liquidCapacity")
+						local oq, oc = tget(o, "oxidiser"), tget(o, "oxidiserCapacity")
+						local valueHit = valueMatches(lq, saved[1], lc) or valueMatches(oq, saved[2], oc)
+						local keyHit = rawget(o, "key") == name
+						local regHit = regNames[name] and regNames[name][o]
+						if (keyHit or regHit) and not valueHit then rejected += 1 end
+						-- 名称/登记关系不能越过存档数值; 先验量, 再用名字消歧。
+						if valueHit then
+							if type(lc) == "number" and lc > 0 then fallback[#fallback + 1] = o end
+							if regHit then exactReg[#exactReg + 1] = o end
+							if keyHit then
+								exact[#exact + 1] = o
+								if regLinked[o] then exactLinked[#exactLinked + 1] = o end
 							end
-						elseif valueHit and type(lc) == "number" and lc > 0 then fallback[#fallback + 1] = o end
+						end
 					end
 				end
 				local matches = fallback
-				if #exactLinked == 1 then matches = exactLinked
-				elseif #exactLinked > 1 then matches = #exactLinkedValue == 1 and exactLinkedValue or exactLinked
-				elseif #exactReg == 1 then matches = exactReg
-				elseif #exactReg > 1 then matches = #exactRegValue == 1 and exactRegValue or exactReg
-				elseif #exact == 1 then matches = exact
-				elseif #exact > 1 then matches = exactValue end
+				if #exactLinked > 0 then matches = exactLinked
+				elseif #exactReg > 0 then matches = exactReg
+				elseif #exact > 0 then matches = exact end
 				if #matches == 1 then choices[name] = matches[1]; owners[matches[1]] = (owners[matches[1]] or 0) + 1 end
 			end
 		end
+		local linkT = {}
 		for name, o in pairs(choices) do
 			if owners[o] == 1 then
 				local lq, lc, oq = tget(o, "liquid"), tget(o, "liquidCapacity"), tget(o, "oxidiser")
@@ -2666,7 +2672,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			local t = rawget(o, "t")
 			local nm = t and linkT[t]
 			if nm and rawget(o, "n") == nm and not (table.isfrozen and table.isfrozen(o)) then
-				local lc, lq, g, k = tget(t, "liquidCapacity"), tget(t, "liquid"), tget(o, "g"), tget(o, "k")
+				local lc, lq, g, k = tget(t, "liquidCapacity"), tget(t, "liquid"), rawget(o, "g"), rawget(o, "k")
 				local score = type(g) == "number" and type(lq) == "number" and math.abs(g - lq) or math.huge
 				if type(lc) == "number" and lc > 0 and type(lq) == "number" and type(g) == "number" and score <= 0.01 + 1e-3 * lc then
 					pin(o, "g", `油箱.{nm}.g`, lc, nm, "g", score)
@@ -2675,6 +2681,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				end
 			end
 		end
+		if rejected > 0 and #notes < 20 then notes[#notes + 1] = `存档认领: 拒绝 {rejected} 个名称/登记相符但油量不符的候选` end
 		tankHits += hits
 		return hits
 	end
