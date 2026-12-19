@@ -20,6 +20,8 @@ if "foldHooks" in src or "groupFrame.Visible" in src:
     raise SystemExit("旧分组折叠逻辑未清除")
 if 'Name = "SB_Fold"' not in src or 'save("fold", folded)' not in src or "Visible = not folded" not in src:
     raise SystemExit("顶栏折叠/展开按钮或状态保存缺失")
+if "Size = UDim2.fromOffset(32, ROW)" not in src:
+    raise SystemExit("顶栏折叠按钮点击区域过小")
 if "PaddingRight = UDim.new(0, 9)" in src:
     raise SystemExit("滚动条右侧不应保留避让区")
 if 'PaddingBottom = UDim.new(0, 4)' not in src:
