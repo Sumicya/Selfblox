@@ -615,7 +615,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		skip[rawget(s, "tanks")], skip[rawget(s, "r")], skip[rawget(s, "levels")] = true, true, true
 		for k, t in pairs(s.tanks) do
 			skip[t] = true
-			if type(k) == "string" then tankName[k] = true end
+			if type(k) == "string" and type(t) == "table" and type(t[1]) == "number" then tankName[k] = t[1] end
 			if type(t) == "table" and type(t[1]) == "number" then tk[#tk + 1] = { k = k, amt = t[1] } end -- 存档的油箱 = {liquid, 氧化剂}: 容量在油箱表自己的 liquidCapacity
 		end
 		cands = {}
@@ -708,16 +708,19 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 							local lq, lc = rawget(o, "liquid"), rawget(o, "liquidCapacity")
 							if type(lq) == "number" and type(lc) == "number" then -- 油箱表: 自己的 liquid / liquidCapacity 就是油量和容量
 								nTkT += 1
-								local hit, d = nil, 1
+								local hit, matchN, d = nil, 0, 1
 								for i = 1, #tk do
 									if tk[i].amt > 0 then
 										local dd = math.abs(lq - tk[i].amt)
-										if dd <= 0.0051 then hit = tk[i]; break end -- 存档里的 liquid 舍到两位小数
-										if dd / tk[i].amt < d then d = dd / tk[i].amt end
+										if dd <= 0.0051 then hit, matchN = tk[i], matchN + 1 -- 存档液量按两位小数序列化
+										elseif dd / tk[i].amt < d then d = dd / tk[i].amt end
 									end
 								end
+								if matchN ~= 1 then hit = nil end -- 多个存档油箱数值相同: 不凭 pairs 顺序猜归属
 								local tkey = rawget(o, "key")
-								if not hit and type(tkey) == "string" and tankName[tkey] then hit = { k = tkey, amt = 0 } end -- 量对不上 (空油箱) 时看名字
+								local savedAmount = type(tkey) == "string" and tankName[tkey] or nil
+								if not hit and type(savedAmount) == "number" and savedAmount <= 0 and math.abs(lq) <= 0.0051 then hit = { k = tkey, amt = 0 } -- 仅真正空油箱可用名称回退
+								end
 								if hit and not frz then
 									if not linked[o] then linked[o] = hit.k; tankL[#tankL + 1] = o; nLink += 1 end
 								elseif #unl < 60 then
