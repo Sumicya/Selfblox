@@ -494,7 +494,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 					if not (table.isfrozen and table.isfrozen(o)) then
 						local lq, lc = tget(o, "liquid"), tget(o, "liquidCapacity")
 						local oq, oc = tget(o, "oxidiser"), tget(o, "oxidiserCapacity")
-						local valueHit = valueMatches(lq, saved[1], lc) or valueMatches(oq, saved[2], oc)
+						local valueHit = valueMatches(lq, saved[1], lc) or (type(saved[2]) == "number" and saved[2] > 0 and valueMatches(oq, saved[2], oc))
 						local keyHit = rawget(o, "key") == name
 						local regHit = regNames[name] and regNames[name][o]
 						if (keyHit or regHit) and not valueHit then rejected += 1 end
