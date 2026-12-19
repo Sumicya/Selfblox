@@ -49,7 +49,9 @@ local function wanted() return true end
 local ROW,ACTIVE,BUILT,FAILED,pages,tabBtns,DUMP=26,{},{},{},{},{},{}
 local n=0
 local function ord() n+=1 return n end
-local Enum={AutomaticSize={Y="Y"},SortOrder={LayoutOrder="LayoutOrder"}}
+local Enum={AutomaticSize={Y="Y"},SortOrder={LayoutOrder="LayoutOrder"},TextXAlignment={Left="Left"}}
+local Vector2={zero={X=0,Y=0}}
+local Color3={fromRGB=function() return {} end}
 local UDim={new=function(scale,offset) return {Scale=scale,Offset=offset} end}
 local UDim2={
  new=function(xs,xo,ys,yo)
@@ -58,7 +60,7 @@ local UDim2={
  fromOffset=function(x,y) return {X={Scale=0,Offset=x},Y={Scale=0,Offset=y}} end,
 }
 local function add(parent,child)
- if parent then parent._children=parent._children or {}; table.insert(parent._children,child) end
+ if parent then child.Parent=parent; parent._children=parent._children or {}; table.insert(parent._children,child) end
  return child
 end
 local function instance(class,props,parent)
@@ -94,6 +96,7 @@ local cam0={ViewportSize={X=800,Y=600}}
 local vp=cam0.ViewportSize
 local title={Position=UDim2.fromOffset(10,10)}
 local body=instance("Frame",{},nil)
+local scroll=instance("ScrollingFrame",{AutomaticCanvasSize=Enum.AutomaticSize.Y,CanvasPosition=Vector2.zero},body)
 local tabs=instance("Frame",{},body)
 local ownTbl=setmetatable({}, {__mode="k"})
 local NOUI={tick=true,dump=true}
@@ -146,6 +149,15 @@ assert(found["pmYawL:hold"]==nil and found["pmPitchUp:hold"]==nil and found["pma
 assert(found["carmode:cycle"] and found["oil:cycle"])
 assert(not found["clipmode:cycle"] and not found["carclip:toggle"])
 assert(pages.gun and not pages.aim and not pages.grab and not pages.hud and #FAILED==0)
+assert(pages.gun.Parent==scroll and scroll.AutomaticCanvasSize==Enum.AutomaticSize.Y)
+local sawGroup, sawFold=false,false
+for _,pg in pairs(pages) do
+ for _,child in ipairs(pg:GetChildren()) do
+  if child.ClassName=="TextLabel" and child.Text=="武器" then sawGroup=true end
+  if child.ClassName=="TextButton" and type(child.Text)=="string" and child.Text:sub(1,1)=="▾" then sawFold=true end
+ end
+end
+assert(sawGroup and not sawFold,"groups must remain expanded text headings, not fold buttons")
 assert(not found["pierce:num"] and not found["logmax:num"] and not found["dbrake:hold"])
 print("layout: rows/order/width OK")
 '''
