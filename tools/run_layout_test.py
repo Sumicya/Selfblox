@@ -17,7 +17,11 @@ src = (ROOT / "selfblox.lua").read_text(encoding="utf-8")
 if 'Name = "SB_MenuScroll"' not in src or "ScrollingDirection = Enum.ScrollingDirection.Y" not in src or "Active = true" not in src:
     raise SystemExit("菜单必须使用可交互的纵向 ScrollingFrame")
 if "foldHooks" in src or "groupFrame.Visible" in src:
-    raise SystemExit("旧折叠菜单逻辑未清除")
+    raise SystemExit("旧分组折叠逻辑未清除")
+if 'Name = "SB_Fold"' not in src or 'save("fold", folded)' not in src or "Visible = not folded" not in src:
+    raise SystemExit("顶栏折叠/展开按钮或状态保存缺失")
+if "PaddingRight = UDim.new(0, 9)" not in src:
+    raise SystemExit("滚动条右侧未为内容预留空间")
 
 # 只保留每条 feature 声明的布局字段；函数体和运行逻辑由测试替身隔离。
 decls = []
