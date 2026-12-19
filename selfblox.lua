@@ -3098,7 +3098,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 					if type(rv) == "number" then
 						if rv > h[e.k] then h[e.k] = rv end
 						local okClear = pcall(rawset, e.t, e.k, nil)
-						if not okClear then holdOff(e.t); h = nil end
+						if not okClear then fuelWriteFail += 1; holdOff(e.t); h = nil end
 					else
 						holdKeyOff(e.t, e.k) -- 游戏把这个字段删了 / 换成了别的: 这个键不接管了
 					end
