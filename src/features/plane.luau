@@ -472,11 +472,8 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		local hits, choices, owners, regNames, regLinked, rejected = 0, {}, {}, {}, {}, 0
 		local function valueMatches(value, savedValue, capacity)
 			if type(value) ~= "number" or type(savedValue) ~= "number" then return false end
-			local tolerance = 0.0051 -- 存档余量保留两位小数
-			if type(capacity) == "number" and capacity > 0 then
-				tolerance = math.max(tolerance, math.min(capacity * 0.01, math.max(math.abs(savedValue) * 0.01, 0.05)))
-			end
-			return math.abs(value - savedValue) <= tolerance
+			-- 存档液量按两位小数序列化; 只容许舍入误差, 不用容量百分比放宽身份匹配。
+			return math.abs(value - savedValue) <= 0.0051
 		end
 		-- 一次遍历登记项建立索引; 避免每个油箱候选重复扫描 tankR (O(油箱×登记项)).
 		for r in pairs(tankR) do
