@@ -23,7 +23,10 @@ fitActivePage = function()
 	local maxY = math.max(v.Y - ROW * 2 - pageHeight(pg) - 8, 0) -- 标题+页签+当前页+8px 底边距
 	local p = title.Position
 	local y = math.clamp(p.Y.Offset, 0, maxY)
-	if y ~= p.Y.Offset then title.Position = UDim2.fromOffset(p.X.Offset, y); save("pos", { p.X.Offset, y }) end
+	if y ~= p.Y.Offset then
+		title.Position = UDim2.new(p.X.Scale, p.X.Offset, 0, y)
+		save("pos", { title.AbsolutePosition.X, y })
+	end
 end
 local function show(name)
 	for n, pg in pairs(pages) do pg.Visible = n == name; lit(tabBtns[n], n == name) end
