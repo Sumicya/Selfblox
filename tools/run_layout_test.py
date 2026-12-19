@@ -102,7 +102,7 @@ local KIND=setmetatable({}, {__index=function()
  return function(e,p,w)
   if e.key then
    local ctl=instance("TextButton",{Size=UDim2.new(w or 1,0,1,0)},p)
-   found[e.key..":"..(e.kind or "toggle")]={p,w,e._order}
+   found[e.key..":"..(e.kind or "toggle")]={p,w,e._order,e.layout}
    return ctl
   end
   return nil
@@ -129,11 +129,15 @@ end
 same(1/3,"speed:toggle","spd:num","spdmode:cycle")
 same(1/2,"up:hold","down:hold")
 same(1/2,"acc:num","carfly:num")
+assert(found["up:hold"][4]=="pair" and found["down:hold"][4]=="pair")
+assert(found["acc:num"][4]=="pair" and found["carfly:num"][4]=="pair")
 same(1/2,"grip:num","turn:num")
 same(1/3,"drift:toggle","dacc:num","ddec:num")
 same(1/3,"clip:toggle","promptdist:num","nocd:cycle")
 same(1/3,"presp:toggle","presp:num")
 same(1/3,"wmissile:toggle","wammo:toggle","wbomb:toggle")
+assert(found["speed:toggle"][4]=="triple" and found["spdmode:cycle"][4]=="triple")
+assert(found["wmissile:toggle"][4]=="triple" and found["wbomb:toggle"][4]=="triple")
 for _,key in ipairs({"pmaneuver:toggle","oil:cycle","pguard:toggle"}) do
  local item=assert(found[key],key)
  assert(item[2]==1,key.." important full-width")
