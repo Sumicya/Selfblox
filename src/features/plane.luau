@@ -958,7 +958,12 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		for i = #fuel, 1, -1 do
 			local e = fuel[i]
 			local h = held[e.t]
-			if h then -- 真·不扣油接管中: 游戏绕过元表直接写了 (rawset) 就挪回接管的值里
+			if h and heldMeta[e.t] ~= getmetatable(e.t) then -- 游戏换了元表: 先保留 rawset 的新值, 再撤销旧接管, 不覆盖外部元表
+				for k in pairs(h) do local rv = rawget(e.t, k); if rv ~= nil then h[k] = rv end end
+				holdOff(e.t)
+				h = nil
+			end
+			if h and h[e.k] ~= nil then -- 真·不扣油接管中: 游戏绕过元表直接写了 (rawset) 就挪回接管的值里
 				local rv = rawget(e.t, e.k)
 				if rv ~= nil then
 					if type(rv) == "number" then
@@ -969,17 +974,38 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 					end
 				end
 			end
-			local v = e.t[e.k]
-			if type(v) ~= "number" then table.remove(fuel, i)
-			elseif not F.pfuelHold and v < e.g then e.t[e.k] = e.g; wrF += 1
-			elseif not F.pfuelHold and v > e.g and e.g > 1 then e.g = v end -- 补满模式才追容量; 不扣油模式只拦截消耗, 绝不把油量抬到容量
+			local okRead, v = pcall(function() return e.t[e.k] end)
+			if not okRead or type(v) ~= "number" then table.remove(fuel, i)
+			elseif F.pfuelHold then
+				local current = held[e.t]
+				if not (current and current[e.k] ~= nil) and v < e.g then -- 表带元表/接管失效时降级逐帧回填, 不让单个油箱静默漏油
+					local ok = pcall(function() e.t[e.k] = e.g end)
+					if ok then
+						local okAfter, after = pcall(function() return e.t[e.k] end)
+						if okAfter and type(after) == "number" and after >= e.g then wrF += 1 end
+					end
+				end
+			elseif v < e.g then e.t[e.k] = e.g; wrF += 1
+			elseif v > e.g and e.g > 1 then e.g = v end -- 补满模式才追容量; 不扣油模式只拦截消耗, 绝不把油量抬到容量
 		end
 	end
 	local function setHold(v) -- 143「真·不扣油」开关: 钉住的油箱表接管读写 (往小里写就丢掉); 关掉 / 清档时还原
 		if v then
 			holdN, holdFail = 0, 0
 			for _, e in ipairs(fuel) do if holdOn(e.t, e.k) then holdN += 1 else holdFail += 1 end end
-			toast(holdN > 0 and `真·不扣油: 接管了 {holdN} 处油量{holdFail > 0 and (" (" .. holdFail .. " 处没接成: 表带元表 / 冻结)") or ""}` or "真·不扣油: 还没有钉住的油箱 (等下一次存档认领)")
+			local active, fallback, blocked = 0, 0, 0
+			for _, e in ipairs(fuel) do
+				local h = held[e.t]
+				if h and h[e.k] ~= nil and heldMeta[e.t] == getmetatable(e.t) then active += 1
+				else
+					local okRead, value = pcall(function() return e.t[e.k] end)
+					if okRead and type(value) == "number" then
+						local okWrite = pcall(function() e.t[e.k] = value end)
+						if okWrite then fallback += 1 else blocked += 1 end
+					else blocked += 1 end
+				end
+			end
+			toast((active + fallback) > 0 and `真·不扣油: 接管 {active} 处, 逐帧回填 {fallback} 处{blocked > 0 and ("; 不可写 " .. blocked .. " 处") or ""}` or "真·不扣油: 还没有可用油箱 (等下一次存档认领)")
 		else
 			local n = 0
 			for t in pairs(held) do holdOff(t); n += 1 end
@@ -1590,7 +1616,19 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			local c = snap
 			local roll = (F.prollR and "右" or "") .. (F.prollL and "左" or "")
 			local maneuver = F.pmaneuver and "高机动=开(原生角速度×3直接姿态)" or "高机动=关"
-			L[#L + 1] = `-- 飞行增强: 力度={S.pthrust}(生效 {string.format("%g", math.clamp(nn(S.pthrust), 0, THRUST_MAX))}) 按住加速={tostring(F.paccel)} 按住减速={tostring(F.pdecel)} 左移={tostring(F.pshiftL)} 右移={tostring(F.pshiftR)} {maneuver} 响应={tostring(F.presp)}/{S.presp} 翻滚={roll ~= "" and roll or "无"}/{S.proll} 油={tostring(F.oil)}(补满={tostring(F.pfuel)} 不扣={tostring(F.pfuelHold)}) 活表={#liveT}张 (候选 {(cands and #cands or 0)} / 钉 {#fuel} / 扫描 {scanN} / 未果 {fails} / 写 速{wrV} 气{wrS} 姿{wrR} 坡{wrB} 角{wrA} 移{wrP} 油{wrF} / 油箱表 {tankN}张 认{tankHits} 托{holdN} / 位移速率 {string.format("%.0f", vNow)})`
+			local holdActive, holdFallback, holdBlocked = 0, 0, 0
+			for _, e in ipairs(fuel) do
+				local h = held[e.t]
+				if h and h[e.k] ~= nil and heldMeta[e.t] == getmetatable(e.t) then holdActive += 1
+				else
+					local okRead, value = pcall(function() return e.t[e.k] end)
+					if okRead and type(value) == "number" then
+						local okWrite = pcall(function() e.t[e.k] = value end)
+						if okWrite then holdFallback += 1 else holdBlocked += 1 end
+					else holdBlocked += 1 end
+				end
+			end
+			L[#L + 1] = `-- 飞行增强: 力度={S.pthrust}(生效 {string.format("%g", math.clamp(nn(S.pthrust), 0, THRUST_MAX))}) 按住加速={tostring(F.paccel)} 按住减速={tostring(F.pdecel)} 左移={tostring(F.pshiftL)} 右移={tostring(F.pshiftR)} {maneuver} 响应={tostring(F.presp)}/{S.presp} 翻滚={roll ~= "" and roll or "无"}/{S.proll} 油={tostring(F.oil)}(补满={tostring(F.pfuel)} 不扣={tostring(F.pfuelHold)}) 活表={#liveT}张 (候选 {(cands and #cands or 0)} / 钉 {#fuel} / 扫描 {scanN} / 未果 {fails} / 写 速{wrV} 气{wrS} 姿{wrR} 坡{wrB} 角{wrA} 移{wrP} 油{wrF} / 油箱表 {tankN}张 认{tankHits} 托{holdActive} 回填{holdFallback} 不可写{holdBlocked} / 位移速率 {string.format("%.0f", vNow)})`
 			if c then
 				local gb, gp = geoAtt(c.r, c.x, c.y, c.z)
 				L[#L + 1] = `  存档: clock={string.format("%.1f", c.clock)} airborne={tostring(c.airborne)} throttle={tostring(c.throttle)} 速={string.format("%.1f", math.sqrt(c.vx * c.vx + c.vy * c.vy + c.vz * c.vz))} 坡度={string.format("%.1f", math.deg(gb))}° 俯仰={string.format("%.1f", math.deg(gp))}° 角速=({string.format("%.3f", c.wx)},{string.format("%.3f", c.wy)},{string.format("%.3f", c.wz)}) levels={fmt(c.levels)}`
