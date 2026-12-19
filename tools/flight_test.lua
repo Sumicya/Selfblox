@@ -279,6 +279,15 @@ local function newWorld(o)
 			W.gcFalse[#W.gcFalse + 1] = W.foreignTank
 			W.gcFalse[#W.gcFalse + 1] = W.foreignReg
 		end
+		if o.nearForeignNamedTank then
+			local source = W.tanks["wing:2"]
+			source.key = nil
+			W.reg["wing:2"] = nil
+			W.nearForeignTank = { key = "wing:2", liquid = source.liquid + 0.5, liquidCapacity = source.liquidCapacity, oxidiser = source.oxidiser, oxidiserCapacity = source.oxidiserCapacity }
+			W.nearForeignReg = { g = W.nearForeignTank.liquid, k = W.nearForeignTank.liquid / W.nearForeignTank.liquidCapacity, n = "wing:2", t = W.nearForeignTank }
+			W.gcFalse[#W.gcFalse + 1] = W.nearForeignTank
+			W.gcFalse[#W.gcFalse + 1] = W.nearForeignReg
+		end
 		for _, r in pairs(W.reg) do W.gcFalse[#W.gcFalse + 1] = r end
 		if W.cam then W.gcFalse[#W.gcFalse + 1] = W.cam end
 		if W.mirrorB then
@@ -1068,6 +1077,11 @@ do
 	check("Q12 同 key/同登记名但油量属于别的飞机时拒绝认领, 回退到唯一存档数值候选",
 		C7.stat().pins == 15 and near(C7.W.tanks["wing:2"].liquid, C7.W.tanks["wing:2"].liquidCapacity - 2 / 60, 1e-6) and near(C7.W.foreignTank.liquid, 137.80935, 1e-9),
 		`pins={C7.stat().pins} actual={C7.W.tanks["wing:2"].liquid} foreign={C7.W.foreignTank.liquid}`)
+	local C8 = newCase({ throttle = 1, nearForeignNamedTank = true })
+	C8.setToggle("pfuel", true); C8.save(); C8.run(2)
+	check("Q13 油量差 0.5L 的同名外机候选不能通过身份校验",
+		C8.stat().pins == 15 and near(C8.W.tanks["wing:2"].liquid, C8.W.tanks["wing:2"].liquidCapacity - 2 / 60, 1e-6) and near(C8.W.nearForeignTank.liquid, 88.30935, 1e-9),
+		`pins={C8.stat().pins} actual={C8.W.tanks["wing:2"].liquid} foreign={C8.W.nearForeignTank.liquid}`)
 end
 
 do
