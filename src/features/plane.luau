@@ -251,7 +251,8 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	local held = setmetatable({}, { __mode = "k" }) -- 143: 真·不扣油接管中的表 → { [键] = 值 }
 	local heldMeta = setmetatable({}, { __mode = "k" }) -- 只撤销仍由本模块持有的元表, 不覆盖游戏后续安装的元表
 	local holdN, holdFail = 0, 0 -- 接管了几处 / 想接管没接成的
-	local TANK_STEP, TANK_BUDGET, TANK_EVERY = 24000, 0.003, 120 -- 一帧最多过这么多对象 / 这么多秒 / 每隔这么久重走一遍 (换飞机时 clear / resume 会立刻重走)
+	local TANK_STEP, TANK_BUDGET, TANK_EVERY = 4096, 0.001, 180
+	local fuelAt, FUEL_EVERY = -1e9, 0.08 -- 一帧最多过这么多对象 / 这么多秒 / 每隔这么久重走一遍 (换飞机时 clear / resume 会立刻重走)
 	ownTbl[tankC], ownTbl[tankR], ownTbl[held] = true, true, true
 	ownTbl[FMKEYS], ownTbl[liveT], ownTbl[liveOf] = true, true, true
 	local function near(a, b) return math.abs(a - b) <= 1e-6 * (1 + math.abs(b)) end -- 活表里的数可能是 float32 来的, 不能只认全等
@@ -299,8 +300,8 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		calib(b, o, gb, gp, `认领#{scanN} 气动表`)
 		return b
 	end
-	local function flightOn() return F.paccel or F.pdecel or F.pshiftL or F.pshiftR or F.presp or F.prollL or F.prollR or F.pmaneuver or F.pmYawL or F.pmYawR or F.pmPitchUp or F.pmPitchDown or F.pfuel end
-	local function needLive() return F.paccel or F.pdecel or F.pshiftL or F.pshiftR or F.presp or F.prollL or F.prollR or F.pmaneuver or F.pmYawL or F.pmYawR or F.pmPitchUp or F.pmPitchDown end
+	local function flightOn() return F.paccel or F.pdecel or F.pshiftL or F.pshiftR or F.presp or F.prollL or F.prollR or F.pmaneuver or F.pfuel end
+	local function needLive() return F.paccel or F.pdecel or F.pshiftL or F.pshiftR or F.presp or F.prollL or F.prollR or F.pmaneuver end
 	local function isState(o) -- 存档里那张表的形状: 油量/油箱/姿态是表, 位置/线速度/角速度/时钟是数字
 		if type(o) ~= "table" or type(rawget(o, "levels")) ~= "table" or type(rawget(o, "tanks")) ~= "table" or type(rawget(o, "r")) ~= "table" then return false end
 		for _, k in ipairs(STATE_NUM) do if type(rawget(o, k)) ~= "number" then return false end end
@@ -460,13 +461,14 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		return h and h[k] or nil
 	end
 	local function claimTanks(s) -- 名称、登记关系优先; 数值回退必须双向唯一
-		local hits, linkT, choices, owners, regNames = 0, {}, {}, {}, {}
+		local hits, linkT, choices, owners, regNames, regLinked = 0, {}, {}, {}, {}, {}
+		-- 一次遍历登记项建立索引; 避免每个油箱候选重复扫描 tankR (O(油箱×登记项)).
 		for r in pairs(tankR) do
 			local name, t = rawget(r, "n"), rawget(r, "t")
 			if type(name) == "string" and type(t) == "table" and tankC[t] then
 				local set = regNames[name]
 				if not set then set = {}; regNames[name] = set end
-				set[t] = true
+				set[t], regLinked[t] = true, true
 			end
 		end
 		for name, saved in pairs(s.tanks) do
@@ -481,7 +483,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 						if rawget(o, "key") == name then
 							exact[#exact + 1] = o
 							if valueHit then exactValue[#exactValue + 1] = o end
-							for r in pairs(tankR) do if rawget(r, "t") == o then exactLinked[#exactLinked + 1] = o; break end end
+							if regLinked[o] then exactLinked[#exactLinked + 1] = o end
 						elseif valueHit and type(lc) == "number" and lc > 0 then fallback[#fallback + 1] = o end
 					end
 				end
@@ -896,7 +898,10 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		end
 		return true
 	end
-	local function fuelTick()
+	local function fuelTick(force)
+		local now = os.clock()
+		if not force and now - fuelAt < FUEL_EVERY then return end
+		fuelAt = now
 		for i = #fuel, 1, -1 do
 			local e = fuel[i]
 			local h = held[e.t]
@@ -1072,9 +1077,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		local pmove = nn(S.pchan) ~= 2 -- 156: 通道 1 挪位置 / 2 按键油门 / 3 双管; 2 号通道不挪位置
 		local side = (F.pshiftR and 1 or 0) - (F.pshiftL and 1 or 0) -- +1 右移, -1 左移 (两个一起按 = 不动)
 		local dir = (F.prollR and 1 or 0) - (F.prollL and 1 or 0) -- +1 右滚 (顺时针), -1 左滚 (逆时针)
-		local pitchDir = F.pmaneuver and ((F.pmPitchUp and 1 or 0) - (F.pmPitchDown and 1 or 0)) or 0
-		local yawDir = F.pmaneuver and ((F.pmYawR and 1 or 0) - (F.pmYawL and 1 or 0)) or 0
-		local manRate = math.clamp(nn(S.pmanrate), 5, 720) * math.pi / 180 * dt
+
 		local str = math.clamp(nn(S.pthrust), 0, THRUST_MAX) -- 力度: 每秒多走 (加速) / 少走 (减速) / 横着走 (左右移) 多少格
 		local rate = math.clamp(nn(S.proll), 5, 720) * math.pi / 180 * dt -- 翻滚: 这一帧转多少弧度
 		local resp = F.presp and math.clamp(nn(S.presp), 1, 1.9) - 1 or 0
@@ -1169,11 +1172,25 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 						end
 						if x ~= ox or y ~= oy or z ~= oz then set3(s, b.ang, x, y, z); wrA += 1 end
 						e.pw = { x, y, z }
+						-- 单一高机动开关: 使用游戏当前角速度作为输入, 投影到机体轴后直接改姿态。
+						if F.pmaneuver and b.rot then
+							local rx, ry, rz, ux, uy, uz, fx, fy, fz
+							if b.rot.vk then
+								local cf = s[b.rot.vk]
+								local r, u, l = cf.RightVector, cf.UpVector, cf.LookVector
+								rx, ry, rz, ux, uy, uz, fx, fy, fz = r.X, r.Y, r.Z, u.X, u.Y, u.Z, l.X, l.Y, l.Z
+							else
+								local m = s[b.rot.rk]
+								rx, ry, rz, ux, uy, uz, fx, fy, fz = m[1], m[4], m[7], m[2], m[5], m[8], -m[3], -m[6], -m[9]
+							end
+							local scale = 3 * dt
+							local roll = (x * fx + y * fy + z * fz) * scale
+							local pitch = (x * rx + y * ry + z * rz) * scale
+							local yaw = (x * ux + y * uy + z * uz) * scale
+							if roll ~= 0 or pitch ~= 0 or yaw ~= 0 then turn(s, b.rot, roll, pitch, yaw); wrR += 1 end
+						end
 					end
-					if b.rot and (dir ~= 0 or pitchDir ~= 0 or yawDir ~= 0) then
-						turn(s, b.rot, dir * rate, pitchDir * manRate, yawDir * manRate)
-						wrR += 1
-					end
+					if b.rot and dir ~= 0 then turn(s, b.rot, dir * rate, 0, 0); wrR += 1 end
 					if pmove and (sgn ~= 0 or side ~= 0) then -- 156: 挪位置回归 (通道1/3; 155 拆掉过 —— 主人实测「135 是可以的」)
 						local ox, oy, oz = 0, 0, 0
 						if sgn ~= 0 then
@@ -1519,7 +1536,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		if flightOn() then -- 开着才打, 关着不给日志添字节
 			local c = snap
 			local roll = (F.prollR and "右" or "") .. (F.prollL and "左" or "")
-			local maneuver = F.pmaneuver and (`高机动=开 偏航={tostring(F.pmYawL)}/{tostring(F.pmYawR)} 俯仰={tostring(F.pmPitchUp)}/{tostring(F.pmPitchDown)} 速={tostring(S.pmanrate)}°/秒`) or "高机动=关"
+			local maneuver = F.pmaneuver and "高机动=开(原生角速度×3直接姿态)" or "高机动=关"
 			L[#L + 1] = `-- 飞行增强: 力度={S.pthrust}(生效 {string.format("%g", math.clamp(nn(S.pthrust), 0, THRUST_MAX))}) 按住加速={tostring(F.paccel)} 按住减速={tostring(F.pdecel)} 左移={tostring(F.pshiftL)} 右移={tostring(F.pshiftR)} {maneuver} 响应={tostring(F.presp)}/{S.presp} 翻滚={roll ~= "" and roll or "无"}/{S.proll} 油={tostring(F.oil)}(补满={tostring(F.pfuel)} 不扣={tostring(F.pfuelHold)}) 活表={#liveT}张 (候选 {(cands and #cands or 0)} / 钉 {#fuel} / 扫描 {scanN} / 未果 {fails} / 写 速{wrV} 气{wrS} 姿{wrR} 坡{wrB} 角{wrA} 移{wrP} 油{wrF} / 油箱表 {tankN}张 认{tankHits} 托{holdN} / 位移速率 {string.format("%.0f", vNow)})`
 			if c then
 				local gb, gp = geoAtt(c.r, c.x, c.y, c.z)
@@ -1661,12 +1678,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		toast("飞测开始 (8 秒): 期间做 加速/减速/转弯 动作, 到点自动把速度和转弯率写进日志")
 	end }
 	feature{ group = "飞行",  key = "presp", label = "响应", num = { "presp", 1.5 }, set = setFlight }
-	feature{ group = "飞行",  key = "pmaneuver", label = "高机动（直接姿态）", set = setFlight }
-	feature{ group = "飞行",  kind = "num", key = "pmanrate", def = 180, label = "高机动°/秒" }
-	feature{ group = "飞行",  kind = "hold", w = 0.5, key = "pmYawL", label = "高机动 ◀ 偏航", h = 36, set = setFlight }
-	feature{ group = "飞行",  kind = "hold", w = 0.5, key = "pmYawR", label = "高机动 ▶ 偏航", h = 36, set = setFlight }
-	feature{ group = "飞行",  kind = "hold", w = 0.5, key = "pmPitchUp", label = "高机动 ▲ 俯仰", h = 36, set = setFlight }
-	feature{ group = "飞行",  kind = "hold", w = 0.5, key = "pmPitchDown", label = "高机动 ▼ 俯仰", h = 36, set = setFlight }
+	feature{ group = "飞行", layout = "important", key = "pmaneuver", label = "高机动（直接响应）", set = setFlight }
 	-- 167 去重: 「无限油」+「不扣油*」两个开关说同一件事 → 一个三档钮 (关 / 补满 / 不扣)。
 		-- 内部仍用 F.pfuel (补满) 和 F.pfuelHold (接管写入), 只是不再各占一个控件。
 		local function setOil(v)
@@ -1678,7 +1690,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			if hold ~= not not F.pfuelHold then F.pfuelHold = hold; setHold(hold) end
 			return true
 		end
-		feature{ group = "保护",  kind = "cycle", key = "oil", save = "oil", def = "fill", cycle = { "off", "fill", "hold" },
+		feature{ group = "保护", layout = "important", kind = "cycle", key = "oil", save = "oil", def = "fill", cycle = { "off", "fill", "hold" },
 			text = { off = "油 关", fill = "油 补满", hold = "油 不扣" }, lit = true, set = setOil, off = function() setOil("off") end,
 			init = function()
 				local ok, applied = pcall(setOil, F.oil or "fill")
@@ -1692,7 +1704,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			end } -- 启动失败回退; 卸载时先解除油量表接管并恢复原元表
 		feature{ group = "保护",  hidden = true, key = "pfuel", def = true, set = setFlight }
 		feature{ group = "保护",  hidden = true, key = "pfuelHold", set = setHold }
-	feature{ group = "保护",  key = "pguard", label = "飞机不损坏", set = setGuard, off = function() setGuard(false) end }
+	feature{ group = "保护", layout = "important", key = "pguard", label = "飞机不损坏", set = setGuard, off = function() setGuard(false) end }
 	feature{ kind = "tick", tick = function(dt)
 		local fok = pcall(flyTick) -- 154 飞测采样/汇报: 出错就作废本轮, 不影响飞行增强
 		if not fok then flyS = nil end
@@ -2985,9 +2997,9 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			return true
 		end
 		-- 167: 三个分开关摆出来 (一行三格), 总开关不再占控件 —— 原来只有一个「无限武器」, 想单开一种都没有入口
-		feature{ group = "武器",  w = 1/3, key = "wmissile", label = "导弹", set = onSub }
-		feature{ group = "武器",  w = 1/3, key = "wammo", label = "机炮", set = onSub }
-		feature{ group = "武器",  w = 1/3, key = "wbomb", label = "炸弹", set = onSub }
+		feature{ group = "武器", layout = "triple", key = "wmissile", label = "导弹", set = onSub }
+		feature{ group = "武器", layout = "triple", key = "wammo", label = "机炮", set = onSub }
+		feature{ group = "武器", layout = "triple", key = "wbomb", label = "炸弹", set = onSub }
 		feature{ group = "武器",  hidden = true, key = "wall", label = "无限武器", set = onAll }
 		-- 「武器诊断」和「探针」是录制件: 控件在志页, 函数留在这里
 		logFns.setWdiag = function(v)
