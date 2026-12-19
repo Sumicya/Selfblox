@@ -1409,7 +1409,7 @@ end
 
 do
 	print("V 真·不扣油 (实验开关)")
-	check("V0 防回归: 油箱写入必须单字段 pcall + 读回验证, 不能让一个字段异常中断 assist", FLIGHT:find("local function fuelWrite(e, target)", 1, true) ~= nil and FLIGHT:find("fuelWrite(e, e.g)", 1, true) ~= nil and FLIGHT:find("tankStale, tankRetryAt = true, -1e9", 1, true) ~= nil, "isolated write / readback / rescan")
+	check("V0 防回归: 油箱写入必须单字段 pcall + 读回验证, 不能让一个字段异常中断 assist", FLIGHT:find("local function fuelWrite(e, target)", 1, true) ~= nil and FLIGHT:find("fuelWrite(e, e.g)", 1, true) ~= nil and FLIGHT:find("tankStale, tankRetryAt = true, -1e9", 1, true) ~= nil and FLIGHT:find("pcall(rawset, t, k, nil)", 1, true) ~= nil and FLIGHT:find("pcall(rawset, e.t, e.k, nil)", 1, true) ~= nil, "isolated write / readback / rescan")
 	local C8 = newCase({})
 	C8.setToggle("pfuel", true); C8.save(); C8.run(2)
 	local blocked = C8.W.tanks["wing:1"]
