@@ -381,6 +381,7 @@ end
 local WRAP = table.concat({
 	"return function(P)",
 	"local F, S, W, feature, ownTbl, ncAdd, ncDel, toast, fmt, nn, on, me, workspace, RS, warn, logFns, opt = P.F, P.S, P.W, P.feature, P.ownTbl, P.ncAdd, P.ncDel, P.toast, P.fmt, P.nn, P.on, P.me, P.workspace, P.RS, P.warn, P.logFns, P.opt
+	local Http = P.Http
 	local patchValue, restorePatches = P.patchValue, P.restorePatches
 	local patchValue, restorePatches = P.patchValue, P.restorePatches",
 		"local os, getgc, typeof, Vector3, CFrame, VIM, Enum = P.os, P.getgc, P.typeof, P.Vector3, P.CFrame, P.VIM, P.Enum",
@@ -441,6 +442,7 @@ local function newCase(o)
 	end
 	loadstring(WRAP)()({
 		F = F, S = S, W = WUI, feature = feature, ownTbl = setmetatable({}, { __mode = "k" }), patchValue = patchValue, restorePatches = restorePatches,
+		Http = { JSONDecode = function(_, value) return value end },
 		ncAdd = function(_, mask, fn) handler = fn; hookMask = mask; return true end, ncDel = function() handler = nil end,
 		logFns = { initLog = function() end, writeLog = function(s) logs[#logs + 1] = s end },
 		opt = function(k, d) return d end, -- 155: 存档键 (ackey/deckey) 在测试里一律用默认键名
@@ -455,7 +457,7 @@ local function newCase(o)
 		os = { clock = function() return W.simT end, date = function() return "1970-01-01 00:00:00" end }, getgc = function(inc) return inc and W.gcTrue or W.gcFalse end,
 		typeof = myTypeof, Vector3 = Vector3, CFrame = CFrame,
 	})
-	local C = { W = W, F = F, S = S, FEATS = FEATS, warns = warns, toasts = toasts, logs = logs, keys = keys }
+	local C = { W = W, F = F, S = S, FEATS = FEATS, warns = warns, toasts = toasts, logs = logs, keys = keys, Http = { JSONDecode = function(_, value) return value end } }
 	function C.mask() return hookMask end -- 154: 存档钩子挂的掩码 (真机 log-5: 只挂 InvokeServer 时收不到 FireServer 存档)
 	function C.feat(key, kind)
 		for _, e in ipairs(FEATS) do
@@ -487,6 +489,7 @@ local function newCase(o)
 	end
 	function C.invoke(a, b, c) handler(REMOTE, "InvokeServer", a, b, c) end
 	function C.fire(a, b, c) handler(REMOTE, "FireServer", a, b, c) end -- 154: 游戏的 flight save 走的就是这条
+	function C.design(design) handler({ Name = "Design" }, "FireServer", design) end -- 模拟游戏发出自机设计 JSON
 	function C.save() C.invoke("flight", "save", { state = W.saveState(), plane = "Trainer copy 2", slot = 12 }) end
 	function C.run(n, dt)
 		dt = dt or 1 / 60
@@ -1177,6 +1180,17 @@ end
 do
 	print("T 飞机不损坏")
 	check("T0 防回归: restoreWingDamage 必须同时恢复 controls 与 mounts 的 lostMask", FLIGHT:find('clearDamageMask(rawget(wing, "controls"))', 1, true) ~= nil and FLIGHT:find('clearDamageMask(rawget(wing, "mounts"))', 1, true) ~= nil, "controls / mounts")
+	local C0 = newCase()
+	local ownDesign = { radials = { { kind = "bomb", size = 1, uid = "guard-only" } }, wings = { { controls = { { lostMask = 7 } }, mounts = { { lostMask = 3 } }, cutLeft = 2, cutRight = 4 } } }
+	local liveDesign = { radials = { { kind = "bomb", size = 1, uid = "guard-only" } }, wings = { { controls = { { lostMask = 7 } }, mounts = { { lostMask = 3 } }, cutLeft = 2, cutRight = 4 } } }
+	C0.W.gcTrue[#C0.W.gcTrue + 1] = liveDesign
+	C0.W.gcFalse[#C0.W.gcFalse + 1] = liveDesign
+	C0.design(ownDesign); C0.save()
+	C0.setToggle("pguard", true) -- 故意不打开任何无限武器开关
+	C0.run(180)
+	check("T0a 只开飞机不损坏: 无需无限武器开关也会扫描并恢复机翼舵面、挂架及左右切损",
+		C0.F.wmissile ~= true and C0.F.wammo ~= true and C0.F.wbomb ~= true and liveDesign.wings[1].controls[1].lostMask == nil and liveDesign.wings[1].mounts[1].lostMask == nil and liveDesign.wings[1].cutLeft == 0 and liveDesign.wings[1].cutRight == 0,
+		`controls={tostring(liveDesign.wings[1].controls[1].lostMask)} mounts={tostring(liveDesign.wings[1].mounts[1].lostMask)} cut={liveDesign.wings[1].cutLeft}/{liveDesign.wings[1].cutRight}`)
 	local C = newCase()
 	local W, N = C.W, C.W.dmgN
 	C.run(2)
