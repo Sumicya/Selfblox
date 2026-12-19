@@ -781,7 +781,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			local nm = linked[e.t]
 			if nm and e.n == nm and not e.frz then
 				local lc, lq = rawget(e.t, "liquidCapacity"), rawget(e.t, "liquid")
-				local score = math.abs(e.g - lq)
+				local score = type(e.g) == "number" and type(lq) == "number" and math.abs(e.g - lq) or math.huge
 				if type(lc) == "number" and lc > 0 and type(lq) == "number" and score <= 0.01 + 1e-3 * lc then
 					pin(e.o, "g", `油箱.{nm}.g`, lc, nm, "g", score)
 					if type(e.k) == "number" and e.k >= 0 and e.k <= 1 and math.abs(e.k - lq / lc) <= 1e-3 then pin(e.o, "k", `油箱.{nm}.k`, 1, nm, "k", score) end
