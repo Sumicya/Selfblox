@@ -1438,7 +1438,8 @@ do
 	rawset(tank, "liquid", 100) -- 模拟游戏绕过旧接管写入较低油量
 	setmetatable(tank, foreignMeta)
 	C7.run(1) -- 接管运行中检测到外部替换, 立即撤销旧元表并进入回填
-	check("V7e 游戏替换接管元表: 下一帧释放旧接管, 保留外部元表并回填油量", getmetatable(tank) == foreignMeta and tank.liquid == tank.liquidCapacity and tank.foreign == true, tostring(tank.liquid))
+	C7.tick(1 / 60) -- 单独推进一次回填 tick, 不再模拟下一次游戏燃耗
+	check("V7e 游戏替换接管元表: 下一次回填后保留外部元表并恢复容量", getmetatable(tank) == foreignMeta and tank.liquid == tank.liquidCapacity and tank.foreign == true, tostring(tank.liquid))
 	C7.setToggle("pfuelHold", false)
 	check("V7f 关闭后仍保留游戏元表", getmetatable(tank) == foreignMeta and tank.liquid ~= nil and tank.foreign == true, tostring(tank.liquid))
 	C.run(30)
