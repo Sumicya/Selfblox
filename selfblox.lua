@@ -2302,7 +2302,9 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 							if not full:find("Tiles.", 1, true) and not full:find("EngineCatalogue", 1, true) then
 								local p, z, tb = d.AbsolutePosition, d.AbsoluteSize, d.TextBounds
 								local tag = own and "SB" or "GAME"
-								out[#out + 1] = "  [" .. tag .. "] " .. full:gsub("^.*PlayerGui%.", "") .. " @" .. math.floor(p.X) .. "," .. math.floor(p.Y) .. " " .. math.floor(z.X) .. "x" .. math.floor(z.Y) .. " text=" .. math.floor(tb.X) .. "x" .. math.floor(tb.Y) .. " = \"" .. tx:gsub("\n", " ") .. "\""
+								local align = tostring(d.TextXAlignment) .. "/" .. tostring(d.TextYAlignment)
+								local anchor = d.AnchorPoint
+								out[#out + 1] = "  [" .. tag .. "] " .. full:gsub("^.*PlayerGui%.", "") .. " @" .. math.floor(p.X) .. "," .. math.floor(p.Y) .. " " .. math.floor(z.X) .. "x" .. math.floor(z.Y) .. " text=" .. math.floor(tb.X) .. "x" .. math.floor(tb.Y) .. " align=" .. align .. " anchor=" .. string.format("%.2f,%.2f", anchor.X, anchor.Y) .. " = \"" .. tx:gsub("\n", " ") .. "\""
 							end
 						end
 					end
@@ -2310,24 +2312,24 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			end
 		end
 		table.sort(out)
-		if #out > 150 then
+		if #out > 300 then
 			-- 167: 武器相关的读数 (弹药数 / 挂点 / Picker.Item_*) 不能因为按字母排到后面就被截掉 ——
-			-- 全录里最需要看的就是这几行, 先保它们, 剩下的按顺序补到 150。
+			-- 全录里最需要看的就是这几行, 先保它们, 剩下的按顺序补到 300。
 			local n, keep, rest = #out, {}, {}
 			local HOT = { "[sb]", "weapon", "picker", "item_", "missile", "bomb", "rocket", "ammo", "gun", "rearm", "fan.", "hud.weapons", "loadout", "armament" }
 			for _, l in ipairs(out) do
 				local low = l:lower()
 				local hot = false
 				for _, w in ipairs(HOT) do if low:find(w, 1, true) then hot = true; break end end
-				if hot and #keep < 90 then keep[#keep + 1] = l else rest[#rest + 1] = l end
+				if hot and #keep < 180 then keep[#keep + 1] = l else rest[#rest + 1] = l end
 			end
 			local merged = keep
 			for _, l in ipairs(rest) do
-				if #merged >= 150 then break end
+				if #merged >= 300 then break end
 				merged[#merged + 1] = l
 			end
 			table.sort(merged)
-			merged[#merged + 1] = `  …UI 读数共 {n} 条(截留 150, 自家控件与武器相关优先 {#keep} 条)`
+			merged[#merged + 1] = `  …UI 读数共 {n} 条(截留 300, 自家控件与武器相关优先 {#keep} 条)`
 			return merged
 		end
 		return out
