@@ -251,10 +251,11 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	local resetWhy = "首扫" -- 下一次扫描的触发原因 (首扫 / 开关 / clear / resume / 换表), 扫完清掉
 	local tankC, tankR = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" }) -- 143: 油箱表 / 登记项候选: 分帧过 GC 收下来的 (弱键: 游戏把表换掉就自己没了)
 	local tankJob, tankAt, tankStale, tankWalks, tankHits, tankN = nil, -1e9, true, 0, 0, 0 -- 143: 正在分帧过的 GC 名单 / 上次走完的时刻 / 该重走了 / 走了几遍 / 存档认领累计几处 / 手上几张油箱表
+	local tankRetryAt = -1e9
 	local held = setmetatable({}, { __mode = "k" }) -- 143: 真·不扣油接管中的表 → { [键] = 值 }
 	local heldMeta = setmetatable({}, { __mode = "k" }) -- 只撤销仍由本模块持有的元表, 不覆盖游戏后续安装的元表
 	local holdN, holdFail = 0, 0 -- 接管了几处 / 想接管没接成的
-	local TANK_STEP, TANK_BUDGET, TANK_EVERY = 4096, 0.001, 180 -- GC 候选扫描每帧最多约 1ms; 完整重扫每 180 秒一次, 换机立即重扫
+	local TANK_STEP, TANK_BUDGET, TANK_EVERY, TANK_RETRY = 4096, 0.001, 180, 15 -- GC 候选扫描每帧最多约 1ms; 常规重扫 180 秒, 认领缺失时最多每 15 秒补扫
 	ownTbl[tankC], ownTbl[tankR], ownTbl[held] = true, true, true
 	ownTbl[FMKEYS], ownTbl[liveT], ownTbl[liveOf] = true, true, true
 	local function near(a, b) return math.abs(a - b) <= 1e-6 * (1 + math.abs(b)) end -- 活表里的数可能是 float32 来的, 不能只认全等
@@ -468,7 +469,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		local h = held[o]
 		return h and h[k] or nil
 	end
-	local function claimTanks(s) -- 名称/登记关系只做辅助; 存档数值必须先匹配, 防止 GC 中其他飞机同名油箱串线
+	local function claimTanks(s, fromWalk) -- 名称/登记关系只做辅助; 存档数值必须先匹配, 防止 GC 中其他飞机同名油箱串线
 		local hits, choices, owners, regNames, regLinked, rejected = 0, {}, {}, {}, {}, 0
 		local function valueMatches(value, savedValue)
 			if type(value) ~= "number" or type(savedValue) ~= "number" then return false end
@@ -513,6 +514,22 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				if #matches == 1 then choices[name] = matches[1]; owners[matches[1]] = (owners[matches[1]] or 0) + 1 end
 			end
 		end
+		-- 每张存档对应的油箱只能保留当前唯一匹配的对象。飞机换代或油箱表重建时,
+		-- 先解除旧对象的所有字段钉子; 否则同名的新对象会被 pin() 的去重逻辑挡掉,
+		-- 旧对象还会继续被补满, 造成「开关开着但当前飞机不补油」。
+		local stalePins = 0
+		for i = #fuel, 1, -1 do
+			local e = fuel[i]
+			local selected = choices[e.tank]
+			if not selected or owners[selected] ~= 1 or e.t ~= selected then
+				if held[e.t] and held[e.t][e.k] ~= nil then
+					holdKeyOff(e.t, e.k)
+					holdN = math.max(0, holdN - 1)
+				end
+				table.remove(fuel, i)
+				stalePins += 1
+			end
+		end
 		local linkT = {}
 		for name, o in pairs(choices) do
 			if owners[o] == 1 then
@@ -538,6 +555,21 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 					if type(k) == "number" and k >= 0 and k <= 1 and math.abs(k - lq / lc) <= 1e-3 then pin(o, "k", `油箱.{nm}.k`, 1, nm, "k", score); hits += 1 end
 				end
 			end
+		end
+		if stalePins > 0 and #notes < 20 then notes[#notes + 1] = `存档认领: 释放 {stalePins} 个不属于当前存档油箱的旧钉子` end
+		local missing = 0
+		for name, saved in pairs(s.tanks) do
+			if type(saved) == "table" and type(saved[1]) == "number" then
+				local selected = choices[name]
+				if not selected or owners[selected] ~= 1 then missing += 1 end
+			end
+		end
+		if missing == 0 then
+			tankRetryAt = -1e9
+		elseif not fromWalk and os.clock() - tankRetryAt >= TANK_RETRY then
+			tankRetryAt = os.clock()
+			tankStale = true -- 当前存档有油箱未匹配: 限频重走 GC, 兼容换机后新建的油箱表
+			if #notes < 20 then notes[#notes + 1] = `存档认领: {missing} 个油箱未匹配, 将重扫 GC` end
 		end
 		if rejected > 0 and #notes < 20 then notes[#notes + 1] = `存档认领: 拒绝 {rejected} 个名称/登记相符但油量不符的候选` end
 		tankHits += hits
@@ -586,7 +618,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				if ok and type(gc) == "table" then j.lists, j.li, j.k, j.more = { gc }, 1, nil, false; return end
 			end
 			tankJob, tankAt, tankStale = nil, now, false
-			if snap and F.pfuel then claimTanks(snap) end -- 走完就认: 不用等下一次存档
+			if snap and F.pfuel then claimTanks(snap, true) end -- 走完就认: 不用等下一次存档
 			if #notes < 20 then notes[#notes + 1] = `油箱候选: 第 {tankWalks} 遍走完, 油箱表 {n} 张` end
 		end
 	end
@@ -847,7 +879,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				if n > 0 then notes[#notes + 1] = `认领#{scanN}: 丢掉 {n} 张跟存档对不上的活表`; fails, lastFind, resetWhy = 0, -1e9, "换表" end
 			end
 			if F.pfuel then -- 143: 每次存档都在候选里认一次油箱 (几百张表, 不卡); 认不上不退避, 下次存档再来
-				local hits = claimTanks(s)
+				local hits = claimTanks(s, false)
 				if hits > 0 and tankHits == hits and #notes < 20 then notes[#notes + 1] = `存档认领: 油箱 {hits} 处 (候选 {tankN} 张 / 走了 {tankWalks} 遍 / 钉 {#fuel})` end
 			end
 			local want = needLive() or armed -- 刚按过飞行按钮 (哪怕已松开): 这一次存档顺手把活表找好
@@ -863,6 +895,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			table.clear(liveT); table.clear(liveOf)
 			for i = #fuel, 1, -1 do holdOff(fuel[i].t) end
 			table.clear(fuel)
+			tankRetryAt = -1e9
 			tankStale = true -- 143: 新飞机可能换一批油箱表: 下一步重走一遍候选 (分帧, 不卡)
 		end
 	end
@@ -1736,6 +1769,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			table.clear(liveT); table.clear(liveOf)
 			for i = #fuel, 1, -1 do holdOff(fuel[i].t) end
 			table.clear(fuel)
+			tankRetryAt = -1e9
 			tankStale = true -- 143: 新飞机可能换一批油箱表: 下一步重走一遍候选 (分帧, 不卡)
 			warn(`[Selfblox] 飞行增强: {tostring(err)}`)
 		end
