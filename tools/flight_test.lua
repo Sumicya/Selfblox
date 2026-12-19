@@ -577,12 +577,15 @@ do
 	Cb.setToggle("pfuel", true)
 	Cb.save()
 	Cb.run(1) -- 第 1 帧: 走完候选 + 认领 + 补第一次
+	Cb.run(1)
 	local w1 = Cb.stat().wrF
-	Cb.run(1) -- 第 2 帧: 又补
+	Cb.run(1)
 	local w2 = Cb.stat().wrF
-	Cb.run(1) -- 第 3 帧: 又补
+	Cb.run(1)
 	local w3 = Cb.stat().wrF
-	check("A15 只开无限油时每帧都补 (143: 不再 6 帧一次, 油表看着不掉)", w1 > 0 and w2 > w1 and w3 > w2, `{w1} → {w2} → {w3}`)
+	Cb.run(8) -- 跨过 80ms 回填窗口
+	local w4 = Cb.stat().wrF
+	check("A15 无限油 12.5Hz 节流: 80ms 内不重复扫钉子, 到窗口即补", w1 > 0 and w2 == w1 and w3 == w1 and w4 > w3, `{w1} → {w2} → {w3} → {w4}`)
 	-- 空油箱 / 没认上的油箱: 不退避, 每次存档都再认一遍
 	local Cc = newCase({ throttle = 1 })
 	Cc.setToggle("pfuel", true)
@@ -596,9 +599,9 @@ do
 	local C = newCase({ throttle = 0 })
 	local W = C.W
 	check("B1 无限油默认开, 启动时自己装上存档钩子", C.F.pfuel == true and C.hooked() and #C.warns == 0 and #C.toasts == 0)
-	check("B2 力度默认 200, 滚速 90, 响应 1.5, 高机动速率 180", C.S.pthrust == 200 and C.S.proll == 90 and C.S.presp == 1.5 and C.S.pmanrate == 180)
+	check("B2 力度默认 200, 滚速 90, 响应 1.5; 高机动无额外数值", C.S.pthrust == 200 and C.S.proll == 90 and C.S.presp == 1.5 and C.S.pmanrate == nil)
 	check("B3 推力开关 / 按住改平 已经删掉", C.feat("pthrust", "toggle") == nil and C.feat("plevel", "hold") == nil and C.F.pthrust == nil and C.F.plevel == nil)
-	check("B4 加减速 / 左右移 / 左右滚 / 高机动俯仰偏航控件都在", C.feat("paccel", "hold") ~= nil and C.feat("pdecel", "hold") ~= nil and C.feat("pshiftL", "hold") ~= nil and C.feat("pshiftR", "hold") ~= nil and C.feat("prollL", "hold") ~= nil and C.feat("prollR", "hold") ~= nil and C.feat("pmYawL", "hold") ~= nil and C.feat("pmYawR", "hold") ~= nil and C.feat("pmPitchUp", "hold") ~= nil and C.feat("pmPitchDown", "hold") ~= nil and C.feat("pmaneuver", "toggle") ~= nil)
+	check("B4 高机动仅保留单个开关, 不生成独立方向键/速率控件", C.feat("pmaneuver", "toggle") ~= nil and C.feat("pmYawL") == nil and C.feat("pmYawR") == nil and C.feat("pmPitchUp") == nil and C.feat("pmPitchDown") == nil and C.feat("pmanrate", "num") == nil)
 	local v0 = W.speed
 	C.run(60)
 	check("B5 不按任何东西: 速度不变", near(W.speed, v0, 1e-9))
@@ -670,17 +673,13 @@ do
 	C.run(60)
 	check("D8 滚速改成 45°/秒", near(math.deg(W.gb - g4), -45, 0.5), d2(math.deg(W.gb - g4)))
 	check("D9 头行显示 翻滚=右/45", C.has("翻滚=右/45"))
-	local Cm = newCase({ mirrorIn = true })
+	local Cm = newCase({ mirrorIn = true, omegaIn = true })
 	Cm.setToggle("pmaneuver", true); Cm.claim()
 	local f0 = Cm.W.mirror.rotation.LookVector
-	Cm.hold("pmYawR", true); Cm.run(60)
+	Cm.run(60) -- 游戏原生角速度每帧输入; 高机动直接积分到姿态, 不需要额外方向按钮
 	local f1 = Cm.W.mirror.rotation.LookVector
-	check("D10 高机动右偏航直接改姿态: 180°/秒运行 1 秒, 机头转向约 180°", f0.X * f1.X + f0.Y * f1.Y + f0.Z * f1.Z < -0.99 and Cm.stat().wrR == 60, tostring(f0) .. " → " .. tostring(f1))
-	local Cp = newCase({ mirrorIn = true })
-	Cp.setToggle("pmaneuver", true); Cp.claim()
-	Cp.hold("pmPitchUp", true); Cp.run(30)
-	local fp, up0 = Cp.W.mirror.rotation.LookVector, Cp.W.mirror.rotation.UpVector
-	check("D11 高机动抬头直接改姿态: 90°后机头指向原机背方向", fp.X * up0.X + fp.Y * up0.Y + fp.Z * up0.Z > 0.99 and Cp.stat().wrR == 30, tostring(fp) .. " · " .. tostring(up0))
+	check("D10 单开高机动即响应原生角速度并直接改变姿态", f0.X * f1.X + f0.Y * f1.Y + f0.Z * f1.Z < 0.99 and Cm.stat().wrR > 0, tostring(f0) .. " → " .. tostring(f1))
+
 end
 
 do
