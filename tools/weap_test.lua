@@ -1302,6 +1302,13 @@ do -- 名字是自己挂的武器 (设计表里的 size / kind): 掉一次就钉
 	C.fire(W.weapRem, "launch", 1, 0, 0, 0); C.tick()
 	C.fire(W.weapRem, "bomb", 1, 0, 0, 0); C.tick()
 	check("N3c 舱段挂载的导弹与炸弹掉数后分别按无限导弹/无限炸弹拉回", sectionMissile.left == 2 and sectionBomb.stack == 19 and C.has("weap", "AIM-9L left=2 most=2") and C.has("weap", "an_m64 stack=19"), tostring(sectionMissile.left) .. "/" .. tostring(sectionBomb.stack))
+	local sectionCopy = deepcopy(W.design)
+	W.tables[#W.tables + 1] = sectionCopy
+	C.fire(W.designRem, W.json, nil, nil); C.run(60 * 3)
+	sectionCopy.fuselage.sections[2].missiles = 0
+	sectionCopy.fuselage.sections[2].bombs = 0
+	C.tick()
+	check("N3d 机身舱段设计副本: missiles 与 bombs 实际计数扣减后均回拉到本机装载数", sectionCopy.fuselage.sections[2].missiles == 2 and sectionCopy.fuselage.sections[2].bombs == 19, tostring(sectionCopy.fuselage.sections[2].missiles) .. "/" .. tostring(sectionCopy.fuselage.sections[2].bombs))
 end
 do -- 开火那一刻才建的弹药表: 补拍一份新名单赶在窗口里扫到
 	local C = newCase()
