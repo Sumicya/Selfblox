@@ -264,7 +264,8 @@ local function newWorld(o)
 		end
 		if o.staleRegistration then
 			local source = W.tanks["wing:2"]
-			W.staleTank = { key = "wing:2", liquid = source.liquid + 50, liquidCapacity = source.liquidCapacity, oxidiser = source.oxidiser, oxidiserCapacity = source.oxidiserCapacity }
+			source.key = nil -- 只剩登记关系: 让重复 n/t 候选走 exactRegValue 消歧分支
+			W.staleTank = { key = "stale:wing:2", liquid = source.liquid + 50, liquidCapacity = source.liquidCapacity, oxidiser = source.oxidiser, oxidiserCapacity = source.oxidiserCapacity }
 			W.staleReg = { g = W.staleTank.liquid, k = W.staleTank.liquid / W.staleTank.liquidCapacity, n = "wing:2", t = W.staleTank }
 			W.gcFalse[#W.gcFalse + 1] = W.staleTank
 			W.gcFalse[#W.gcFalse + 1] = W.staleReg
