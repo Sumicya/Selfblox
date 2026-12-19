@@ -1425,9 +1425,12 @@ do
 	C7.setToggle("pfuel", true); C7.save(); C7.run(2); C7.setToggle("pfuelHold", true)
 	local tank = C7.W.tanks["wing:1"]
 	local foreignMeta = { __index = function(_, key) if key == "foreign" then return true end end }
+	rawset(tank, "liquid", 100) -- 模拟游戏绕过旧接管写入较低油量
 	setmetatable(tank, foreignMeta)
+	C7.run(1) -- 接管运行中检测到外部替换, 立即撤销旧元表并进入回填
+	check("V7e 游戏替换接管元表: 下一帧释放旧接管, 保留外部元表并回填油量", getmetatable(tank) == foreignMeta and tank.liquid == tank.liquidCapacity and tank.foreign == true, tostring(tank.liquid))
 	C7.setToggle("pfuelHold", false)
-	check("V7e 游戏替换接管元表: 卸载保留外部元表并写回字段", getmetatable(tank) == foreignMeta and tank.liquid ~= nil and tank.foreign == true, tostring(tank.liquid))
+	check("V7f 关闭后仍保留游戏元表", getmetatable(tank) == foreignMeta and tank.liquid ~= nil and tank.foreign == true, tostring(tank.liquid))
 	C.run(30)
 	check("V8 关了之后: 每帧补回, 但游戏烧得掉 (只差最后一步)", near(W.tanks["wing:2"].liquid, 216.8564 - 2 / 60, 1e-6), d2(W.tanks["wing:2"].liquid))
 	local C2 = newCase({})
@@ -1440,13 +1443,14 @@ do
 	setmetatable(tk, { __index = function() return nil end }) -- 表自己带元表: 不碰
 	C3.setToggle("pfuelHold", true)
 	C3.save(); C3.run(2)
-	check("V11 表自己带元表: 这一处不接管 (14 处), 数值照常每帧补", C3.has("托14") and near(tk.liquid, 216.8564 - 2 / 60, 1e-6) and #C3.warns == 0, d2(tk.liquid))
+	C3.run(120) -- 不支持元表接管的这一箱必须降级逐帧回填, 不能静默漏油
+	check("V11 表自己带元表: 14 处接管 + 1 处逐帧回填, 两秒后仍满", C3.has("托14 回填1 不可写0") and near(tk.liquid, tk.liquidCapacity, 1e-9) and #C3.warns == 0, d2(tk.liquid))
 	local C4 = newCase({})
 	C4.setToggle("pfuel", true)
 	C4.setToggle("pfuelHold", true)
 	C4.save(); C4.run(2)
 	C4.invoke("flight", "clear") -- 换飞机: 接管中的表全部还原
-	check("V12 clear: 接管中的表全部还原 (元表摘掉, 数值是接管时那个满的)", getmetatable(C4.W.tanks["wing:1"]) == nil and near(C4.W.tanks["wing:1"].liquid, 2399.0827, 1e-9) and C4.stat().pins == 0, d2(C4.W.tanks["wing:1"].liquid))
+	check("V12 clear: 接管中的表全部还原, 当前钉数与诊断计数归零", getmetatable(C4.W.tanks["wing:1"]) == nil and near(C4.W.tanks["wing:1"].liquid, 2399.0827, 1e-9) and C4.stat().pins == 0 and C4.has("托0 回填0 不可写0"), d2(C4.W.tanks["wing:1"].liquid))
 	local C5 = newCase({})
 	C5.setToggle("pfuel", true); C5.save(); C5.run(2); C5.setToggle("pfuelHold", true)
 	local heldTank = C5.W.tanks["wing:1"]
