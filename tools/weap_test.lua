@@ -1421,6 +1421,14 @@ do -- 167: 武器进全录 —— 开关一个没开, 开火 / 服务器推送�
 	C.fire(W.weapRem, "bomb", 1, "mk84", 0, 0, 0, "4:1") -- 同一条再来一次: 合并成 ×2, 不再占一行
 	C.tick()
 	check("W3 一样的行合并 ×N", C.has("weap", "往来 发 bomb 1 mk84 0 0 0 ×2"), all(C):sub(1, 500))
+	C.F.rec = true -- 录制开: 逐次开火时间戳必须进日志, 不能只在 dump 内存里
+	C.fire(W.weapRem, "bomb", 1, "mk84", 0, 0, 0, "4:1"); C.tick()
+	C.fire(W.weapRem, "bomb", 1, "mk84", 0, 0, 0, "4:1"); C.tick()
+	C.run(40)
+	local shotLog = table.concat(C.logs, "\\n")
+	local shotLines = 0
+	for _ in shotLog:gmatch("开火 %d%d:%d%d:%d%d") do shotLines += 1 end
+	check("W3b 连续两发逐条写日志: 各自带时间戳, 不被往来聚合吞掉", shotLines >= 2 and shotLog:find("bomb 1 mk84", 1, true) ~= nil, shotLog:sub(-500))
 	C.setToggle("wbomb", true)
 	W.live.bomb = 0
 	C.tick()
