@@ -34,7 +34,7 @@ end
 do
 	local page, pid, cur, used, curH, curKids
 	local curGroup, curGName -- 158: 当前组容器/组名 (建页游标, 跟 cur/used/curH 一起)
-	-- 167: 收行: 这一行没填满就把里面的控件摊平 (原来 1/3 控件后面留 2/3 空白); 只有一格就整行, 两格就各半
+	-- 收行: 三列/两列/重要单列由 feature.layout 明确决定; 不足一行的遗留控件均分, 不留空白。
 	local function closeRow()
 		if cur and curKids and #curKids > 0 and used < 0.999 then
 			local each = 1 / #curKids
