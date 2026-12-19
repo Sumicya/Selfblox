@@ -577,15 +577,12 @@ do
 	Cb.setToggle("pfuel", true)
 	Cb.save()
 	Cb.run(1) -- 第 1 帧: 走完候选 + 认领 + 补第一次
-	Cb.run(1)
 	local w1 = Cb.stat().wrF
 	Cb.run(1)
 	local w2 = Cb.stat().wrF
 	Cb.run(1)
 	local w3 = Cb.stat().wrF
-	Cb.run(8) -- 跨过 80ms 回填窗口
-	local w4 = Cb.stat().wrF
-	check("A15 无限油 12.5Hz 节流: 80ms 内不重复扫钉子, 到窗口即补", w1 > 0 and w2 == w1 and w3 == w1 and w4 > w3, `{w1} → {w2} → {w3} → {w4}`)
+	check("A15 只开无限油时每帧立即回填, 不靠低频轮询", w1 > 0 and w2 > w1 and w3 > w2, `{w1} → {w2} → {w3}`)
 	-- 空油箱 / 没认上的油箱: 不退避, 每次存档都再认一遍
 	local Cc = newCase({ throttle = 1 })
 	Cc.setToggle("pfuel", true)
