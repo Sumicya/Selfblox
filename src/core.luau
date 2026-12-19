@@ -502,37 +502,23 @@ local function num(parent, s, S, k, w, savek) -- 直接绑 S[k], 改完自动存
 end
 
 local cam0 = workspace.CurrentCamera
-local vp = (cam0 and cam0.ViewportSize) or Vector2.new(800, 600)
-local pos = opt("pos", nil) -- 旧配置仍按绝对坐标读取, 内部转换成相对屏幕中心的偏移
-local savedX = type(pos) == "table" and tonumber(pos[1]) or nil
-local savedY = type(pos) == "table" and tonumber(pos[2]) or nil
-local panelW = math.max(1, math.min(PW, vp.X - 16))
-local maxX = math.max((vp.X - panelW) / 2, 0)
-local centerOffset = savedX and (savedX - (vp.X - panelW) / 2) or 0
-local initialY = savedY or vp.Y * 0.3
-local title = mk("TextLabel", { Name = "SB_Title", AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.fromOffset(panelW, ROW), Position = UDim2.new(0.5, math.clamp(centerOffset, -maxX, maxX), 0, math.clamp(initialY, 0, math.max(vp.Y - ROW, 0))), BackgroundColor3 = BG, BackgroundTransparency = CLEAR, BorderSizePixel = 0, Font = FONT, TextSize = TS_TITLE, TextColor3 = WHITE, Text = VERSION }, gui)
-local body = mk("Frame", { Name = "SB_Body", AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.new(0, panelW, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, Position = title.Position + UDim2.fromOffset(0, ROW), BackgroundColor3 = BG, BackgroundTransparency = CLEAR, BorderSizePixel = 0 }, gui)
+local vp = (cam0 and cam0.ViewportSize) or Vector2.new(800, 600) -- 相机还没就绪时读 ViewportSize 直接抛错, 面板一个都建不出来
+local pos = opt("pos", { vp.X / 2 - PW / 2, vp.Y * 0.3 })
+local title = mk("TextLabel", { Name = "SB_Title", Size = UDim2.fromOffset(PW, ROW), Position = UDim2.fromOffset(math.clamp(pos[1], 0, math.max(vp.X - PW, 0)), math.clamp(pos[2], 0, math.max(vp.Y - ROW, 0))), BackgroundColor3 = BG, BackgroundTransparency = CLEAR, BorderSizePixel = 0, Font = FONT, TextSize = TS_TITLE, TextColor3 = WHITE, Text = VERSION }, gui)
+local body = mk("Frame", { Name = "SB_Body", Size = UDim2.new(0, PW, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, Position = title.Position + UDim2.fromOffset(0, ROW), BackgroundColor3 = BG, BackgroundTransparency = CLEAR, BorderSizePixel = 0 }, gui)
 mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 0) }, body)
 on(title:GetPropertyChangedSignal("Position"), function() body.Position = title.Position + UDim2.fromOffset(0, ROW) end)
 local fitActivePage -- 页面/视口变动时, 按当前页真实高度把整块面板留在屏内
-if cam0 then
- local function reclamp()
-  local v = cam0.ViewportSize
-  if v.X <= 0 or v.Y <= 0 then return end
-  local width = math.max(1, math.min(PW, v.X - 16))
-  title.Size = UDim2.fromOffset(width, ROW)
-  body.Size = UDim2.new(0, width, 0, 0)
-  local limitX = math.max((v.X - width) / 2, 0)
-  local p = title.Position
-  local x = math.clamp(p.X.Offset, -limitX, limitX)
-  local y = math.clamp(p.Y.Offset, 0, math.max(v.Y - ROW, 0))
-  if x ~= p.X.Offset or y ~= p.Y.Offset then
-   title.Position = UDim2.new(0.5, x, 0, y)
-   save("pos", { title.AbsolutePosition.X, y })
-  end
-  if fitActivePage then fitActivePage() end
- end
- on(cam0:GetPropertyChangedSignal("ViewportSize"), reclamp)
+if cam0 then -- vp 只在上面读一次; 转屏、窗口改大小都会改 ViewportSize, 不重夹整块面板就留在屏外
+	-- 而唯一能把它拖回来的热区就在标题自己身上 —— 出不去, 只能重进游戏. 重夹后 Position 的监听会把 body 一起带过去
+	local function reclamp()
+		local v = cam0.ViewportSize
+		if v.X <= 0 or v.Y <= 0 then return end -- 相机交接时会瞬时读到 0, 那一下别把面板夹到左上角钉死
+		local p = title.Position
+		title.Position = UDim2.fromOffset(math.clamp(p.X.Offset, 0, math.max(v.X - PW, 0)), math.clamp(p.Y.Offset, 0, math.max(v.Y - ROW, 0)))
+		if fitActivePage then fitActivePage() end
+	end
+	on(cam0:GetPropertyChangedSignal("ViewportSize"), reclamp)
 end
 local fold = mk("TextButton", { Size = UDim2.fromOffset(FOLDW, ROW), Position = UDim2.new(1, -FOLDW, 0, 0), BackgroundTransparency = 1, Font = FONT, TextSize = TS_TITLE, TextColor3 = WHITE, Text = "–" }, title)
 local foldHooks = {} -- 想知道"面板是折着还是开着"的模块挂这里
@@ -546,7 +532,7 @@ on(drag.DragStart, function(p) down = p end) -- 事件名: UIDragDetector 只有
 on(drag.DragEnd, function(p) -- 抬手: 挪动 <8px = 点击 = 折叠, 否则是拖动 = 存位置 (手指会抖, 不能拿 DragContinue 判)
 	if down and (p - down).Magnitude < 8 then flip() else
 		if fitActivePage then fitActivePage() end
-		save("pos", { title.AbsolutePosition.X, title.AbsolutePosition.Y })
+		save("pos", { title.Position.X.Offset, title.Position.Y.Offset })
 	end
 	down = nil
 end)
