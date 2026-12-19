@@ -1854,6 +1854,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		--    PlaneNet 的武器往来 (自己发出去的开火 / 补弹, 服务器推回来的广播) 就逐条写进日志, 也进 weap dump。
 		local wTrail, wTrailOf, wCount, wSent, wGot, wPend = {}, {}, 0, 0, 0, {}
 		local wShots, wShotTotal = {}, 0 -- 每次实际发出的开火事件独立记时; 不做同类合并
+		ownTbl[wShots] = true
 		local wConn, wLastFlush, wDropped = nil, -1e9, 0
 		local function wArg(v)
 			local t = type(v)
