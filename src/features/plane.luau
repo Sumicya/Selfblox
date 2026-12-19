@@ -971,8 +971,8 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			end
 			local v = e.t[e.k]
 			if type(v) ~= "number" then table.remove(fuel, i)
-			elseif v < e.g then e.t[e.k] = e.g; wrF += 1
-			elseif v > e.g and e.g > 1 then e.g = v end -- 加注到目标以上: 目标跟着见过的最大走
+			elseif not F.pfuelHold and v < e.g then e.t[e.k] = e.g; wrF += 1
+			elseif not F.pfuelHold and v > e.g and e.g > 1 then e.g = v end -- 补满模式才追容量; 不扣油模式只拦截消耗, 绝不把油量抬到容量
 		end
 	end
 	local function setHold(v) -- 143「真·不扣油」开关: 钉住的油箱表接管读写 (往小里写就丢掉); 关掉 / 清档时还原
@@ -1743,7 +1743,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			if hold ~= not not F.pfuelHold then F.pfuelHold = hold; setHold(hold) end
 			return true
 		end
-		feature{ group = "保护", layout = "important", kind = "cycle", key = "oil", save = "oil", def = "fill", cycle = { "off", "fill", "hold" },
+		feature{ group = "保护", layout = "important", kind = "cycle", key = "oil", save = "oil", def = "hold", cycle = { "off", "fill", "hold" },
 			text = { off = "油 关", fill = "油 补满", hold = "油 不扣" }, lit = true, set = setOil, off = function() setOil("off") end,
 			init = function()
 				local ok, applied = pcall(setOil, F.oil or "fill")
