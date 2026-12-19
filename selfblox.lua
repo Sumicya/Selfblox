@@ -16,7 +16,7 @@
 -- 结构:  六页各自包在 (function() ... end)(); 里。Luau 一个函数里同时在作用域内的局部变量最多 200 个, 超了整份脚本编译失败、loadstring 返回 nil (140 就是这么没菜单的);
 --        显式安装器后主块约 154 个局部; plane 安装器约 165 个 (含上下文参数), 接近 200 上限。新增 plane 逻辑优先抽成局部 helper/独立职责, 不要继续堆顶层 local; 提交前跑 tools/compilecheck.py (-O0/-O1/-O2 三档都要编得过)。
 
-local VERSION = "26.12.16.5.172" -- 单一版本来源; tools/run_*_test.py 会核对这里和 VERSION 文件一致
+local VERSION = "26.12.19.2.174" -- 单一版本来源; tools/run_*_test.py 会核对这里和 VERSION 文件一致
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -429,7 +429,7 @@ local BG, ON, OFF = Color3.fromRGB(20, 22, 28), Color3.fromRGB(38, 125, 85), Col
 local LIT, CLEAR = Color3.fromRGB(150, 235, 170), 0.9 -- CLEAR = 面板底色透明度
 local function lit(b, on) b.BackgroundColor3 = on and ON or OFF; b.TextColor3 = on and LIT or WHITE end -- 开着/按着/当前页: 底色只剩 10%, 看不出颜色, 状态靠字色
 local PW, ROW = 184, 26 -- 面板宽 200 → 184, 半行按钮 100 → 92; 名字避开下面的控件表 W
-local FOLDW = 18 -- 折叠钮占宽 (原 26): 标题栏只放五段版本, 15 字符 × 7px = 105 + 折叠钮 36 = 141 < 184
+local BODY_MAX_H = 420 -- 菜单固定视口高度, 超出内容通过上下滚动查看
 local gui = mk("ScreenGui", { Name = "Selfblox", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 99999 }, ROOT)
 local runtimeHooks = { pageInfos = nil, dumpNow = nil, FX = nil } -- finalize/HUD 填充的晚绑定运行时引用
 local function ownGui(g) local p = g; while p do if p == gui or p == runtimeHooks.FX then return true end; p = p.Parent end; return false end -- 自家界面物件: moc 的界面探针和 grab 的按钮清单共用
@@ -505,48 +505,27 @@ local cam0 = workspace.CurrentCamera
 local vp = (cam0 and cam0.ViewportSize) or Vector2.new(800, 600) -- 相机还没就绪时读 ViewportSize 直接抛错, 面板一个都建不出来
 local pos = opt("pos", { vp.X / 2 - PW / 2, vp.Y * 0.3 })
 local title = mk("TextLabel", { Name = "SB_Title", Size = UDim2.fromOffset(PW, ROW), Position = UDim2.fromOffset(math.clamp(pos[1], 0, math.max(vp.X - PW, 0)), math.clamp(pos[2], 0, math.max(vp.Y - ROW, 0))), BackgroundColor3 = BG, BackgroundTransparency = CLEAR, BorderSizePixel = 0, Font = FONT, TextSize = TS_TITLE, TextColor3 = WHITE, Text = VERSION }, gui)
-local body = mk("Frame", { Name = "SB_Body", Size = UDim2.new(0, PW, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, Position = title.Position + UDim2.fromOffset(0, ROW), BackgroundColor3 = BG, BackgroundTransparency = CLEAR, BorderSizePixel = 0 }, gui)
-mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 0) }, body)
+local bodyH = math.max(ROW * 2, math.min(BODY_MAX_H, vp.Y - ROW * 2 - 12))
+local body = mk("Frame", { Name = "SB_Body", Size = UDim2.fromOffset(PW, bodyH), Position = title.Position + UDim2.fromOffset(0, ROW), BackgroundColor3 = BG, BackgroundTransparency = CLEAR, BorderSizePixel = 0 }, gui)
 on(title:GetPropertyChangedSignal("Position"), function() body.Position = title.Position + UDim2.fromOffset(0, ROW) end)
-local fitActivePage -- 页面/视口变动时, 按当前页真实高度把整块面板留在屏内
-if cam0 then -- vp 只在上面读一次; 转屏、窗口改大小都会改 ViewportSize, 不重夹整块面板就留在屏外
-	-- 而唯一能把它拖回来的热区就在标题自己身上 —— 出不去, 只能重进游戏. 重夹后 Position 的监听会把 body 一起带过去
-	local function reclamp()
-		local v = cam0.ViewportSize
-		if v.X <= 0 or v.Y <= 0 then return end -- 相机交接时会瞬时读到 0, 那一下别把面板夹到左上角钉死
-		local p = title.Position
-		title.Position = UDim2.fromOffset(math.clamp(p.X.Offset, 0, math.max(v.X - PW, 0)), math.clamp(p.Y.Offset, 0, math.max(v.Y - ROW, 0)))
-		if fitActivePage then fitActivePage() end
-	end
-	on(cam0:GetPropertyChangedSignal("ViewportSize"), reclamp)
-end
-local fold = mk("TextButton", { Size = UDim2.fromOffset(FOLDW, ROW), Position = UDim2.new(1, -FOLDW, 0, 0), BackgroundTransparency = 1, Font = FONT, TextSize = TS_TITLE, TextColor3 = WHITE, Text = "–" }, title)
-local foldHooks = {} -- 想知道"面板是折着还是开着"的模块挂这里
-local function setFold(v) body.Visible = v; fold.Text = (if v then "–" else "+"); for _, f in ipairs(foldHooks) do f(v) end end
-local drag = mk("UIDragDetector", { BoundingUI = gui }, title)
-local flipT, down = -math.huge, nil
-local function flip() -- 一次点按可能同时走三条路 (拖拽器 / +按钮 / 标签自己的输入), 0.2 秒内只认第一条
-	if os.clock() - flipT > 0.2 then flipT = os.clock(); setFold(not body.Visible) end
-end
-on(drag.DragStart, function(p) down = p end) -- 事件名: UIDragDetector 只有 DragStart / DragContinue / DragEnd, 没有 DragBegin (写错 = 真引擎抛错, 脚本死在这一行)
-on(drag.DragEnd, function(p) -- 抬手: 挪动 <8px = 点击 = 折叠, 否则是拖动 = 存位置 (手指会抖, 不能拿 DragContinue 判)
-	if down and (p - down).Magnitude < 8 then flip() else
-		if fitActivePage then fitActivePage() end
-		save("pos", { title.Position.X.Offset, title.Position.Y.Offset })
-	end
-	down = nil
-end)
-on(fold.Activated, flip)
-local pressPos -- 备用: 拖拽器不为纯点按发事件时, 标签自己的输入也认「没挪动=点击」
-on(title.InputBegan, function(i) if tap(i) then pressPos = title.AbsolutePosition end end)
-on(title.InputEnded, function(i)
-	if pressPos and tap(i) then
-		local p = title.AbsolutePosition
-		if math.abs(p.X - pressPos.X) + math.abs(p.Y - pressPos.Y) < 8 then flip() end
-	end
-	pressPos = nil
-end)
 local tabs = row(body)
+tabs.Size = UDim2.new(1, 0, 0, ROW)
+local scroll = mk("ScrollingFrame", { Name = "SB_MenuScroll", Position = UDim2.fromOffset(0, ROW), Size = UDim2.new(1, 0, 1, -ROW), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4, ScrollBarImageTransparency = 0.25, ScrollingDirection = Enum.ScrollingDirection.Y, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0, 0, 0, 0), ElasticBehavior = Enum.ElasticBehavior.WhenScrollable }, body)
+mk("UIPadding", { PaddingBottom = UDim.new(0, 4) }, scroll)
+local fitActivePage -- 视口变化时夹住标题栏, 菜单内容固定高度并独立滚动
+fitActivePage = function()
+	local v = cam0 and cam0.ViewportSize or vp
+	if v.X <= 0 or v.Y <= 0 then return end
+	local h = math.max(ROW * 2, math.min(BODY_MAX_H, v.Y - ROW * 2 - 12))
+	body.Size = UDim2.fromOffset(PW, h)
+	local p = title.Position
+	local y = math.clamp(p.Y.Offset, 0, math.max(v.Y - ROW - h - 8, 0))
+	local x = math.clamp(p.X.Offset, 0, math.max(v.X - PW, 0))
+	if x ~= p.X.Offset or y ~= p.Y.Offset then title.Position = UDim2.fromOffset(x, y); save("pos", { x, y }) end
+end
+local drag = mk("UIDragDetector", { BoundingUI = gui }, title)
+on(drag.DragEnd, function() save("pos", { title.Position.X.Offset, title.Position.Y.Offset }) end)
+if cam0 then on(cam0:GetPropertyChangedSignal("ViewportSize"), fitActivePage) end
 
 local toastL = mk("TextLabel", { Name = "SB_Toast", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 8), Size = UDim2.fromOffset(0, 24), AutomaticSize = Enum.AutomaticSize.X, BackgroundColor3 = BG, BackgroundTransparency = 0.2, BorderSizePixel = 0, Font = FONT, TextSize = TS_TITLE, TextColor3 = WHITE, Visible = false }, gui)
 mk("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }, toastL)
@@ -747,15 +726,13 @@ local C = {
 	cam0 = cam0,
 	clock = clock,
 	delay = delay,
-	down = down,
 	drag = drag,
 	dumpKeys = dumpKeys,
 	feature = feature,
 	fitActivePage = fitActivePage,
 	flat = flat,
 	fmt = fmt,
-	fold = fold,
-	foldHooks = foldHooks,
+	scroll = scroll,
 	gui = gui,
 	heldReleases = heldReleases,
 	hint = hint,
@@ -1405,7 +1382,7 @@ end
 installWeaponStatus(C)
 
 local function installVehicles(C) -- ═════════ 车: 载具 (坐着 = 控制座位所在装配体; 没坐 = 准星"换车"锁定 / 自动绑最近的空座位) ═════════
-	local BG, F, S, UIS, VIM, W, alive, body, btn, clock, feature, flat, foldHooks, gui, hold, hum, isChar, lit, me, mine, mk, nn, num, on, opt, patchValue, reclipAll, restorePatches, root, save, say, spawn, tap, text, toast, vp = C.BG, C.F, C.S, C.UIS, C.VIM, C.W, C.alive, C.body, C.btn, C.clock, C.feature, C.flat, C.foldHooks, C.gui, C.hold, C.hum, C.isChar, C.lit, C.me, C.mine, C.mk, C.nn, C.num, C.on, C.opt, C.patchValue, C.reclipAll, C.restorePatches, C.root, C.save, C.say, C.spawn, C.tap, C.text, C.toast, C.vp
+	local BG, F, S, UIS, VIM, W, alive, btn, clock, feature, flat, gui, hold, hum, isChar, lit, me, mine, mk, nn, num, on, opt, patchValue, reclipAll, restorePatches, root, save, say, spawn, tap, text, toast, vp = C.BG, C.F, C.S, C.UIS, C.VIM, C.W, C.alive, C.btn, C.clock, C.feature, C.flat, C.gui, C.hold, C.hum, C.isChar, C.lit, C.me, C.mine, C.mk, C.nn, C.num, C.on, C.opt, C.patchValue, C.reclipAll, C.restorePatches, C.root, C.save, C.say, C.spawn, C.tap, C.text, C.toast, C.vp
 	S.turncap, S.hornkey, S.carmaxstuds, S.carswap = opt("turncap", 1), opt("hornkey", "H"), opt("carmaxstuds", 150), opt("carswap", true) -- 只读配置 (没有面板控件): maxstuds = 装配体外径超过这个数就不当成车
 	local picked, pickSeat, pickPath, autoPick, curSeat, att, vf, lv, clipCar, lastCar, lastAnch
 	local target, statT, autoT, swapT, brakeArmed = 0, 0, 0, 0, false
@@ -1660,20 +1637,22 @@ local function installVehicles(C) -- ═════════ 车: 载具 (�
 				track.Position = UDim2.fromOffset(math.clamp(p.X-offset.X, 0, math.max(0,view.X-TRACK_W)), math.clamp(p.Y-offset.Y, 0, math.max(0,view.Y-TRACK_H)))
 			else dragX = p.X; steer() end
 		end
-		local function begin(i)
+		local function begin(i, reposition)
 			if finger or not tap(i) then return end
-			finger, moving = i, not body.Visible
+			finger, moving = i, reposition == true -- 方向盘主体负责转向; 独立拖动柄负责移动控件位置
 			offset = Vector2.new(i.Position.X, i.Position.Y) - track.AbsolutePosition
 			move(i.Position)
 		end
 		track.Active = true
-		on(track.InputBegan, begin); on(knob.InputBegan, begin)
+		on(track.InputBegan, function(i) begin(i, false) end)
+		on(knob.InputBegan, function(i) begin(i, false) end)
+		local moveHandle = mk("TextButton", { Name = "SB_SteerMove", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -2, 0.5, 0), Size = UDim2.fromOffset(22, 28), BackgroundColor3 = BG, BackgroundTransparency = 0.15, BorderSizePixel = 0, Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = Color3.new(1, 1, 1), Text = "↕", AutoButtonColor = false, Active = true, ZIndex = 12 }, track)
+		on(moveHandle.InputBegan, function(i) begin(i, true) end)
 		on(UIS.InputChanged, function(i)
 			if finger and (i == finger or (finger.UserInputType == Enum.UserInputType.MouseButton1 and i.UserInputType == Enum.UserInputType.MouseMovement)) then move(i.Position) end
 		end)
 		on(UIS.InputEnded, function(i) if i == finger then release() end end)
 		on(UIS.WindowFocusReleased, release)
-		foldHooks[#foldHooks+1] = release
 	end
 
 	local function syncVehicle() -- 座位限速接管、自动绑车、锚定件改绑、状态提示与诊断快照缓存
@@ -3094,6 +3073,15 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		end
 		return true
 	end
+	local fuelWriteFail = 0 -- 单个油箱字段不可写/写后未生效: 记数并隔离, 不能让整轮飞行增强中断
+	local function fuelWrite(e, target)
+		local ok = pcall(function() e.t[e.k] = target end)
+		if not ok then fuelWriteFail += 1; return false end
+		local okAfter, after = pcall(function() return e.t[e.k] end)
+		if not okAfter or type(after) ~= "number" or after < target - 1e-6 * (1 + math.abs(target)) then fuelWriteFail += 1; return false end
+		wrF += 1
+		return true
+	end
 	local function fuelTick()
 		for i = #fuel, 1, -1 do
 			local e = fuel[i]
@@ -3115,17 +3103,13 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				end
 			end
 			local okRead, v = pcall(function() return e.t[e.k] end)
-			if not okRead or type(v) ~= "number" then table.remove(fuel, i)
+			if not okRead or type(v) ~= "number" then
+				table.remove(fuel, i)
+				tankStale, tankRetryAt = true, -1e9 -- 字段被换掉/暂时不可读: 触发分帧重扫, 不把丢失油箱静默留到 180 秒后
 			elseif F.pfuelHold then
 				local current = held[e.t]
-				if not (current and current[e.k] ~= nil) and v < e.g then -- 表带元表/接管失效时降级逐帧回填, 不让单个油箱静默漏油
-					local ok = pcall(function() e.t[e.k] = e.g end)
-					if ok then
-						local okAfter, after = pcall(function() return e.t[e.k] end)
-						if okAfter and type(after) == "number" and after >= e.g then wrF += 1 end
-					end
-				end
-			elseif v < e.g then e.t[e.k] = e.g; wrF += 1
+				if not (current and current[e.k] ~= nil) and v < e.g then fuelWrite(e, e.g) end -- 逐帧回填; 单字段写失败不抛出到 assist()
+			elseif v < e.g then fuelWrite(e, e.g)
 			elseif v > e.g and e.g > 1 then e.g = v end -- 补满模式才追容量; 不扣油模式只拦截消耗, 绝不把油量抬到容量
 		end
 	end
@@ -3768,7 +3752,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 					end
 				end
 			end
-			L[#L + 1] = `-- 飞行增强: 力度={S.pthrust}(生效 {string.format("%g", math.clamp(nn(S.pthrust), 0, THRUST_MAX))}) 按住加速={tostring(F.paccel)} 按住减速={tostring(F.pdecel)} 左移={tostring(F.pshiftL)} 右移={tostring(F.pshiftR)} {maneuver} 响应={tostring(F.presp)}/{S.presp} 翻滚={roll ~= "" and roll or "无"}/{S.proll} 油={tostring(F.oil)}(补满={tostring(F.pfuel)} 不扣={tostring(F.pfuelHold)}) 活表={#liveT}张 (候选 {(cands and #cands or 0)} / 钉 {#fuel} / 扫描 {scanN} / 未果 {fails} / 写 速{wrV} 气{wrS} 姿{wrR} 坡{wrB} 角{wrA} 移{wrP} 油{wrF} / 油箱表 {tankN}张 认{tankHits} 托{holdActive} 回填{holdFallback} 不可写{holdBlocked} / 位移速率 {string.format("%.0f", vNow)})`
+			L[#L + 1] = `-- 飞行增强: 力度={S.pthrust}(生效 {string.format("%g", math.clamp(nn(S.pthrust), 0, THRUST_MAX))}) 按住加速={tostring(F.paccel)} 按住减速={tostring(F.pdecel)} 左移={tostring(F.pshiftL)} 右移={tostring(F.pshiftR)} {maneuver} 响应={tostring(F.presp)}/{S.presp} 翻滚={roll ~= "" and roll or "无"}/{S.proll} 油={tostring(F.oil)}(补满={tostring(F.pfuel)} 不扣={tostring(F.pfuelHold)}) 活表={#liveT}张 (候选 {(cands and #cands or 0)} / 钉 {#fuel} / 扫描 {scanN} / 未果 {fails} / 写 速{wrV} 气{wrS} 姿{wrR} 坡{wrB} 角{wrA} 移{wrP} 油{wrF} / 油箱表 {tankN}张 认{tankHits} 托{holdActive} 回填{holdFallback} 不可写{holdBlocked} 写失败{fuelWriteFail} / 位移速率 {string.format("%.0f", vNow)})`
 			if c then
 				local gb, gp = geoAtt(c.r, c.x, c.y, c.z)
 				L[#L + 1] = `  存档: clock={string.format("%.1f", c.clock)} airborne={tostring(c.airborne)} throttle={tostring(c.throttle)} 速={string.format("%.1f", math.sqrt(c.vx * c.vx + c.vy * c.vy + c.vz * c.vz))} 坡度={string.format("%.1f", math.deg(gb))}° 俯仰={string.format("%.1f", math.deg(gp))}° 角速=({string.format("%.3f", c.wx)},{string.format("%.3f", c.wy)},{string.format("%.3f", c.wz)}) levels={fmt(c.levels)}`
@@ -3987,6 +3971,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		--    主人问「为什么武器不在全录里面录」, 答案就是这个。现在不管开关开没开, 只要录制 (或录明细) 开着,
 		--    PlaneNet 的武器往来 (自己发出去的开火 / 补弹, 服务器推回来的广播) 就逐条写进日志, 也进 weap dump。
 		local wTrail, wTrailOf, wCount, wSent, wGot, wPend = {}, {}, 0, 0, 0, {}
+		local wShots, wShotTotal = {}, 0 -- 每次实际发出的开火事件独立记时; 不做同类合并
 		local wConn, wLastFlush, wDropped = nil, -1e9, 0
 		local function wArg(v)
 			local t = type(v)
@@ -4004,17 +3989,26 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			return typeof(v)
 		end
 		local function wLine(dir, verb, body) return `{dir} {tostring(verb)} {body}` end
+		local function wShot(verb, body) -- 每次开火独立留时间戳, 同一武器连续发射也不合并
+			local stamp = clock(true)
+			wShotTotal += 1
+			wShots[#wShots + 1] = { at = stamp, verb = tostring(verb), body = body }
+			if #wShots > 80 then table.remove(wShots, 1) end
+			local line = `开火 {stamp} {tostring(verb)} {body}`
+			if #wPend < 120 then wPend[#wPend + 1] = line else wDropped += 1 end
+		end
 		local function wRec(dir, verb, body)
 			if dir == "发" then wSent += 1 else wGot += 1 end
 			local key = wLine(dir, verb, body)
+			local stamp = clock(true)
 			local e = wTrailOf[key]
-			if e then e.n += 1; e.t = os.clock(); return end
+			if e then e.n += 1; e.t = os.clock(); e.at = stamp; return end
 			wCount += 1
-			local r = { t = os.clock(), dir = dir, verb = tostring(verb), body = body, n = 1 }
+			local r = { t = os.clock(), at = stamp, dir = dir, verb = tostring(verb), body = body, n = 1 }
 			wTrailOf[key] = r
 			wTrail[#wTrail + 1] = r
 			if #wTrail > 160 then local old = table.remove(wTrail, 1); wTrailOf[wLine(old.dir, old.verb, old.body)] = nil end
-			if #wPend < 120 then wPend[#wPend + 1] = key else wDropped += 1 end
+			if #wPend < 120 then wPend[#wPend + 1] = `{stamp} {key}` else wDropped += 1 end
 		end
 		local function wFlush() -- 日志写入节流: 0.5 秒一批, 录制 / 录明细都没开就只留在内存 (dump 里还看得到)
 			if #wPend == 0 then return end
@@ -4700,9 +4694,11 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 							wRec("发", v, table.concat(parts, " "))
 						end
 						local sw = type(v) == "string" and LEARN_SW[v]
+						local isShot = type(v) == "string" and (FIRE[v] or not NOFIRE[v])
+						if isShot then wShot(v, table.concat(parts, " ")) end -- 精确记录每次开火时刻, 不依赖无限武器开关/诊断开关
 						if sw and F[sw] then pcall(learnWalk, sw) end -- 开关开着: 这一炮学一次 (先学, 再管诊断)
 						local ssw = sw or SHAPE_SW[v] -- 142: trigger (按住 / 松开机炮) 也算开了一炮
-						if type(v) == "string" and (FIRE[v] or not NOFIRE[v]) and ((ssw and F[ssw]) or F.wdiag) then shotWin = { till = os.clock() + SHAPE_WIN, sw = ssw, verb = v }; shotAt = os.clock() end
+						if isShot and ((ssw and F[ssw]) or F.wdiag) then shotWin = { till = os.clock() + SHAPE_WIN, sw = ssw, verb = v }; shotAt = os.clock() end
 						if ssw and F[ssw] then -- 167: 开火即补 (当刻一次, 0.35 秒后再补一次: 有的表是开火之后才减的)
 							delay(0.03, function() pcall(fireFix, ssw) end)
 							delay(0.35, function() pcall(fireFix, ssw) end)
@@ -5292,9 +5288,11 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		feature{ kind = "dump", key = "weap", dump = function()
 			local L = { `-- 武器: 导弹={tostring(F.wmissile)} 机炮={tostring(F.wammo)} 炸弹={tostring(F.wbomb)} {status()} 自动补弹上次返回={rearmRes}` }
 				L[#L + 1] = `-- 武器往来: 记到 {wCount} 种 (发 {wSent} / 收 {wGot}), 服务器推送连接={wConn and "已挂" or "没挂 (PlaneNet.Weapons 还没出现)"}, 日志={if (F.rec or F.logdetail) then "开" else "关 (只留在这里)"}, 开火即补={fireFixN} 次`
+				L[#L + 1] = `-- 武器使用时刻: 累计 {wShotTotal} 次, 保留最近 {#wShots} 次`
+				for i = math.max(1, #wShots - 19), #wShots do local r = wShots[i]; L[#L + 1] = `  开火 {r.at} {r.verb} {r.body}` end
 				for _, x in ipairs(notes) do L[#L + 1] = "  探针 " .. x .. ((noteN[x] or 1) > 1 and ` ×{noteN[x]}` or "") end -- 147: 探针数到几张一样的表就 ×N
 				for _, x in ipairs(side) do L[#L + 1] = `  钩子 {x} ×{sideN[x]} (累计, 末次 {sideT[x]})` end -- 147: 累计几次 + 末次时刻, 不再每行一条「(第 N 次)」
-				for i = math.max(1, #wTrail - 30), #wTrail do local r = wTrail[i]; L[#L + 1] = `  往来 {r.dir} {r.verb} {r.body}{(r.n > 1 and " ×" .. r.n or "")}` end
+				for i = math.max(1, #wTrail - 30), #wTrail do local r = wTrail[i]; L[#L + 1] = `  往来 {r.at} {r.dir} {r.verb} {r.body}{(r.n > 1 and " ×" .. r.n or "")}` end
 				for i, r in ipairs(pins) do
 						if not r.dead then L[#L + 1] = `  钉[{#pins - i + 1}] {r.sw} {r.path} = {tostring(r.last)} (最大 {r.max}, 掉过 {r.hits} 次{r.up and ", 上值" or ""}{r.noisy and ", 自己会变" or ""})` end
 				end
@@ -5403,41 +5401,22 @@ end
 end
 installHud(C)
 local function installFinalize(C)
-	local opt, persistConfig, save, clock, withinScope, withScope, spawn, dumpKeys, on, mk, hum, root, lit, ord, ui, row, text, btn, toggle, num, toast, VERSION, RunService, Http, me, saved, needsConfigMigration, KNOWN, LOGFILE, DUMPFILE, alive, DUMP, rootScope, ownTbl, ROW, gui, TS_HEAD, heldReleases, cam0, vp, pos, title, body, fold, fitActivePage, tabs, runtimeHooks, F, S, W, FEATURES, ACTIVE, FEATURE_RUNTIME, KIND, NOUI = C.opt, C.persistConfig, C.save, C.clock, C.withinScope, C.withScope, C.spawn, C.dumpKeys, C.on, C.mk, C.hum, C.root, C.lit, C.ord, C.ui, C.row, C.text, C.btn, C.toggle, C.num, C.toast, C.VERSION, C.RunService, C.Http, C.me, C.saved, C.needsConfigMigration, C.KNOWN, C.LOGFILE, C.DUMPFILE, C.alive, C.DUMP, C.rootScope, C.ownTbl, C.ROW, C.gui, C.TS_HEAD, C.heldReleases, C.cam0, C.vp, C.pos, C.title, C.body, C.fold, C.fitActivePage, C.tabs, C.runtimeHooks, C.F, C.S, C.W, C.FEATURES, C.ACTIVE, C.FEATURE_RUNTIME, C.KIND, C.NOUI
+	local opt, persistConfig, save, clock, withinScope, withScope, spawn, dumpKeys, on, mk, hum, root, lit, ord, ui, row, text, btn, toggle, num, toast, VERSION, RunService, Http, me, saved, needsConfigMigration, KNOWN, LOGFILE, DUMPFILE, alive, DUMP, rootScope, ownTbl, ROW, gui, TS_HEAD, heldReleases, cam0, vp, pos, title, body, scroll, fitActivePage, tabs, runtimeHooks, F, S, W, FEATURES, ACTIVE, FEATURE_RUNTIME, KIND, NOUI = C.opt, C.persistConfig, C.save, C.clock, C.withinScope, C.withScope, C.spawn, C.dumpKeys, C.on, C.mk, C.hum, C.root, C.lit, C.ord, C.ui, C.row, C.text, C.btn, C.toggle, C.num, C.toast, C.VERSION, C.RunService, C.Http, C.me, C.saved, C.needsConfigMigration, C.KNOWN, C.LOGFILE, C.DUMPFILE, C.alive, C.DUMP, C.rootScope, C.ownTbl, C.ROW, C.gui, C.TS_HEAD, C.heldReleases, C.cam0, C.vp, C.pos, C.title, C.body, C.scroll, C.fitActivePage, C.tabs, C.runtimeHooks, C.F, C.S, C.W, C.FEATURES, C.ACTIVE, C.FEATURE_RUNTIME, C.KIND, C.NOUI
 	local wanted = C.wanted
 for _, e in ipairs(FEATURES) do if e.kind == "page" and wanted(e.id) then ACTIVE[#ACTIVE + 1] = e end end
 local pages, tabBtns, BUILT, FAILED = {}, {}, {}, {}
 local activePage
-local function pageHeight(pg)
-	local h = 0
-	for _, child in ipairs(pg:GetChildren()) do
-		if child.ClassName ~= "UIListLayout" and child.Visible then
-			local y = child.Size and child.Size.Y
-			local n = y and y.Offset or 0
-			if child.AutomaticSize == Enum.AutomaticSize.Y then n = math.max(n, child.AbsoluteSize.Y) end
-			h += n
-		end
-	end
-	return h
-end
-fitActivePage = function()
-	local pg = pages[activePage]
-	local v = cam0 and cam0.ViewportSize or vp
-	if not pg or v.Y <= 0 then return end
-	local maxY = math.max(v.Y - ROW * 2 - pageHeight(pg) - 8, 0) -- 标题+页签+当前页+8px 底边距
-	local p = title.Position
-	local y = math.clamp(p.Y.Offset, 0, maxY)
-	if y ~= p.Y.Offset then title.Position = UDim2.fromOffset(p.X.Offset, y); save("pos", { p.X.Offset, y }) end
-end
+-- 菜单视口固定高度; 内容高度由 ScrollingFrame.AutomaticCanvasSize 管理。
 local function show(name)
 	for n, pg in pairs(pages) do pg.Visible = n == name; lit(tabBtns[n], n == name) end
 	activePage = name
+	scroll.CanvasPosition = Vector2.zero
 	fitActivePage()
 	save("tab", name)
 end
 do
 	local page, pid, cur, used, curH, curKids
-	local curGroup, curGName -- 158: 当前组容器/组名 (建页游标, 跟 cur/used/curH 一起)
+	local curGroup, curGName -- 当前分组容器/名称; 分组只作标题, 不再折叠
 	-- 收行: 三列/两列/重要单列由 feature.layout 明确决定; 不足一行的遗留控件均分, 不留空白。
 	local function closeRow()
 		if cur and curKids and #curKids > 0 and used < 0.999 then
@@ -5454,32 +5433,19 @@ do
 			closeRow()
 			page, pid, cur, curGroup, curGName = nil, e.id, nil, nil, nil
 			if wanted(e.id) then
-				page = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Visible = false, LayoutOrder = ord() }, body)
+				page = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Visible = false, LayoutOrder = ord() }, scroll)
 				mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 0) }, page)
 				pages[e.id] = page
 				tabBtns[e.id] = btn(tabs, e.tab, function() show(e.id) end, 1 / #ACTIVE)
 			end
 		elseif page then
-			-- 158 分组折叠 (主人选「分组折叠」): e.group = "组名" 的控件收进可折叠容器, 点组头展开/收起, 折没折存盘记住
-			if e.group then
-				if e.group ~= curGName then
-					closeRow()
-					curGName, cur, used, curH = e.group, nil, 0, nil
-					local head = ui("TextButton", page, nil, { TextSize = TS_HEAD })
-					curGroup = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = ord() }, page)
-					mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 0) }, curGroup)
-					local gk = `fold.{pid}.{e.group}`
-					local groupFrame = curGroup
-					local gopen = opt(gk, true)
-					curGroup.Visible = gopen
-					head.Text = (if gopen then `▾ {e.group}` else `▸ {e.group}`)
-					on(head.Activated, function()
-						gopen = not groupFrame.Visible
-						groupFrame.Visible = gopen
-						head.Text = (if gopen then `▾ {e.group}` else `▸ {e.group}`)
-						save(gk, gopen)
-					end)
-				end
+			-- 分组标题保留, 组内项目始终展开; 长页面统一由菜单滚动条浏览。
+			if e.group and e.group ~= curGName then
+				closeRow()
+				curGName, cur, used, curH = e.group, nil, 0, nil
+				local head = ui("TextLabel", page, nil, { TextSize = TS_HEAD, Text = e.group, TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, TextColor3 = Color3.fromRGB(180, 190, 205) })
+				curGroup = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = ord() }, page)
+				mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 0) }, curGroup)
 			end
 			local parent, w, controlW, full = curGroup or page, e.w or (if k == "text" then 1 else 1/3), nil, false
 			if NOUI[k] then -- 无控件，不消耗行宽
