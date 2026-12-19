@@ -1189,7 +1189,7 @@ do
 	C0.setToggle("pguard", true) -- 故意不打开任何无限武器开关
 	C0.run(180)
 	check("T0a 只开飞机不损坏: 无需无限武器开关也会扫描并恢复机翼舵面、挂架及左右切损",
-		C0.F.wmissile ~= true and C0.F.wammo ~= true and C0.F.wbomb ~= true and liveDesign.wings[1].controls[1].lostMask == nil and liveDesign.wings[1].mounts[1].lostMask == nil and liveDesign.wings[1].cutLeft == 0 and liveDesign.wings[1].cutRight == 0,
+		C0.F.wmissile ~= true and C0.F.wammo ~= true and C0.F.wbomb ~= true and C0.stat().cands == 0 and liveDesign.wings[1].controls[1].lostMask == nil and liveDesign.wings[1].mounts[1].lostMask == nil and liveDesign.wings[1].cutLeft == 0 and liveDesign.wings[1].cutRight == 0,
 		`controls={tostring(liveDesign.wings[1].controls[1].lostMask)} mounts={tostring(liveDesign.wings[1].mounts[1].lostMask)} cut={liveDesign.wings[1].cutLeft}/{liveDesign.wings[1].cutRight}`)
 	local C = newCase()
 	local W, N = C.W, C.W.dmgN
