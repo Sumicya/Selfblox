@@ -502,23 +502,37 @@ local function num(parent, s, S, k, w, savek) -- 直接绑 S[k], 改完自动存
 end
 
 local cam0 = workspace.CurrentCamera
-local vp = (cam0 and cam0.ViewportSize) or Vector2.new(800, 600) -- 相机还没就绪时读 ViewportSize 直接抛错, 面板一个都建不出来
-local pos = opt("pos", { vp.X / 2 - PW / 2, vp.Y * 0.3 })
-local title = mk("TextLabel", { Name = "SB_Title", Size = UDim2.fromOffset(PW, ROW), Position = UDim2.fromOffset(math.clamp(pos[1], 0, math.max(vp.X - PW, 0)), math.clamp(pos[2], 0, math.max(vp.Y - ROW, 0))), BackgroundColor3 = BG, BackgroundTransparency = CLEAR, BorderSizePixel = 0, Font = FONT, TextSize = TS_TITLE, TextColor3 = WHITE, Text = VERSION }, gui)
-local body = mk("Frame", { Name = "SB_Body", Size = UDim2.new(0, PW, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, Position = title.Position + UDim2.fromOffset(0, ROW), BackgroundColor3 = BG, BackgroundTransparency = CLEAR, BorderSizePixel = 0 }, gui)
+local vp = (cam0 and cam0.ViewportSize) or Vector2.new(800, 600)
+local pos = opt("pos", nil) -- 旧配置仍按绝对坐标读取, 内部转换成相对屏幕中心的偏移
+local savedX = type(pos) == "table" and tonumber(pos[1]) or nil
+local savedY = type(pos) == "table" and tonumber(pos[2]) or nil
+local panelW = math.max(1, math.min(PW, vp.X - 16))
+local maxX = math.max((vp.X - panelW) / 2, 0)
+local centerOffset = savedX and (savedX - (vp.X - panelW) / 2) or 0
+local initialY = savedY or vp.Y * 0.3
+local title = mk("TextLabel", { Name = "SB_Title", AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.fromOffset(panelW, ROW), Position = UDim2.new(0.5, math.clamp(centerOffset, -maxX, maxX), 0, math.clamp(initialY, 0, math.max(vp.Y - ROW, 0))), BackgroundColor3 = BG, BackgroundTransparency = CLEAR, BorderSizePixel = 0, Font = FONT, TextSize = TS_TITLE, TextColor3 = WHITE, Text = VERSION }, gui)
+local body = mk("Frame", { Name = "SB_Body", AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.new(0, panelW, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, Position = title.Position + UDim2.fromOffset(0, ROW), BackgroundColor3 = BG, BackgroundTransparency = CLEAR, BorderSizePixel = 0 }, gui)
 mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 0) }, body)
 on(title:GetPropertyChangedSignal("Position"), function() body.Position = title.Position + UDim2.fromOffset(0, ROW) end)
 local fitActivePage -- 页面/视口变动时, 按当前页真实高度把整块面板留在屏内
-if cam0 then -- vp 只在上面读一次; 转屏、窗口改大小都会改 ViewportSize, 不重夹整块面板就留在屏外
-	-- 而唯一能把它拖回来的热区就在标题自己身上 —— 出不去, 只能重进游戏. 重夹后 Position 的监听会把 body 一起带过去
-	local function reclamp()
-		local v = cam0.ViewportSize
-		if v.X <= 0 or v.Y <= 0 then return end -- 相机交接时会瞬时读到 0, 那一下别把面板夹到左上角钉死
-		local p = title.Position
-		title.Position = UDim2.fromOffset(math.clamp(p.X.Offset, 0, math.max(v.X - PW, 0)), math.clamp(p.Y.Offset, 0, math.max(v.Y - ROW, 0)))
-		if fitActivePage then fitActivePage() end
-	end
-	on(cam0:GetPropertyChangedSignal("ViewportSize"), reclamp)
+if cam0 then
+ local function reclamp()
+  local v = cam0.ViewportSize
+  if v.X <= 0 or v.Y <= 0 then return end
+  local width = math.max(1, math.min(PW, v.X - 16))
+  title.Size = UDim2.fromOffset(width, ROW)
+  body.Size = UDim2.new(0, width, 0, 0)
+  local limitX = math.max((v.X - width) / 2, 0)
+  local p = title.Position
+  local x = math.clamp(p.X.Offset, -limitX, limitX)
+  local y = math.clamp(p.Y.Offset, 0, math.max(v.Y - ROW, 0))
+  if x ~= p.X.Offset or y ~= p.Y.Offset then
+   title.Position = UDim2.new(0.5, x, 0, y)
+   save("pos", { title.AbsolutePosition.X, y })
+  end
+  if fitActivePage then fitActivePage() end
+ end
+ on(cam0:GetPropertyChangedSignal("ViewportSize"), reclamp)
 end
 local fold = mk("TextButton", { Size = UDim2.fromOffset(FOLDW, ROW), Position = UDim2.new(1, -FOLDW, 0, 0), BackgroundTransparency = 1, Font = FONT, TextSize = TS_TITLE, TextColor3 = WHITE, Text = "–" }, title)
 local foldHooks = {} -- 想知道"面板是折着还是开着"的模块挂这里
@@ -532,7 +546,7 @@ on(drag.DragStart, function(p) down = p end) -- 事件名: UIDragDetector 只有
 on(drag.DragEnd, function(p) -- 抬手: 挪动 <8px = 点击 = 折叠, 否则是拖动 = 存位置 (手指会抖, 不能拿 DragContinue 判)
 	if down and (p - down).Magnitude < 8 then flip() else
 		if fitActivePage then fitActivePage() end
-		save("pos", { title.Position.X.Offset, title.Position.Y.Offset })
+		save("pos", { title.AbsolutePosition.X, title.AbsolutePosition.Y })
 	end
 	down = nil
 end)
@@ -2289,47 +2303,85 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	local function envKey(s) return s:match("^%s*([^(:]+)") end -- 行首标签: Workspace / RS.PlaneBuilder脚本 / 玩家属性 …
 	local function uiSummary()
 		local pg = me:FindFirstChildOfClass("PlayerGui")
-		if not pg then return {} end
-		local out = {}
-		for _, rootGui in ipairs(pg:GetChildren()) do
-			local own = rootGui.Name == "Selfblox"
-			if rootGui.Name ~= "KeyStore" and rootGui.Name ~= "PhoneGame" and rootGui.Name ~= "LoadingScreen" and (not rootGui:IsA("ScreenGui") or rootGui.Enabled) then
-				for _, d in ipairs(rootGui:GetDescendants()) do
-					if (d:IsA("TextLabel") or d:IsA("TextButton") or d:IsA("TextBox")) and d.Visible then
-						local tx = d.Text
-						if type(tx) == "string" and #tx > 0 and #tx <= 120 then
-							local full = d:GetFullName()
-							if not full:find("Tiles.", 1, true) and not full:find("EngineCatalogue", 1, true) then
-								local p, z, tb = d.AbsolutePosition, d.AbsoluteSize, d.TextBounds
-								local tag = own and "SB" or "GAME"
-								out[#out + 1] = "  [" .. tag .. "] " .. full:gsub("^.*PlayerGui%.", "") .. " @" .. math.floor(p.X) .. "," .. math.floor(p.Y) .. " " .. math.floor(z.X) .. "x" .. math.floor(z.Y) .. " text=" .. math.floor(tb.X) .. "x" .. math.floor(tb.Y) .. " = \"" .. tx:gsub("\n", " ") .. "\""
+		local containers, seenContainers, seenGui = {}, {}, {}
+		local function addContainer(instance, label)
+			if typeof(instance) == "Instance" and not seenContainers[instance] then
+				seenContainers[instance] = true
+				containers[#containers + 1] = { instance = instance, label = label }
+			end
+		end
+		addContainer(pg, "PlayerGui")
+		addContainer(C.ROOT, "ExecutorUI")
+		local coreOk, coreGui = pcall(game.GetService, game, "CoreGui")
+		if coreOk then addContainer(coreGui, "CoreGui") end
+		if #containers == 0 then return {} end
+
+		local out, ownRows, contextRows, numericRows, weaponRows, restRows = {}, {}, {}, {}, {}, {}
+		local function isNumericText(value)
+			local compact = value:gsub("%s+", "")
+			return compact:match("^[-+]?[%d][%d,%.%%°:/%-]*$") ~= nil
+		end
+		local function hasAny(value, words)
+			for _, word in ipairs(words) do if value:find(word, 1, true) then return true end end
+			return false
+		end
+		local contextWords = { "weather", "calendar", "clock", "time", "date", "temp", "forecast", "humidity", "wind", "hour", "minute", "month", "day", "challenge.strip", "planeflightdials" }
+		local weaponWords = { "weapon", "picker", "item_", "missile", "bomb", "rocket", "ammo", "gun", "rearm", "loadout", "armament" }
+
+		for _, container in ipairs(containers) do
+			local okChildren, children = pcall(container.instance.GetChildren, container.instance)
+			if okChildren then
+				for _, rootGui in ipairs(children) do
+					if not seenGui[rootGui] then
+						seenGui[rootGui] = true
+						local rootName = rootGui.Name
+						if rootName ~= "KeyStore" and rootName ~= "PhoneGame" and rootName ~= "LoadingScreen" and (not rootGui:IsA("ScreenGui") or rootGui.Enabled) then
+							local okDesc, descendants = pcall(rootGui.GetDescendants, rootGui)
+							if okDesc then
+								for _, d in ipairs(descendants) do
+									if (d:IsA("TextLabel") or d:IsA("TextButton") or d:IsA("TextBox")) and d.Visible then
+										local tx = d.Text
+										if type(tx) == "string" and #tx > 0 and #tx <= 120 then
+											local full = d:GetFullName()
+											if not full:find("Tiles.", 1, true) and not full:find("EngineCatalogue", 1, true) then
+												local p, z, tb = d.AbsolutePosition, d.AbsoluteSize, d.TextBounds
+												local own = C.ownGui(d)
+												local tag = own and "SB" or container.label
+												local line = "  [" .. tag .. "] " .. full:gsub("^.*PlayerGui%.", ""):gsub("^.*CoreGui%.", "") .. " @" .. math.floor(p.X) .. "," .. math.floor(p.Y) .. " " .. math.floor(z.X) .. "x" .. math.floor(z.Y) .. " text=" .. math.floor(tb.X) .. "x" .. math.floor(tb.Y) .. " = \"" .. tx:gsub("\n", " ") .. "\""
+												local low = full:lower()
+												if own then ownRows[#ownRows + 1] = line
+												elseif hasAny(low, contextWords) then contextRows[#contextRows + 1] = line
+												elseif isNumericText(tx) then numericRows[#numericRows + 1] = line
+												elseif hasAny(low, weaponWords) then weaponRows[#weaponRows + 1] = line
+												else restRows[#restRows + 1] = line end
+											end
+										end
+									end
+								end
 							end
 						end
 					end
 				end
 			end
 		end
-		table.sort(out)
-		if #out > 150 then
-			-- 167: 武器相关的读数 (弹药数 / 挂点 / Picker.Item_*) 不能因为按字母排到后面就被截掉 ——
-			-- 全录里最需要看的就是这几行, 先保它们, 剩下的按顺序补到 150。
-			local n, keep, rest = #out, {}, {}
-			local HOT = { "[sb]", "weapon", "picker", "item_", "missile", "bomb", "rocket", "ammo", "gun", "rearm", "fan.", "hud.weapons", "loadout", "armament" }
-			for _, l in ipairs(out) do
-				local low = l:lower()
-				local hot = false
-				for _, w in ipairs(HOT) do if low:find(w, 1, true) then hot = true; break end end
-				if hot and #keep < 90 then keep[#keep + 1] = l else rest[#rest + 1] = l end
+
+		table.sort(ownRows); table.sort(contextRows); table.sort(numericRows); table.sort(weaponRows); table.sort(restRows)
+		local function take(source, limit)
+			local count = 0
+			for _, line in ipairs(source) do
+				if count >= limit or #out >= 240 then break end
+				out[#out + 1] = line
+				count += 1
 			end
-			local merged = keep
-			for _, l in ipairs(rest) do
-				if #merged >= 150 then break end
-				merged[#merged + 1] = l
-			end
-			table.sort(merged)
-			merged[#merged + 1] = `  …UI 读数共 {n} 条(截留 150, 自家控件与武器相关优先 {#keep} 条)`
-			return merged
+			return count
 		end
+		local ownKept = take(ownRows, 50)
+		local contextKept = take(contextRows, 100)
+		local numericKept = take(numericRows, 60)
+		local weaponKept = take(weaponRows, 30)
+		take(restRows, 240 - #out)
+		table.sort(out)
+		out[#out + 1] = `  …UI 读数共 {#ownRows + #contextRows + #numericRows + #weaponRows + #restRows} 条(截留 240; 自家 {ownKept}/{#ownRows}, 天气/日历/时间 {contextKept}/{#contextRows}, 数字 {numericKept}/{#numericRows}, 武器 {weaponKept}/{#weaponRows})`
 		return out
 	end
 	local function gcProbe(skipSeen)
@@ -5288,7 +5340,10 @@ fitActivePage = function()
 	local maxY = math.max(v.Y - ROW * 2 - pageHeight(pg) - 8, 0) -- 标题+页签+当前页+8px 底边距
 	local p = title.Position
 	local y = math.clamp(p.Y.Offset, 0, maxY)
-	if y ~= p.Y.Offset then title.Position = UDim2.fromOffset(p.X.Offset, y); save("pos", { p.X.Offset, y }) end
+	if y ~= p.Y.Offset then
+		title.Position = UDim2.new(p.X.Scale, p.X.Offset, 0, y)
+		save("pos", { title.AbsolutePosition.X, y })
+	end
 end
 local function show(name)
 	for n, pg in pairs(pages) do pg.Visible = n == name; lit(tabBtns[n], n == name) end
