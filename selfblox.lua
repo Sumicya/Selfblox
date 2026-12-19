@@ -2579,7 +2579,13 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	end
 	local function pin(t, k, n, g, tank, kind)
 		if table.isfrozen and table.isfrozen(t) then return end
-		for _, e in ipairs(fuel) do if e.t == t and e.k == k then return end end
+		for i = #fuel, 1, -1 do
+			local e = fuel[i]
+			if e.tank == tank and e.kind == kind and (e.t ~= t or e.k ~= k) then
+				if held[e.t] and held[e.t][e.k] ~= nil then holdKeyOff(e.t, e.k); holdN = math.max(0, holdN - 1) end
+				table.remove(fuel, i)
+			elseif e.t == t and e.k == k then return end
+		end
 		fuel[#fuel + 1] = { t = t, k = k, n = n, g = g, tank = tank, kind = kind }
 		if F.pfuelHold then if holdOn(t, k) then holdN += 1 else holdFail += 1 end end
 	end
@@ -2589,26 +2595,37 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		local h = held[o]
 		return h and h[k] or nil
 	end
-	local function claimTanks(s) -- 168: 名字优先; 数值回退必须双向唯一, 防止同型外机油箱一起被钉
-		local hits, linkT, choices, owners = 0, {}, {}, {}
+	local function claimTanks(s) -- 名称、登记关系优先; 数值回退必须双向唯一
+		local hits, linkT, choices, owners, regNames = 0, {}, {}, {}, {}
+		for r in pairs(tankR) do
+			local name, t = rawget(r, "n"), rawget(r, "t")
+			if type(name) == "string" and type(t) == "table" and tankC[t] then
+				local set = regNames[name]
+				if not set then set = {}; regNames[name] = set end
+				set[t] = true
+			end
+		end
 		for name, saved in pairs(s.tanks) do
 			if type(saved) == "table" and type(saved[1]) == "number" then
-				local exact, exactLinked, exactValue, fallback = {}, {}, {}, {}
+				local exact, exactLinked, exactValue, exactReg, fallback = {}, {}, {}, {}, {}
 				for o in pairs(tankC) do
 					if not (table.isfrozen and table.isfrozen(o)) then
 						local lq, lc, oq = tget(o, "liquid"), tget(o, "liquidCapacity"), tget(o, "oxidiser")
 						local valueHit = (type(lq) == "number" and saved[1] > 0 and math.abs(lq - saved[1]) <= 0.0051)
 							or (type(oq) == "number" and type(saved[2]) == "number" and saved[2] > 0 and math.abs(oq - saved[2]) <= 0.0051)
+						if regNames[name] and regNames[name][o] then exactReg[#exactReg + 1] = o end
 						if rawget(o, "key") == name then
 							exact[#exact + 1] = o
-								if valueHit then exactValue[#exactValue + 1] = o end
-								for r in pairs(tankR) do if rawget(r, "t") == o then exactLinked[#exactLinked + 1] = o; break end end
+							if valueHit then exactValue[#exactValue + 1] = o end
+							for r in pairs(tankR) do if rawget(r, "t") == o then exactLinked[#exactLinked + 1] = o; break end end
 						elseif valueHit and type(lc) == "number" and lc > 0 then fallback[#fallback + 1] = o end
 					end
 				end
 				local matches = fallback
 				if #exactLinked == 1 then matches = exactLinked
+				elseif #exactReg == 1 then matches = exactReg
 				elseif #exactLinked > 1 then matches = #exactValue == 1 and exactValue or exactLinked
+				elseif #exactReg > 1 then matches = exactReg
 				elseif #exact == 1 then matches = exact
 				elseif #exact > 1 then matches = exactValue end
 				if #matches == 1 then choices[name] = matches[1]; owners[matches[1]] = (owners[matches[1]] or 0) + 1 end
@@ -2626,7 +2643,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				end
 			end
 		end
-		for o in pairs(tankR) do -- 登记项只跟随已唯一认领的油箱
+		for o in pairs(tankR) do
 			local t = rawget(o, "t")
 			local nm = t and linkT[t]
 			if nm and not (table.isfrozen and table.isfrozen(o)) then
@@ -4625,11 +4642,22 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 					if k and F[k] and rawget(r, "lostMask") ~= nil then rawset(r, "lostMask", nil); wr += 1 end
 				end
 				local osec = rawget(rawget(own, "fuselage") or {}, "sections")
+				local sectionKinds = {
+					{ model = "missile", count = "missiles", sw = "wmissile" },
+					{ model = "bomb", count = "bombs", sw = "wbomb" },
+					{ model = "rocket", count = "rockets", sw = "wammo" },
+					{ model = "torpedo", count = "torpedoes", sw = "wbomb" },
+				}
 				for i, s in ipairs(rawget(rawget(t, "fuselage") or {}, "sections") or {}) do
 					local o = type(osec) == "table" and osec[i]
-					if F.wmissile and type(s) == "table" and rawget(s, "missile") ~= nil and type(o) == "table" then -- 机身段里的导弹: 拉回起飞时的数量, lostMask 清掉
-						if rawget(s, "missiles") ~= rawget(o, "missiles") then rawset(s, "missiles", rawget(o, "missiles")); wr += 1 end
-						if rawget(s, "lostMask") ~= nil then rawset(s, "lostMask", nil); wr += 1 end
+					if type(s) == "table" and type(o) == "table" then
+						for _, spec in ipairs(sectionKinds) do
+							local model, target = rawget(o, spec.model), rawget(o, spec.count)
+							if F[spec.sw] and type(model) == "string" and model ~= "" and type(target) == "number" then
+								if rawget(s, spec.count) ~= target then rawset(s, spec.count, target); wr += 1 end
+								if rawget(s, "lostMask") ~= nil then rawset(s, "lostMask", nil); wr += 1 end
+							end
+						end
 					end
 				end
 			end
@@ -5139,7 +5167,6 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	installWeapons()
 end
 installPlane(C)
-
 
 local function installPrelude(C)
 	local opt, F = C.opt, C.F
