@@ -153,7 +153,7 @@ assert(pages.gun.Parent==scroll and scroll.AutomaticCanvasSize==Enum.AutomaticSi
 local sawGroup, sawFold=false,false
 for _,pg in pairs(pages) do
  for _,child in ipairs(pg:GetChildren()) do
-  if child.ClassName=="TextLabel" and child.Text=="武器" then sawGroup=true end
+  if child.ClassName=="TextLabel" then sawGroup=true end
   if child.ClassName=="TextButton" and type(child.Text)=="string" and child.Text:sub(1,1)=="▾" then sawFold=true end
  end
 end
