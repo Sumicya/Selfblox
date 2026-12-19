@@ -1176,6 +1176,7 @@ do
 end
 do
 	print("T 飞机不损坏")
+	check("T0 防回归: restoreWingDamage 必须同时恢复 controls 与 mounts 的 lostMask", FLIGHT:find('clearDamageMask(rawget(wing, "controls"))', 1, true) ~= nil and FLIGHT:find('clearDamageMask(rawget(wing, "mounts"))', 1, true) ~= nil, "controls / mounts")
 	local C = newCase()
 	local W, N = C.W, C.W.dmgN
 	C.run(2)
