@@ -574,6 +574,9 @@ local function say(key, s) local w = W[key]; if w then w.Text = s end end
 local function feature(definition)
 	local e = {}
 	for k, v in pairs(definition) do e[k] = v end -- 调用方描述不被注册器改写
+	-- 明确布局语义: triple=功能/数值/模式, pair=功能/功能, important=重要功能独占一行。
+	local layoutWidth = { triple = 1/3, pair = 1/2, important = 1 }
+	if e.layout and layoutWidth[e.layout] then e.w = layoutWidth[e.layout] end
 	FEATURE_RUNTIME[e] = {}
 	local k = e.kind or "toggle"
 	if k == "hold" and e.key then F[e.key] = false end
