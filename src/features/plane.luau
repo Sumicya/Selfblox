@@ -2626,7 +2626,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		end
 		local function clearDamageMask(list)
 			if type(list) ~= "table" then return end
-			for _, part in ipairs(list) do
+			for _, part in pairs(list) do
 				if type(part) == "table" and rawget(part, "lostMask") ~= nil and pcall(rawset, part, "lostMask", nil) then
 					wr += 1
 				end
@@ -2641,7 +2641,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			clearDamageMask(type(fuselage) == "table" and rawget(fuselage, "sections") or nil)
 			local wings = rawget(design, "wings")
 			if type(wings) ~= "table" then return end
-			for _, wing in ipairs(wings) do
+			for _, wing in pairs(wings) do
 				if type(wing) == "table" then
 					if rawget(wing, "lostMask") ~= nil and pcall(rawset, wing, "lostMask", nil) then wr += 1 end
 					clearDamageMask(rawget(wing, "controls"))
