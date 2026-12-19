@@ -16,7 +16,7 @@
 -- 结构:  六页各自包在 (function() ... end)(); 里。Luau 一个函数里同时在作用域内的局部变量最多 200 个, 超了整份脚本编译失败、loadstring 返回 nil (140 就是这么没菜单的);
 --        显式安装器后主块约 154 个局部; plane 安装器约 165 个 (含上下文参数), 接近 200 上限。新增 plane 逻辑优先抽成局部 helper/独立职责, 不要继续堆顶层 local; 提交前跑 tools/compilecheck.py (-O0/-O1/-O2 三档都要编得过)。
 
-local VERSION = "26.12.19.2.176" -- 单一版本来源; tools/run_*_test.py 会核对这里和 VERSION 文件一致
+local VERSION = "26.12.20.1.177" -- 单一版本来源; tools/run_*_test.py 会核对这里和 VERSION 文件一致
 
 if rawget(_G, "SB_UNLOAD") then _G.SB_UNLOAD() end
 
@@ -4776,42 +4776,10 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				end
 			end
 		end
-		local SECTION_WEAPONS = {
-			{ model = "missile", count = "missiles", switch = "wmissile" },
-			{ model = "bomb", count = "bombs", switch = "wbomb" },
-			{ model = "rocket", count = "rockets", switch = "wammo" },
-			{ model = "torpedo", count = "torpedoes", switch = "wbomb" },
-		}
-		local function restoreSectionWeapons(design)
-			local originalSections = rawget(rawget(own, "fuselage") or {}, "sections")
-			local liveSections = rawget(rawget(design, "fuselage") or {}, "sections")
-			for i, section in ipairs(type(liveSections) == "table" and liveSections or {}) do
-				local original = type(originalSections) == "table" and originalSections[i]
-				if type(section) == "table" and type(original) == "table" then
-					for _, spec in ipairs(SECTION_WEAPONS) do
-						local model, target = rawget(original, spec.model), rawget(original, spec.count)
-						if F[spec.switch] and type(model) == "string" and model ~= "" and type(target) == "number" then
-							if rawget(section, spec.count) ~= target then rawset(section, spec.count, target); wr += 1 end
-							if rawget(section, "lostMask") ~= nil then rawset(section, "lostMask", nil); wr += 1 end
-						end
-					end
-				end
-			end
-		end
-		local function apply() -- 每帧恢复已确认自机的损坏; 武器候选仍按挂点特征钉住
-			-- own 来自本机 CargoRemote/PlaneNet 发出的 Design, 是唯一可靠的自机身份。
-			-- pinned 仅凭 radials 的 kind/size/uid 匹配; 敌机若使用相同挂载也会入列, 机体与挂载损坏只恢复 own。
+		local function apply() -- 结构损伤只恢复本机发出的 own; pinned 只供武器候选识别, 绝不用于机体恢复
+			-- own 来自本机 CargoRemote/PlaneNet 发出的 Design。pinned 的 radials 匹配只是挂载指纹,
+			-- 敌机可以使用完全相同的 kind/size/uid; 因此禁止从 pinned 恢复 radials / fuselage / wings。
 			if F.pguard and type(own) == "table" then restoreWingDamage(own) end
-			for _, design in ipairs(pinned) do
-				for _, radial in ipairs(rawget(design, "radials") or {}) do
-					local switch = type(radial) == "table" and KIND_SW[rawget(radial, "kind")]
-					if switch and F[switch] and rawget(radial, "lostMask") ~= nil then
-						rawset(radial, "lostMask", nil)
-						wr += 1
-					end
-				end
-				restoreSectionWeapons(design)
-			end
 		end
 		local function status()
 				local d = not F.wdiag and "" or job and ` 诊断{job.kind} {job.ph == "collect" and "等 getgc" or job.i .. "/" .. (job.ph == "cheap" and (job.rawList and #job.rawList or 0) or job.ph == "scan" and #job.list or #job.list + #snapA.list)}` or snapA and " 诊断: 等开炮" or " 诊断: 等重拍"
