@@ -150,7 +150,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	local function envKey(s) return s:match("^%s*([^(:]+)") end -- 行首标签: Workspace / RS.PlaneBuilder脚本 / 玩家属性 …
 	local function uiSummary()
 		local pg = me:FindFirstChildOfClass("PlayerGui")
-		local containers, seenContainers, seenGui = {}, {}, {}
+		local containers, seenContainers, seenGui, seenText = {}, {}, {}, {}
 		local function addContainer(instance, label)
 			if typeof(instance) == "Instance" and not seenContainers[instance] then
 				seenContainers[instance] = true
@@ -186,7 +186,8 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 							local okDesc, descendants = pcall(rootGui.GetDescendants, rootGui)
 							if okDesc then
 								for _, d in ipairs(descendants) do
-									if (d:IsA("TextLabel") or d:IsA("TextButton") or d:IsA("TextBox")) and d.Visible then
+									if (not seenText[d]) and (d:IsA("TextLabel") or d:IsA("TextButton") or d:IsA("TextBox")) and d.Visible then
+										seenText[d] = true
 										local tx = d.Text
 										if type(tx) == "string" and #tx > 0 and #tx <= 120 then
 											local full = d:GetFullName()
