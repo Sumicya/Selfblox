@@ -949,7 +949,10 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	end
 	local function turn(s, b, roll, pitch, yaw) -- 直接绕机体局部轴改姿态; 正值分别为抬头/右偏航/右滚
 		pitch, yaw = pitch or 0, yaw or 0
-		if b.vk then s[b.vk] = s[b.vk] * CFrame.Angles(pitch, -yaw, -roll); return end
+		if b.vk then
+			s[b.vk] = s[b.vk] * CFrame.Angles(0, 0, -roll) * CFrame.Angles(0, -yaw, 0) * CFrame.Angles(pitch, 0, 0)
+			return
+		end
 		local r = s[b.rk]
 		local rx, ry, rz, ux, uy, uz, fx, fy, fz = r[1], r[4], r[7], r[2], r[5], r[8], r[3], r[6], r[9]
 		local c, sn
