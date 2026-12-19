@@ -2513,7 +2513,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		if h and h[k] ~= nil then return true end
 		local v = rawget(t, k)
 		if type(v) ~= "number" or (table.isfrozen and table.isfrozen(t)) then return false end
-		if h then h[k] = v; rawset(t, k, nil); return true end
+		if h then local ok = pcall(rawset, t, k, nil); if not ok then return false end; h[k] = v; return true end
 		if getmetatable(t) ~= nil then return false end -- 表自己带元表 (类 / 只读保护): 不碰
 		h = { [k] = v }
 		local mt = {
@@ -2539,7 +2539,8 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		}
 		local ok = pcall(setmetatable, t, mt)
 		if not ok then return false end
-		rawset(t, k, nil)
+		local okClear = pcall(rawset, t, k, nil)
+		if not okClear then pcall(setmetatable, t, nil); return false end
 		held[t], heldMeta[t] = h, mt
 		return true
 	end
@@ -3096,7 +3097,8 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				if rv ~= nil then
 					if type(rv) == "number" then
 						if rv > h[e.k] then h[e.k] = rv end
-						rawset(e.t, e.k, nil)
+						local okClear = pcall(rawset, e.t, e.k, nil)
+						if not okClear then holdOff(e.t); h = nil end
 					else
 						holdKeyOff(e.t, e.k) -- 游戏把这个字段删了 / 换成了别的: 这个键不接管了
 					end
