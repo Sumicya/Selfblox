@@ -955,6 +955,15 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		end
 		return true
 	end
+	local fuelWriteFail = 0 -- 单个油箱字段不可写/写后未生效: 记数并隔离, 不能让整轮飞行增强中断
+	local function fuelWrite(e, target)
+		local ok = pcall(function() e.t[e.k] = target end)
+		if not ok then fuelWriteFail += 1; return false end
+		local okAfter, after = pcall(function() return e.t[e.k] end)
+		if not okAfter or type(after) ~= "number" or after < target - 1e-6 * (1 + math.abs(target)) then fuelWriteFail += 1; return false end
+		wrF += 1
+		return true
+	end
 	local function fuelTick()
 		for i = #fuel, 1, -1 do
 			local e = fuel[i]
@@ -976,17 +985,13 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				end
 			end
 			local okRead, v = pcall(function() return e.t[e.k] end)
-			if not okRead or type(v) ~= "number" then table.remove(fuel, i)
+			if not okRead or type(v) ~= "number" then
+				table.remove(fuel, i)
+				tankStale, tankRetryAt = true, -1e9 -- 字段被换掉/暂时不可读: 触发分帧重扫, 不把丢失油箱静默留到 180 秒后
 			elseif F.pfuelHold then
 				local current = held[e.t]
-				if not (current and current[e.k] ~= nil) and v < e.g then -- 表带元表/接管失效时降级逐帧回填, 不让单个油箱静默漏油
-					local ok = pcall(function() e.t[e.k] = e.g end)
-					if ok then
-						local okAfter, after = pcall(function() return e.t[e.k] end)
-						if okAfter and type(after) == "number" and after >= e.g then wrF += 1 end
-					end
-				end
-			elseif v < e.g then e.t[e.k] = e.g; wrF += 1
+				if not (current and current[e.k] ~= nil) and v < e.g then fuelWrite(e, e.g) end -- 逐帧回填; 单字段写失败不抛出到 assist()
+			elseif v < e.g then fuelWrite(e, e.g)
 			elseif v > e.g and e.g > 1 then e.g = v end -- 补满模式才追容量; 不扣油模式只拦截消耗, 绝不把油量抬到容量
 		end
 	end
@@ -1629,7 +1634,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 					end
 				end
 			end
-			L[#L + 1] = `-- 飞行增强: 力度={S.pthrust}(生效 {string.format("%g", math.clamp(nn(S.pthrust), 0, THRUST_MAX))}) 按住加速={tostring(F.paccel)} 按住减速={tostring(F.pdecel)} 左移={tostring(F.pshiftL)} 右移={tostring(F.pshiftR)} {maneuver} 响应={tostring(F.presp)}/{S.presp} 翻滚={roll ~= "" and roll or "无"}/{S.proll} 油={tostring(F.oil)}(补满={tostring(F.pfuel)} 不扣={tostring(F.pfuelHold)}) 活表={#liveT}张 (候选 {(cands and #cands or 0)} / 钉 {#fuel} / 扫描 {scanN} / 未果 {fails} / 写 速{wrV} 气{wrS} 姿{wrR} 坡{wrB} 角{wrA} 移{wrP} 油{wrF} / 油箱表 {tankN}张 认{tankHits} 托{holdActive} 回填{holdFallback} 不可写{holdBlocked} / 位移速率 {string.format("%.0f", vNow)})`
+			L[#L + 1] = `-- 飞行增强: 力度={S.pthrust}(生效 {string.format("%g", math.clamp(nn(S.pthrust), 0, THRUST_MAX))}) 按住加速={tostring(F.paccel)} 按住减速={tostring(F.pdecel)} 左移={tostring(F.pshiftL)} 右移={tostring(F.pshiftR)} {maneuver} 响应={tostring(F.presp)}/{S.presp} 翻滚={roll ~= "" and roll or "无"}/{S.proll} 油={tostring(F.oil)}(补满={tostring(F.pfuel)} 不扣={tostring(F.pfuelHold)}) 活表={#liveT}张 (候选 {(cands and #cands or 0)} / 钉 {#fuel} / 扫描 {scanN} / 未果 {fails} / 写 速{wrV} 气{wrS} 姿{wrR} 坡{wrB} 角{wrA} 移{wrP} 油{wrF} / 油箱表 {tankN}张 认{tankHits} 托{holdActive} 回填{holdFallback} 不可写{holdBlocked} 写失败{fuelWriteFail} / 位移速率 {string.format("%.0f", vNow)})`
 			if c then
 				local gb, gp = geoAtt(c.r, c.x, c.y, c.z)
 				L[#L + 1] = `  存档: clock={string.format("%.1f", c.clock)} airborne={tostring(c.airborne)} throttle={tostring(c.throttle)} 速={string.format("%.1f", math.sqrt(c.vx * c.vx + c.vy * c.vy + c.vz * c.vz))} 坡度={string.format("%.1f", math.deg(gb))}° 俯仰={string.format("%.1f", math.deg(gp))}° 角速=({string.format("%.3f", c.wx)},{string.format("%.3f", c.wy)},{string.format("%.3f", c.wz)}) levels={fmt(c.levels)}`
@@ -1848,6 +1853,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		--    主人问「为什么武器不在全录里面录」, 答案就是这个。现在不管开关开没开, 只要录制 (或录明细) 开着,
 		--    PlaneNet 的武器往来 (自己发出去的开火 / 补弹, 服务器推回来的广播) 就逐条写进日志, 也进 weap dump。
 		local wTrail, wTrailOf, wCount, wSent, wGot, wPend = {}, {}, 0, 0, 0, {}
+		local wShots, wShotTotal = {}, 0 -- 每次实际发出的开火事件独立记时; 不做同类合并
 		local wConn, wLastFlush, wDropped = nil, -1e9, 0
 		local function wArg(v)
 			local t = type(v)
@@ -1865,17 +1871,26 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			return typeof(v)
 		end
 		local function wLine(dir, verb, body) return `{dir} {tostring(verb)} {body}` end
+		local function wShot(verb, body) -- 每次开火独立留时间戳, 同一武器连续发射也不合并
+			local stamp = clock(true)
+			wShotTotal += 1
+			wShots[#wShots + 1] = { at = stamp, verb = tostring(verb), body = body }
+			if #wShots > 80 then table.remove(wShots, 1) end
+			local line = `开火 {stamp} {tostring(verb)} {body}`
+			if #wPend < 120 then wPend[#wPend + 1] = line else wDropped += 1 end
+		end
 		local function wRec(dir, verb, body)
 			if dir == "发" then wSent += 1 else wGot += 1 end
 			local key = wLine(dir, verb, body)
+			local stamp = clock(true)
 			local e = wTrailOf[key]
-			if e then e.n += 1; e.t = os.clock(); return end
+			if e then e.n += 1; e.t = os.clock(); e.at = stamp; return end
 			wCount += 1
-			local r = { t = os.clock(), dir = dir, verb = tostring(verb), body = body, n = 1 }
+			local r = { t = os.clock(), at = stamp, dir = dir, verb = tostring(verb), body = body, n = 1 }
 			wTrailOf[key] = r
 			wTrail[#wTrail + 1] = r
 			if #wTrail > 160 then local old = table.remove(wTrail, 1); wTrailOf[wLine(old.dir, old.verb, old.body)] = nil end
-			if #wPend < 120 then wPend[#wPend + 1] = key else wDropped += 1 end
+			if #wPend < 120 then wPend[#wPend + 1] = `{stamp} {key}` else wDropped += 1 end
 		end
 		local function wFlush() -- 日志写入节流: 0.5 秒一批, 录制 / 录明细都没开就只留在内存 (dump 里还看得到)
 			if #wPend == 0 then return end
@@ -2561,9 +2576,11 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 							wRec("发", v, table.concat(parts, " "))
 						end
 						local sw = type(v) == "string" and LEARN_SW[v]
+						local isShot = type(v) == "string" and (FIRE[v] or not NOFIRE[v])
+						if isShot then wShot(v, table.concat(parts, " ")) end -- 精确记录每次开火时刻, 不依赖无限武器开关/诊断开关
 						if sw and F[sw] then pcall(learnWalk, sw) end -- 开关开着: 这一炮学一次 (先学, 再管诊断)
 						local ssw = sw or SHAPE_SW[v] -- 142: trigger (按住 / 松开机炮) 也算开了一炮
-						if type(v) == "string" and (FIRE[v] or not NOFIRE[v]) and ((ssw and F[ssw]) or F.wdiag) then shotWin = { till = os.clock() + SHAPE_WIN, sw = ssw, verb = v }; shotAt = os.clock() end
+						if isShot and ((ssw and F[ssw]) or F.wdiag) then shotWin = { till = os.clock() + SHAPE_WIN, sw = ssw, verb = v }; shotAt = os.clock() end
 						if ssw and F[ssw] then -- 167: 开火即补 (当刻一次, 0.35 秒后再补一次: 有的表是开火之后才减的)
 							delay(0.03, function() pcall(fireFix, ssw) end)
 							delay(0.35, function() pcall(fireFix, ssw) end)
@@ -3153,9 +3170,11 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		feature{ kind = "dump", key = "weap", dump = function()
 			local L = { `-- 武器: 导弹={tostring(F.wmissile)} 机炮={tostring(F.wammo)} 炸弹={tostring(F.wbomb)} {status()} 自动补弹上次返回={rearmRes}` }
 				L[#L + 1] = `-- 武器往来: 记到 {wCount} 种 (发 {wSent} / 收 {wGot}), 服务器推送连接={wConn and "已挂" or "没挂 (PlaneNet.Weapons 还没出现)"}, 日志={if (F.rec or F.logdetail) then "开" else "关 (只留在这里)"}, 开火即补={fireFixN} 次`
+				L[#L + 1] = `-- 武器使用时刻: 累计 {wShotTotal} 次, 保留最近 {#wShots} 次`
+				for i = math.max(1, #wShots - 19), #wShots do local r = wShots[i]; L[#L + 1] = `  开火 {r.at} {r.verb} {r.body}` end
 				for _, x in ipairs(notes) do L[#L + 1] = "  探针 " .. x .. ((noteN[x] or 1) > 1 and ` ×{noteN[x]}` or "") end -- 147: 探针数到几张一样的表就 ×N
 				for _, x in ipairs(side) do L[#L + 1] = `  钩子 {x} ×{sideN[x]} (累计, 末次 {sideT[x]})` end -- 147: 累计几次 + 末次时刻, 不再每行一条「(第 N 次)」
-				for i = math.max(1, #wTrail - 30), #wTrail do local r = wTrail[i]; L[#L + 1] = `  往来 {r.dir} {r.verb} {r.body}{(r.n > 1 and " ×" .. r.n or "")}` end
+				for i = math.max(1, #wTrail - 30), #wTrail do local r = wTrail[i]; L[#L + 1] = `  往来 {r.at} {r.dir} {r.verb} {r.body}{(r.n > 1 and " ×" .. r.n or "")}` end
 				for i, r in ipairs(pins) do
 						if not r.dead then L[#L + 1] = `  钉[{#pins - i + 1}] {r.sw} {r.path} = {tostring(r.last)} (最大 {r.max}, 掉过 {r.hits} 次{r.up and ", 上值" or ""}{r.noisy and ", 自己会变" or ""})` end
 				end
