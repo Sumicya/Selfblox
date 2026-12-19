@@ -1267,6 +1267,13 @@ do
 	C5.W.design.liquid = "x" -- 油箱表里的数被换成字符串: 这颗钉子作废, 下一次补油时拔掉
 	for _ = 1, 6 do C5.tick(1 / 60) end
 	check("U5 钉子的值不再是数字: 下一次补油时拔掉 (15 → 14)", p0 == 15 and C5.stat().pins == 14, `钉 {p0} → {C5.stat().pins}`)
+	local C6 = newCase({})
+	C6.setToggle("pfuel", true)
+	local emptyTank = C6.W.tanks["wing:2"]
+	emptyTank.liquid = 0
+	C6.W.reg["wing:2"].g, C6.W.reg["wing:2"].k = 0, 0
+	C6.save(); C6.run(120)
+	check("U6 空油箱通过登记项 n/t 认领, 即使存档油量为 0 也持续补回", emptyTank.liquid == emptyTank.liquidCapacity and C6.stat().pins >= 15, tostring(emptyTank.liquid) .. "/" .. tostring(emptyTank.liquidCapacity) .. " pins=" .. tostring(C6.stat().pins))
 end
 
 do
