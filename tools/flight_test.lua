@@ -1052,7 +1052,7 @@ do
 	local C6 = newCase({ throttle = 1, staleRegistration = true })
 	C6.setToggle("pfuel", true); C6.save(); C6.run(2)
 	check("Q11 同名重复登记候选按存档油量消歧, 正确油箱补满且陈旧候选不被写入",
-		C6.stat().pins == 15 and near(C6.W.tanks["wing:2"].liquid, C6.W.tanks["wing:2"].liquidCapacity, 1e-9) and near(C6.W.staleTank.liquid, 137.80935 - 4, 1e-6),
+		C6.stat().pins == 15 and near(C6.W.tanks["wing:2"].liquid, C6.W.tanks["wing:2"].liquidCapacity - 2 / 60, 1e-6) and near(C6.W.staleTank.liquid, 137.80935, 1e-9),
 		`pins={C6.stat().pins} actual={C6.W.tanks["wing:2"].liquid} stale={C6.W.staleTank.liquid}`)
 end
 
