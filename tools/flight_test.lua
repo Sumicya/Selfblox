@@ -326,6 +326,7 @@ local function newWorld(o)
 	W.cls = { damage = function(_, amt) rec("cls.damage"); W.ds.heat += amt end, cool = function() rec("cls.cool"); W.ds.cool += 1 end } -- 对象的方法放在元表 __index 里
 	W.dmg = {
 		hit = function(_, amt) rec("hit"); W.ds.heat += amt end,
+		cut = function(_, amt) rec("cut"); W.ds.heat += amt end,
 		lose = function() rec("lose"); W.ds.heat += 17 end,
 		blast = function() rec("blast"); W.ds.heat += 50 end,
 		onCrash = function() rec("onCrash"); W.ds.heat += 999 end,
@@ -1200,13 +1201,13 @@ do
 	local L = C.lines()
 	check("T2 开: 装上钩子 (模块 + 子表里的函数), 备注列出模块、函数名、上值", C.F.pguard == true and C.hasIn(L, "-- 飞机不损坏: true 钩子 " .. N .. " ") and C.hasIn(L, "ReplicatedStorage.PlaneBuilder.Damage: 只换表字段; " .. N .. " 个函数") and C.hasIn(L, "addHeat") and C.hasIn(L, "burn") and C.hasIn(L, "cool") and C.hasLine(L, "    hit @行42 上值 heat,limits") and C.hasLine(L, "    blast @行42 上值 heat,parts") and W.ccN == N, table.concat(L, " | "):sub(1, 400))
 	local h0 = W.ds.heat
-	W.dmg.hit(W.parts[1], 5); W.dmg.blast(); W.dmg.addHeat(W.parts[1], 3); W.dmg.nested.burn()
-	check("T3 开着: hit / blast / addHeat / 子表里的 burn 都不调, 损坏没记上", W.ds.heat == h0 and W.ds.n.hit == 1 and not (W.ds.n.blast or W.ds.n.addHeat or W.ds.n.burn), tostring(W.ds.heat))
+	W.dmg.hit(W.parts[1], 5); W.dmg.cut(W.parts[1], 4); W.dmg.blast(); W.dmg.addHeat(W.parts[1], 3); W.dmg.nested.burn()
+	check("T3 开着: hit / cut / blast / addHeat / 子表里的 burn 都不调, 损坏没记上", W.ds.heat == h0 and W.ds.n.hit == 1 and not (W.ds.n.cut or W.ds.n.blast or W.ds.n.addHeat or W.ds.n.burn), tostring(W.ds.heat))
 	local g1, b1, r1, d1 = W.dmg.getHeat(), W.dmg.isBroken(), W.dmg.report(), W.dmg.damageReport()
 	W.dmg.update(); W.dmg.reset(); W.dmg.setOwner(); W.dmg.teardown(); W.dmg.nested.cool(); W.dmg.heat(); W.dmg.onCrash(); W.dmg.touch()
 	check("T4 开着: 查询 / 初始化 / 维护 / 给界面看的 (report / damageReport) / crash / touch 这类名字照常放行 (getHeat / isBroken / heat / update / reset / setOwner / teardown / cool / onCrash / touch)", g1 == h0 and b1 == false and r1[2] == 2 and d1[2] == 4 and W.ds.upd == 1 and W.ds.owner == 0 and W.ds.cool == 1 and W.ds.n.heat == 1 and W.ds.n.onCrash == 1 and W.ds.n.touch == 1 and W.ds.heat == 1000, string.format("%s %s %s %s %s %s %s", tostring(g1), tostring(b1), tostring(r1[2]), tostring(W.ds.upd), tostring(W.ds.owner), tostring(W.ds.cool), tostring(W.ds.heat)))
 	local L2 = C.lines()
-	check("T5 状态行: 拦 4 放 12, 备注记下每个被拦 / 被放行的函数和参数类型", C.hasIn(L2, "拦 4 放 12") and C.hasIn(L2, "拦下 hit(Instance,number)") and C.hasIn(L2, "拦下 blast()") and C.hasIn(L2, "拦下 addHeat(Instance,number)") and C.hasIn(L2, "拦下 burn()") and C.hasIn(L2, "放行 onCrash()") and C.hasIn(L2, "放行 touch()") and C.hasIn(L2, "放行 report()") and C.hasIn(L2, "放行 nested.cool") == false, table.concat(L2, " | "):sub(1, 500))
+	check("T5 状态行: 拦 5 放 12, 备注记下每个被拦 / 被放行的函数和参数类型", C.hasIn(L2, "拦 4 放 12") and C.hasIn(L2, "拦下 hit(Instance,number)") and C.hasIn(L2, "拦下 cut(Instance,number)") and C.hasIn(L2, "拦下 blast()") and C.hasIn(L2, "拦下 addHeat(Instance,number)") and C.hasIn(L2, "拦下 burn()") and C.hasIn(L2, "放行 onCrash()") and C.hasIn(L2, "放行 touch()") and C.hasIn(L2, "放行 report()") and C.hasIn(L2, "放行 nested.cool") == false, table.concat(L2, " | "):sub(1, 500))
 	C.save() -- 存档说在天上
 	C.run(40) -- 0.67 秒: 0.5 秒那一档该跑过了
 	check("T6 在天上: 我的零件 CanQuery=false, 别人的零件不动; 0.5 秒才查一次 (40 帧里 GetDescendants 2 次)", W.parts[1].CanQuery == false and W.parts[2].CanQuery == false and W.otherParts[1].CanQuery == true and W.descCalls == 2 and W.parts[3].CanQuery == false and W.parts[4].CanQuery == false, tostring(W.descCalls))
