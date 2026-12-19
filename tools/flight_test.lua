@@ -679,8 +679,8 @@ do
 	local Cp = newCase({ mirrorIn = true })
 	Cp.setToggle("pmaneuver", true); Cp.claim()
 	Cp.hold("pmPitchUp", true); Cp.run(30)
-	local fp, up = Cp.W.mirror.rotation.LookVector, Cp.W.mirror.rotation.UpVector
-	check("D11 高机动抬头直接改姿态: 90°后机头与机背方向一致", fp.X * up.X + fp.Y * up.Y + fp.Z * up.Z > 0.99 and Cp.stat().wrR == 30, tostring(fp) .. " · " .. tostring(up))
+	local fp, up0 = Cp.W.mirror.rotation.LookVector, Cp.W.mirror.rotation.UpVector
+	check("D11 高机动抬头直接改姿态: 90°后机头指向原机背方向", fp.X * up0.X + fp.Y * up0.Y + fp.Z * up0.Z > 0.99 and Cp.stat().wrR == 30, tostring(fp) .. " · " .. tostring(up0))
 end
 
 do
