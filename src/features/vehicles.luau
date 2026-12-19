@@ -1,5 +1,5 @@
 local function installVehicles(C) -- ═════════ 车: 载具 (坐着 = 控制座位所在装配体; 没坐 = 准星"换车"锁定 / 自动绑最近的空座位) ═════════
-	local BG, F, S, UIS, VIM, W, alive, body, btn, clock, feature, flat, foldHooks, gui, hold, hum, isChar, lit, me, mine, mk, nn, num, on, opt, patchValue, reclipAll, restorePatches, root, save, say, spawn, tap, text, toast, vp = C.BG, C.F, C.S, C.UIS, C.VIM, C.W, C.alive, C.body, C.btn, C.clock, C.feature, C.flat, C.foldHooks, C.gui, C.hold, C.hum, C.isChar, C.lit, C.me, C.mine, C.mk, C.nn, C.num, C.on, C.opt, C.patchValue, C.reclipAll, C.restorePatches, C.root, C.save, C.say, C.spawn, C.tap, C.text, C.toast, C.vp
+	local BG, F, S, UIS, VIM, W, alive, btn, clock, feature, flat, gui, hold, hum, isChar, lit, me, mine, mk, nn, num, on, opt, patchValue, reclipAll, restorePatches, root, save, say, spawn, tap, text, toast, vp = C.BG, C.F, C.S, C.UIS, C.VIM, C.W, C.alive, C.btn, C.clock, C.feature, C.flat, C.gui, C.hold, C.hum, C.isChar, C.lit, C.me, C.mine, C.mk, C.nn, C.num, C.on, C.opt, C.patchValue, C.reclipAll, C.restorePatches, C.root, C.save, C.say, C.spawn, C.tap, C.text, C.toast, C.vp
 	S.turncap, S.hornkey, S.carmaxstuds, S.carswap = opt("turncap", 1), opt("hornkey", "H"), opt("carmaxstuds", 150), opt("carswap", true) -- 只读配置 (没有面板控件): maxstuds = 装配体外径超过这个数就不当成车
 	local picked, pickSeat, pickPath, autoPick, curSeat, att, vf, lv, clipCar, lastCar, lastAnch
 	local target, statT, autoT, swapT, brakeArmed = 0, 0, 0, 0, false
@@ -254,20 +254,22 @@ local function installVehicles(C) -- ═════════ 车: 载具 (�
 				track.Position = UDim2.fromOffset(math.clamp(p.X-offset.X, 0, math.max(0,view.X-TRACK_W)), math.clamp(p.Y-offset.Y, 0, math.max(0,view.Y-TRACK_H)))
 			else dragX = p.X; steer() end
 		end
-		local function begin(i)
+		local function begin(i, reposition)
 			if finger or not tap(i) then return end
-			finger, moving = i, not body.Visible
+			finger, moving = i, reposition == true -- 方向盘主体负责转向; 独立拖动柄负责移动控件位置
 			offset = Vector2.new(i.Position.X, i.Position.Y) - track.AbsolutePosition
 			move(i.Position)
 		end
 		track.Active = true
-		on(track.InputBegan, begin); on(knob.InputBegan, begin)
+		on(track.InputBegan, function(i) begin(i, false) end)
+		on(knob.InputBegan, function(i) begin(i, false) end)
+		local moveHandle = mk("TextButton", { Name = "SB_SteerMove", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -2, 0.5, 0), Size = UDim2.fromOffset(22, 28), BackgroundColor3 = BG, BackgroundTransparency = 0.15, BorderSizePixel = 0, Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = Color3.new(1, 1, 1), Text = "↕", AutoButtonColor = false, Active = true, ZIndex = 12 }, track)
+		on(moveHandle.InputBegan, function(i) begin(i, true) end)
 		on(UIS.InputChanged, function(i)
 			if finger and (i == finger or (finger.UserInputType == Enum.UserInputType.MouseButton1 and i.UserInputType == Enum.UserInputType.MouseMovement)) then move(i.Position) end
 		end)
 		on(UIS.InputEnded, function(i) if i == finger then release() end end)
 		on(UIS.WindowFocusReleased, release)
-		foldHooks[#foldHooks+1] = release
 	end
 
 	local function syncVehicle() -- 座位限速接管、自动绑车、锚定件改绑、状态提示与诊断快照缓存
