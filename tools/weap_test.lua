@@ -1418,5 +1418,18 @@ do -- 167: 武器进全录 —— 开关一个没开, 开火 / 服务器推送�
 	check("W4 开火即补 (有钉住的表才有得拉): 开关开着不炸, 往来照记", #C.warns == 0 and C.has("weap", "往来2发"), all(C):sub(1, 300))
 end
 
+do -- 候选表上限: 扫描过程中即时计数, 不允许一轮 GC 扫描突破 4000 张
+	local C = newCase()
+	local W = C.W
+	C.fire(W.designRem, W.json, nil, nil)
+	C.setToggle("wmissile", true)
+	C.run(60)
+	for i = 1, 4100 do W.tables[#W.tables + 1] = { left = 2, most = 2, name = "AIM-9B" } end
+	C.fire(W.designRem, W.json, nil, nil) -- 触发重扫; 原有候选也计入上限
+	C.run(60 * 5)
+	local n = tonumber(all(C):match("形(%d+) 形钉"))
+	check("候选表严格限制 4000 张, 达上限仍继续完成扫描", n == 4000, "候选数 " .. tostring(n) .. " | " .. all(C):sub(1, 500))
+end
+
 print(`weap self-test: {NOK} ok, {NFAIL} FAIL`)
 print(NFAIL == 0 and "WEAP_OK" or "WEAP_FAIL")
