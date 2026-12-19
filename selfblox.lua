@@ -4800,7 +4800,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		end
 		local function apply() -- 每帧恢复已确认自机的损坏; 武器候选仍按挂点特征钉住
 			-- own 来自本机 CargoRemote/PlaneNet 发出的 Design, 是唯一可靠的自机身份。
-			-- pinned 仅凭 radials 的 kind/size/uid 匹配; 敌机若使用相同挂载也会入列, 这里只允许 own 恢复机翼/挂架。
+			-- pinned 仅凭 radials 的 kind/size/uid 匹配; 敌机若使用相同挂载也会入列, 机体与挂载损坏只恢复 own。
 			if F.pguard and type(own) == "table" then restoreWingDamage(own) end
 			for _, design in ipairs(pinned) do
 				for _, radial in ipairs(rawget(design, "radials") or {}) do
