@@ -13,7 +13,7 @@
     {
       "path": "tools/flight_test.lua",
       "why": "自测用的假游戏：userdata 版 Vector3 / CFrame 桩、getgc 列表、极简积分式模拟器（气动表是输入 / 镜像表是输入 / 两张表都是输出三种模型），由 tools/run_flight_test.py 从 src/features/plane.luau 抽取飞行增强子路径运行，不随产品分发。",
-      "limit": "桩不等于 Roblox/Delta：getgc 列表的形状、执行器对 typeof 的实现、游戏每帧重写哪些字段、气动表是不是模拟器的输入，都只能由真机日志判定。 新增 Q10：同 key/同油量的重复 GC 油箱候选必须因歧义而跳过；该桩测试仍需在 Luau runner 和 Delta 真机验证。"
+      "limit": "桩不等于 Roblox/Delta：getgc 列表的形状、执行器对 typeof 的实现、游戏每帧重写哪些字段、气动表是不是模拟器的输入，都只能由真机日志判定。 新增 Q10：同 key/同油量的重复 GC 油箱候选必须因歧义而跳过；该桩测试仍需在 Luau runner 和 Delta 真机验证。 新增 D10/D11：覆盖 CFrame 姿态的直接偏航/俯仰旋转与速率；假游戏仍不证明真实服务器是否接受客户端姿态改写、真实飞行状态表是否为可写输入。"
     },
     {
       "path": "tools/weap_test.lua",
