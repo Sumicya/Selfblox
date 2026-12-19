@@ -1082,6 +1082,11 @@ do
 	check("Q13 油量差 0.5L 的同名外机候选不能通过身份校验",
 		C8.stat().pins == 15 and near(C8.W.tanks["wing:2"].liquid, C8.W.tanks["wing:2"].liquidCapacity - 2 / 60, 1e-6) and near(C8.W.nearForeignTank.liquid, 88.30935, 1e-9),
 		`pins={C8.stat().pins} actual={C8.W.tanks["wing:2"].liquid} foreign={C8.W.nearForeignTank.liquid}`)
+	local C9 = newCase({ throttle = 1, foreignNamedTank = true })
+	C9.setToggle("pfuel", true); C9.setToggle("paccel", true); C9.save(); C9.run(2)
+	check("Q14 GC 活表扫描不得用非零油量的 key 回退抢认外机油箱",
+		C9.stat().pins == 15 and near(C9.W.tanks["wing:2"].liquid, C9.W.tanks["wing:2"].liquidCapacity - 2 / 60, 1e-6) and near(C9.W.foreignTank.liquid, 137.80935, 1e-9),
+		`pins={C9.stat().pins} actual={C9.W.tanks["wing:2"].liquid} foreign={C9.W.foreignTank.liquid}`)
 end
 
 do
