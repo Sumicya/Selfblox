@@ -14,6 +14,10 @@ except ImportError:
 ROOT = Path(__file__).resolve().parents[1]
 verify_runtime_version(ROOT)
 src = (ROOT / "selfblox.lua").read_text(encoding="utf-8")
+if 'Name = "SB_MenuScroll"' not in src or "ScrollingDirection = Enum.ScrollingDirection.Y" not in src or "Active = true" not in src:
+    raise SystemExit("菜单必须使用可交互的纵向 ScrollingFrame")
+if "foldHooks" in src or "groupFrame.Visible" in src:
+    raise SystemExit("旧折叠菜单逻辑未清除")
 
 # 只保留每条 feature 声明的布局字段；函数体和运行逻辑由测试替身隔离。
 decls = []
