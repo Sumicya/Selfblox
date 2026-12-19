@@ -675,6 +675,7 @@ do
 	check("D9 头行显示 翻滚=右/45", C.has("翻滚=右/45"))
 	local Cm = newCase({ mirrorIn = true, omegaIn = true })
 	Cm.setToggle("pmaneuver", true); Cm.claim()
+	Cm.W.mirror[Cm.W.omk] = vec3(0, 0.5, 0) -- 非零世界角速度输入
 	local f0 = Cm.W.mirror.rotation.LookVector
 	Cm.run(60) -- 游戏原生角速度每帧输入; 高机动直接积分到姿态, 不需要额外方向按钮
 	local f1 = Cm.W.mirror.rotation.LookVector
