@@ -2652,7 +2652,10 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				end
 			end
 		end
-		local function apply() -- 每帧只对已钉住的自机设计表执行分域恢复
+		local function apply() -- 每帧恢复已确认自机的损坏; 武器候选仍按挂点特征钉住
+			-- own 来自本机 CargoRemote/PlaneNet 发出的 Design, 是唯一可靠的自机身份。
+			-- pinned 仅凭 radials 的 kind/size/uid 匹配; 敌机若使用相同挂载也会入列, 这里只允许 own 恢复机翼/挂架。
+			if F.pguard and type(own) == "table" then restoreWingDamage(own) end
 			for _, design in ipairs(pinned) do
 				for _, radial in ipairs(rawget(design, "radials") or {}) do
 					local switch = type(radial) == "table" and KIND_SW[rawget(radial, "kind")]
@@ -2661,7 +2664,6 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 						wr += 1
 					end
 				end
-				if F.pguard then restoreWingDamage(design) end
 				restoreSectionWeapons(design)
 			end
 		end
