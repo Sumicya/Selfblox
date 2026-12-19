@@ -726,7 +726,6 @@ local C = {
 	cam0 = cam0,
 	clock = clock,
 	delay = delay,
-	down = down,
 	drag = drag,
 	dumpKeys = dumpKeys,
 	feature = feature,
