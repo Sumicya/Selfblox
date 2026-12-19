@@ -4474,13 +4474,14 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 						local frz = table.isfrozen and table.isfrozen(o)
 						if not frz then
 							if j.own and same(rawget(o, "radials"), j.own) then j.pin[#j.pin + 1] = o end
-							if not cand[o] then
+							if not cand[o] and shapeN < SHAPE_MAX then
 								local key, cap, name = shapeCheck(o)
 								if key then
 									local x = rawget(o, key)
 									local ow = ownHit(name)
 									local r = { key = key, cap = cap, name = name, own = ow, last = x, max = x, target = cap and rawget(o, cap) or x, sw = nil, pinned = false, hits = 0, fails = 0, strikes = 0, bad = false, drop = nil, verb = nil }
 									cand[o] = r
+									shapeN += 1 -- 扫描过程中同步计数, 让 SHAPE_MAX 真正限制本轮新增候选
 									if w and ((cap and x < r.target and r.target - x <= SHAPE_DROP) or (ow and not cap)) then -- 开火那一刻才建的表: 建出来就比 most 少 (自己的武器名、没有 most 的也认) → 算掉了一次
 										r.hits, r.drop, r.verb = 1, cap and (r.target - x) or nil, w.verb
 										local psw = nameSw(name) or w.sw -- 148: 钉在名字认出来的开关上
@@ -4490,7 +4491,6 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 							end
 						end
 					end
-					if shapeN >= SHAPE_MAX then done = true; break end
 					if c >= step or (c % 64 == 0 and os.clock() - t0 > SHAPE_BUDGET) then break end
 				end
 				if done then
