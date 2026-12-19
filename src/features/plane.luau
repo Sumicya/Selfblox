@@ -2701,7 +2701,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				pcall(wWire) -- 167: 武器往来 (服务器推送) —— 开关没开也要挂, 全录才收得到
 				pcall(wFlush) -- 攒的往来行写进日志 (0.5 秒一批)
 				if F.wdiag then stepDiag(now); pcall(shapeStep, now) end -- 诊断分帧跑: 每帧只扫几毫秒, 不卡游戏 (135 真机一开诊断就卡死); 形状扫描顺手一起走 (142)
-				local want = F.wmissile or F.wammo or F.wbomb
+				local want = F.wmissile or F.wammo or F.wbomb or F.pguard -- 飞机不损坏也要独立扫描并恢复自机设计表, 不能依赖无限武器开关
 				if not want then
 						if F.wdiag then acc += dt; if acc >= 0.5 then acc = 0; say("weap_status", status()) end end
 						return
