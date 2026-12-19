@@ -13,7 +13,7 @@
     {
       "path": "tools/flight_test.lua",
       "why": "自测用的假游戏：userdata 版 Vector3 / CFrame 桩、getgc 列表、极简积分式模拟器（气动表是输入 / 镜像表是输入 / 两张表都是输出三种模型），由 tools/run_flight_test.py 从 src/features/plane.luau 抽取飞行增强子路径运行，不随产品分发。",
-      "limit": "桩不等于 Roblox/Delta：getgc 列表的形状、执行器对 typeof 的实现、游戏每帧重写哪些字段、气动表是不是模拟器的输入，都只能由真机日志判定。 新增 Q10：同 key/同油量的重复 GC 油箱候选必须因歧义而跳过；该桩测试仍需在 Luau runner 和 Delta 真机验证。 新增 D10/D11：覆盖 CFrame 姿态的直接偏航/俯仰旋转与速率；假游戏仍不证明真实服务器是否接受客户端姿态改写、真实飞行状态表是否为可写输入。 新增 U6：空油量时通过登记项 n/t 认领并补回，仍需 Luau runner 与 Delta 真机验证。"
+      "limit": "桩不等于 Roblox/Delta：getgc 列表的形状、执行器对 typeof 的实现、游戏每帧重写哪些字段、气动表是不是模拟器的输入，都只能由真机日志判定。 新增 Q10：同 key/同油量的重复 GC 油箱候选必须因歧义而跳过；该桩测试仍需在 Luau runner 和 Delta 真机验证。 新增 D10/D11：覆盖 CFrame 姿态的直接偏航/俯仰旋转与速率；假游戏仍不证明真实服务器是否接受客户端姿态改写、真实飞行状态表是否为可写输入。 新增 U6：空油量时通过登记项 n/t 认领并补回，仍需 Luau runner 与 Delta 真机验证。 D10 已改为单开高机动后用非零原生角速度驱动姿态；A15 已改测 80ms 节流窗口。均需 Luau runner 实际执行。"
     },
     {
       "path": "tools/weap_test.lua",
@@ -54,8 +54,8 @@
     },
     {
       "path": "src/features/plane.luau",
-      "why": "飞机保护按真机日志补全 Damage.lose 损坏入口，并对首参机架表做有界递归所有权识别。；2026-12-19 按新日志补充油箱登记 n/t 身份认领、同名旧 pin 替换，以及机身段 bombs/rockets/torpedoes 计数回拉。",
-      "limit": "新增 lose(table,table,table) 的静态回归用例尚未执行；需要 Luau -O0/-O1/-O2 与 Delta 真机挨打验证，确认自机不再出现 SHOT OFF/DESTROYED、外机仍正常损坏，且撞地/坠毁流程不被阻断。 新增 U6/N3d 回归用例尚未执行，服务端权威状态与真实游戏数据结构仍需真机确认。"
+      "why": "飞机保护按真机日志补全 Damage.lose 损坏入口，并对首参机架表做有界递归所有权识别。；2026-12-19 按新日志补充油箱登记 n/t 身份认领、同名旧 pin 替换，以及机身段 bombs/rockets/torpedoes 计数回拉。；2026-12-19 高机动改为读取原生世界角速度并投影到局部轴直接积分，油箱认领建立登记正反索引并限制 GC 扫描预算/回填频率。",
+      "limit": "新增 lose(table,table,table) 的静态回归用例尚未执行；需要 Luau -O0/-O1/-O2 与 Delta 真机挨打验证，确认自机不再出现 SHOT OFF/DESTROYED、外机仍正常损坏，且撞地/坠毁流程不被阻断。 新增 U6/N3d 回归用例尚未执行，服务端权威状态与真实游戏数据结构仍需真机确认。 新增高机动原生角速度输入模拟测试与 12.5Hz 油量回填节流测试，仍需真机确认角速度坐标/符号及 Delta 帧预算。"
     },
     {
       "path": "src/features/recorder.luau",
