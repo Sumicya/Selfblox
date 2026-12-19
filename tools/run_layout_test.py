@@ -15,6 +15,13 @@ ROOT = Path(__file__).resolve().parents[1]
 verify_runtime_version(ROOT)
 src = (ROOT / "selfblox.lua").read_text(encoding="utf-8")
 
+# UI 回归：中心锚点、旧配置迁移、窄屏夹取，以及数字/天气/日历与执行器 GUI 采样。
+assert 'AnchorPoint = Vector2.new(0.5, 0)' in src, "面板必须以中心锚点定位"
+assert 'Position = UDim2.new(0.5,' in src, "面板必须使用屏幕中心坐标"
+assert '"weather"' in src and '"calendar"' in src and '"clock"' in src, "天气/日历/时钟路径必须进入诊断优先级"
+assert 'isNumericText' in src and 'TextBox' in src, "数字文本与输入框必须进入诊断采样"
+assert 'C.ROOT' in src and 'CoreGui' in src, "诊断必须覆盖执行器 GUI/CoreGui 根"
+
 # 只保留每条 feature 声明的布局字段；函数体和运行逻辑由测试替身隔离。
 decls = []
 for line in src.splitlines():
