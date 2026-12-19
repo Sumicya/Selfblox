@@ -262,6 +262,13 @@ local function newWorld(o)
 			W.gcFalse[#W.gcFalse + 1] = W.ambiguousTank
 			W.gcFalse[#W.gcFalse + 1] = W.ambiguousReg
 		end
+		if o.staleRegistration then
+			local source = W.tanks["wing:2"]
+			W.staleTank = { key = "wing:2", liquid = source.liquid + 50, liquidCapacity = source.liquidCapacity, oxidiser = source.oxidiser, oxidiserCapacity = source.oxidiserCapacity }
+			W.staleReg = { g = W.staleTank.liquid, k = W.staleTank.liquid / W.staleTank.liquidCapacity, n = "wing:2", t = W.staleTank }
+			W.gcFalse[#W.gcFalse + 1] = W.staleTank
+			W.gcFalse[#W.gcFalse + 1] = W.staleReg
+		end
 		for _, r in pairs(W.reg) do W.gcFalse[#W.gcFalse + 1] = r end
 		if W.cam then W.gcFalse[#W.gcFalse + 1] = W.cam end
 		if W.mirrorB then
@@ -1041,6 +1048,11 @@ do
 	C5.setToggle("pfuel", true); C5.save(); C5.run(2)
 	local ambiguous = C5.W.ambiguousTank
 	check("Q10 同 key/同油量的重复 GC 油箱候选不做歧义认领, 避免误写别的飞机", C5.stat().pins == 12 and ambiguous.liquid == 87.80935 and C5.W.tanks["wing:2"].liquid < 87.80935, tostring(C5.stat().pins) .. "/" .. tostring(ambiguous.liquid))
+	local C6 = newCase({ throttle = 1, staleRegistration = true })
+	C6.setToggle("pfuel", true); C6.save(); C6.run(2)
+	check("Q11 同名重复登记候选按存档油量消歧, 正确油箱补满且陈旧候选不被写入",
+		C6.stat().pins == 15 and near(C6.W.tanks["wing:2"].liquid, C6.W.tanks["wing:2"].liquidCapacity, 1e-9) and near(C6.W.staleTank.liquid, 137.80935 - 2 / 60, 1e-6),
+		`pins={C6.stat().pins} actual={C6.W.tanks["wing:2"].liquid} stale={C6.W.staleTank.liquid}`)
 end
 
 do
