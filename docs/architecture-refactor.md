@@ -1,6 +1,6 @@
 # Selfblox 架构与验收基线
 
-状态：核心重构已落地；静态/编译/目标执行器验收仍需在可用工具链与 Delta 环境完成。目标分支：`refactor/2026-12-16`。产品约束：单文件 `selfblox.lua`、一次 `loadstring`；不新增运行时依赖、workflow、发布或部署。
+状态：核心重构已落地；静态/编译/目标执行器验收仍需在可用工具链与 Delta 环境完成。当前工作分支：`main`（按用户明确授权继续）。产品约束：单文件 `selfblox.lua`、一次 `loadstring`；不新增运行时依赖、workflow、发布或部署。
 
 ## 1. 交付与源码结构
 
@@ -50,7 +50,7 @@ tick 连接统一由 finalize 注册到 PreSimulation / PreRender，并归属功
 
 ## 5. 验收与未完成项
 
-完成源码重构不等于完成产品验收。合并到 main 前必须在有仓库工作树和工具链的环境执行：
+完成源码重构不等于完成产品验收。将重构标记为完成前必须在有仓库工作树和工具链的环境执行：
 
 1. `python3 tools/build.py --check`；
 2. `python3 -m unittest discover -s tools/tests -v`；
@@ -62,4 +62,4 @@ tick 连接统一由 finalize 注册到 PreSimulation / PreRender，并归属功
 
 ## 6. 回滚与分支策略
 
-所有重构提交仅落在 `refactor/2026-12-16`。不强推、不删分支、不合并 main、不发布、不打 tag、不部署。出现回归时按提交 revert；在静态、编译、假环境和 Delta 真机验收完成前，不将该分支合并到 main。
+后续按用户授权直接在现有 `main` 分支继续；不得擅自创建分支或切换到其他项目分支。不强推、不删分支、不发布、不打 tag、不部署。出现回归时按提交 revert；静态、编译、假环境和 Delta 真机验收未完成前，不宣称产品验收通过。
