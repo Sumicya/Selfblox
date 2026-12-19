@@ -1179,7 +1179,7 @@ do
 end
 do
 	print("T 飞机不损坏")
-	check("T0 防回归: 机翼/挂架恢复必须直接使用 own, 不得对 pinned 形状候选调用", FLIGHT:find('if F.pguard and type(own) == "table" then restoreWingDamage(own) end', 1, true) ~= nil and FLIGHT:find('if F.pguard then restoreWingDamage(design) end', 1, true) == nil and FLIGHT:find('clearDamageMask(rawget(design, "radials"))', 1, true) ~= nil and FLIGHT:find('clearDamageMask(rawget(wing, "controls"))', 1, true) ~= nil and FLIGHT:find('clearDamageMask(rawget(wing, "mounts"))', 1, true) ~= nil and FLIGHT:find('rawget(rawget(design, "fuselage"), "sections")', 1, true) ~= nil, "own identity / controls / mounts")
+	check("T0 防回归: 机翼/挂架恢复必须直接使用 own, 不得对 pinned 形状候选调用", FLIGHT:find('if F.pguard and type(own) == "table" then restoreWingDamage(own) end', 1, true) ~= nil and FLIGHT:find('if F.pguard then restoreWingDamage(design) end', 1, true) == nil and FLIGHT:find('clearDamageMask(rawget(design, "radials"))', 1, true) ~= nil and FLIGHT:find('clearDamageMask(rawget(wing, "controls"))', 1, true) ~= nil and FLIGHT:find('clearDamageMask(rawget(wing, "mounts"))', 1, true) ~= nil and FLIGHT:find('clearDamageMask(type(fuselage) == "table" and rawget(fuselage, "sections") or nil)', 1, true) ~= nil and FLIGHT:find('rawget(wing, "lostMask")', 1, true) ~= nil, "own identity / controls / mounts")
 	local C0 = newCase()
 	local ownDesign = { radials = { { kind = "bomb", size = 1, uid = "guard-only", lostMask = 1 } }, fuselage = { sections = { { lostMask = 4 } } }, wings = { { lostMask = 2, controls = { { lostMask = 7 } }, mounts = { { lostMask = 3 } }, cutLeft = 2, cutRight = 4 } } }
 	local enemyDesign = { radials = { { kind = "bomb", size = 1, uid = "guard-only", lostMask = 11 } }, fuselage = { sections = { { lostMask = 12 } } }, wings = { { lostMask = 10, controls = { { lostMask = 9 } }, mounts = { { lostMask = 5 } }, cutLeft = 6, cutRight = 8 } } }
@@ -1188,7 +1188,7 @@ do
 	C0.design(ownDesign); C0.save()
 	C0.setToggle("pguard", true) -- 故意不打开任何无限武器开关
 	C0.run(180)
-	check("T0a 只开飞机不损坏: 恢复 own 的舵面/挂架/切损, 同挂载特征的敌机候选保持原样",
+	check("T0a 只开飞机不损坏: 恢复 own 的挂载/舱段/机翼/舵面/挂架/切损, 同挂载特征的敌机候选保持原样",
 		C0.F.wmissile ~= true and C0.F.wammo ~= true and C0.F.wbomb ~= true and C0.stat().cands == 0 and ownDesign.radials[1].lostMask == nil and ownDesign.fuselage.sections[1].lostMask == nil and ownDesign.wings[1].lostMask == nil and ownDesign.wings[1].controls[1].lostMask == nil and ownDesign.wings[1].mounts[1].lostMask == nil and ownDesign.wings[1].cutLeft == 0 and ownDesign.wings[1].cutRight == 0 and enemyDesign.radials[1].lostMask == 11 and enemyDesign.fuselage.sections[1].lostMask == 12 and enemyDesign.wings[1].lostMask == 10 and enemyDesign.wings[1].controls[1].lostMask == 9 and enemyDesign.wings[1].mounts[1].lostMask == 5 and enemyDesign.wings[1].cutLeft == 6 and enemyDesign.wings[1].cutRight == 8,
 		`own={tostring(ownDesign.radials[1].lostMask)}/{tostring(ownDesign.wings[1].controls[1].lostMask)}/{tostring(ownDesign.wings[1].mounts[1].lostMask)} enemy={tostring(enemyDesign.radials[1].lostMask)}/{tostring(enemyDesign.wings[1].controls[1].lostMask)}/{tostring(enemyDesign.wings[1].mounts[1].lostMask)} cut={enemyDesign.wings[1].cutLeft}/{enemyDesign.wings[1].cutRight}`)
 	local C = newCase()
