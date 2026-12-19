@@ -2627,23 +2627,27 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		local function clearDamageMask(list)
 			if type(list) ~= "table" then return end
 			for _, part in ipairs(list) do
-				if type(part) == "table" and rawget(part, "lostMask") ~= nil then
-					rawset(part, "lostMask", nil)
+				if type(part) == "table" and rawget(part, "lostMask") ~= nil and pcall(rawset, part, "lostMask", nil) then
 					wr += 1
 				end
 			end
 		end
 		local WING_CUT_FIELDS = { "cutLeft", "cutRight" }
 		local function restoreWingDamage(design)
-			for _, wing in ipairs(rawget(design, "wings") or {}) do
+			if type(design) ~= "table" then return end
+			-- 自机设计里的挂载武器、机身舱段也有 lostMask; 不依赖无限武器开关。
+			clearDamageMask(rawget(design, "radials"))
+			local fuselage = rawget(design, "fuselage")
+			clearDamageMask(type(fuselage) == "table" and rawget(fuselage, "sections") or nil)
+			local wings = rawget(design, "wings")
+			if type(wings) ~= "table" then return end
+			for _, wing in ipairs(wings) do
 				if type(wing) == "table" then
-					-- log4: wings[2].controls[1].lostMask 新增 3。
+					if rawget(wing, "lostMask") ~= nil and pcall(rawset, wing, "lostMask", nil) then wr += 1 end
 					clearDamageMask(rawget(wing, "controls"))
-					clearDamageMask(rawget(wing, "mounts")) -- 发动机 / 挂架部件也有 lostMask, 重构时不能漏掉
-					-- 左右切损只在字段存在时恢复，避免给普通设计表注入新字段。
+					clearDamageMask(rawget(wing, "mounts"))
 					for _, field in ipairs(WING_CUT_FIELDS) do
-						if rawget(wing, field) ~= nil and rawget(wing, field) ~= 0 then
-							rawset(wing, field, 0)
+						if rawget(wing, field) ~= nil and rawget(wing, field) ~= 0 and pcall(rawset, wing, field, 0) then
 							wr += 1
 						end
 					end
