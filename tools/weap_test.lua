@@ -647,6 +647,15 @@ do
 end
 
 print("── E 补弹按钮 (146: 只剩这一个, 按一下只问一次服务器; 重放只在自动补弹里)")
+do -- 每次实际开火都独立记录本地时刻, 连续相同动词不合并
+	local C = newCase()
+	local W = C.W
+	C.fire(W.weapRem, "bomb", 1)
+	W.t += 1
+	C.fire(W.weapRem, "bomb", 1)
+	check("E0 开火记录保留每次使用时刻: 两次相同炸弹发射分别记时", C.has("weap", "武器使用时刻: 累计 2 次") and C.has("weap", "开火 00:01:40 bomb") and C.has("weap", "开火 00:01:41 bomb"), table.concat(C.lines("weap"), " | "):sub(1, 500))
+end
+
 do
 	local C = newCase()
 	C.btn("补弹")
