@@ -4848,7 +4848,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 								local ok, err = pcall(scan)
 								if not ok then warn(`[Selfblox] 飞机损坏恢复扫描: {tostring(err)}`) end
 							end
-							pcall(shapeStep, now)
+							if not F.wdiag then pcall(shapeStep, now) end -- 诊断分支在本 tick 开头已经推进过一次
 							apply()
 						end
 						if F.wdiag then acc += dt; if acc >= 0.5 then acc = 0; say("weap_status", status()) end end
