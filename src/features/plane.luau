@@ -1596,12 +1596,12 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			return setFlight(v)
 		end
 	end
-	feature{ group = "飞行",  kind = "hold", w = 0.5, key = "paccel", label = "▲ 加速", h = 36, set = tracedHold("加速") }
-	feature{ group = "飞行",  kind = "hold", w = 0.5, key = "pdecel", label = "▼ 减速", h = 36, set = tracedHold("减速") }
-	feature{ group = "飞行",  kind = "hold", w = 0.5, key = "pshiftL", label = "◀ 左移", h = 36, set = tracedHold("左移") }
-	feature{ group = "飞行",  kind = "hold", w = 0.5, key = "pshiftR", label = "▶ 右移", h = 36, set = tracedHold("右移") }
-	feature{ group = "飞行",  kind = "hold", w = 0.5, key = "prollL", label = "↺ 左滚", h = 36, set = setFlight }
-	feature{ group = "飞行",  kind = "hold", w = 0.5, key = "prollR", label = "↻ 右滚", h = 36, set = setFlight }
+	feature{ group = "飞行",  kind = "hold", layout = "pair", w = 0.5, key = "paccel", label = "▲ 加速", h = 36, set = tracedHold("加速") }
+	feature{ group = "飞行",  kind = "hold", layout = "pair", w = 0.5, key = "pdecel", label = "▼ 减速", h = 36, set = tracedHold("减速") }
+	feature{ group = "飞行",  kind = "hold", layout = "pair", w = 0.5, key = "pshiftL", label = "◀ 左移", h = 36, set = tracedHold("左移") }
+	feature{ group = "飞行",  kind = "hold", layout = "pair", w = 0.5, key = "pshiftR", label = "▶ 右移", h = 36, set = tracedHold("右移") }
+	feature{ group = "飞行",  kind = "hold", layout = "pair", w = 0.5, key = "prollL", label = "↺ 左滚", h = 36, set = setFlight }
+	feature{ group = "飞行",  kind = "hold", layout = "pair", w = 0.5, key = "prollR", label = "↻ 右滚", h = 36, set = setFlight }
 	feature{ group = "飞行",  kind = "num", key = "proll", def = 90, label = "滚速°/秒" }
 	-- 154 飞测: 按一下采 8 秒位移样本 (活表位置), 到点自动算 速度 初/末/最快 + 转弯率 均/峰, 写进日志和备注。
 	--   加减速无用 / 转向很慢 两件事都拿数字说话: 测加速就按住 ▲加速, 测转弯就平飞拉一个弯
