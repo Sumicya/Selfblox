@@ -429,7 +429,7 @@ local BG, ON, OFF = Color3.fromRGB(20, 22, 28), Color3.fromRGB(38, 125, 85), Col
 local LIT, CLEAR = Color3.fromRGB(150, 235, 170), 0.9 -- CLEAR = 面板底色透明度
 local function lit(b, on) b.BackgroundColor3 = on and ON or OFF; b.TextColor3 = on and LIT or WHITE end -- 开着/按着/当前页: 底色只剩 10%, 看不出颜色, 状态靠字色
 local PW, ROW = 184, 26 -- 面板宽 200 → 184, 半行按钮 100 → 92; 名字避开下面的控件表 W
-local FOLDW = 18 -- 折叠钮占宽 (原 26): 标题栏只放五段版本, 15 字符 × 7px = 105 + 折叠钮 36 = 141 < 184
+local BODY_MAX_H = 420 -- 菜单固定视口高度, 超出内容通过上下滚动查看
 local gui = mk("ScreenGui", { Name = "Selfblox", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 99999 }, ROOT)
 local runtimeHooks = { pageInfos = nil, dumpNow = nil, FX = nil } -- finalize/HUD 填充的晚绑定运行时引用
 local function ownGui(g) local p = g; while p do if p == gui or p == runtimeHooks.FX then return true end; p = p.Parent end; return false end -- 自家界面物件: moc 的界面探针和 grab 的按钮清单共用
@@ -505,48 +505,27 @@ local cam0 = workspace.CurrentCamera
 local vp = (cam0 and cam0.ViewportSize) or Vector2.new(800, 600) -- 相机还没就绪时读 ViewportSize 直接抛错, 面板一个都建不出来
 local pos = opt("pos", { vp.X / 2 - PW / 2, vp.Y * 0.3 })
 local title = mk("TextLabel", { Name = "SB_Title", Size = UDim2.fromOffset(PW, ROW), Position = UDim2.fromOffset(math.clamp(pos[1], 0, math.max(vp.X - PW, 0)), math.clamp(pos[2], 0, math.max(vp.Y - ROW, 0))), BackgroundColor3 = BG, BackgroundTransparency = CLEAR, BorderSizePixel = 0, Font = FONT, TextSize = TS_TITLE, TextColor3 = WHITE, Text = VERSION }, gui)
-local body = mk("Frame", { Name = "SB_Body", Size = UDim2.new(0, PW, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, Position = title.Position + UDim2.fromOffset(0, ROW), BackgroundColor3 = BG, BackgroundTransparency = CLEAR, BorderSizePixel = 0 }, gui)
-mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 0) }, body)
+local bodyH = math.max(ROW * 2, math.min(BODY_MAX_H, vp.Y - ROW * 2 - 12))
+local body = mk("Frame", { Name = "SB_Body", Size = UDim2.fromOffset(PW, bodyH), Position = title.Position + UDim2.fromOffset(0, ROW), BackgroundColor3 = BG, BackgroundTransparency = CLEAR, BorderSizePixel = 0 }, gui)
 on(title:GetPropertyChangedSignal("Position"), function() body.Position = title.Position + UDim2.fromOffset(0, ROW) end)
-local fitActivePage -- 页面/视口变动时, 按当前页真实高度把整块面板留在屏内
-if cam0 then -- vp 只在上面读一次; 转屏、窗口改大小都会改 ViewportSize, 不重夹整块面板就留在屏外
-	-- 而唯一能把它拖回来的热区就在标题自己身上 —— 出不去, 只能重进游戏. 重夹后 Position 的监听会把 body 一起带过去
-	local function reclamp()
-		local v = cam0.ViewportSize
-		if v.X <= 0 or v.Y <= 0 then return end -- 相机交接时会瞬时读到 0, 那一下别把面板夹到左上角钉死
-		local p = title.Position
-		title.Position = UDim2.fromOffset(math.clamp(p.X.Offset, 0, math.max(v.X - PW, 0)), math.clamp(p.Y.Offset, 0, math.max(v.Y - ROW, 0)))
-		if fitActivePage then fitActivePage() end
-	end
-	on(cam0:GetPropertyChangedSignal("ViewportSize"), reclamp)
-end
-local fold = mk("TextButton", { Size = UDim2.fromOffset(FOLDW, ROW), Position = UDim2.new(1, -FOLDW, 0, 0), BackgroundTransparency = 1, Font = FONT, TextSize = TS_TITLE, TextColor3 = WHITE, Text = "–" }, title)
-local foldHooks = {} -- 想知道"面板是折着还是开着"的模块挂这里
-local function setFold(v) body.Visible = v; fold.Text = (if v then "–" else "+"); for _, f in ipairs(foldHooks) do f(v) end end
-local drag = mk("UIDragDetector", { BoundingUI = gui }, title)
-local flipT, down = -math.huge, nil
-local function flip() -- 一次点按可能同时走三条路 (拖拽器 / +按钮 / 标签自己的输入), 0.2 秒内只认第一条
-	if os.clock() - flipT > 0.2 then flipT = os.clock(); setFold(not body.Visible) end
-end
-on(drag.DragStart, function(p) down = p end) -- 事件名: UIDragDetector 只有 DragStart / DragContinue / DragEnd, 没有 DragBegin (写错 = 真引擎抛错, 脚本死在这一行)
-on(drag.DragEnd, function(p) -- 抬手: 挪动 <8px = 点击 = 折叠, 否则是拖动 = 存位置 (手指会抖, 不能拿 DragContinue 判)
-	if down and (p - down).Magnitude < 8 then flip() else
-		if fitActivePage then fitActivePage() end
-		save("pos", { title.Position.X.Offset, title.Position.Y.Offset })
-	end
-	down = nil
-end)
-on(fold.Activated, flip)
-local pressPos -- 备用: 拖拽器不为纯点按发事件时, 标签自己的输入也认「没挪动=点击」
-on(title.InputBegan, function(i) if tap(i) then pressPos = title.AbsolutePosition end end)
-on(title.InputEnded, function(i)
-	if pressPos and tap(i) then
-		local p = title.AbsolutePosition
-		if math.abs(p.X - pressPos.X) + math.abs(p.Y - pressPos.Y) < 8 then flip() end
-	end
-	pressPos = nil
-end)
 local tabs = row(body)
+tabs.Size = UDim2.new(1, 0, 0, ROW)
+local scroll = mk("ScrollingFrame", { Name = "SB_MenuScroll", Position = UDim2.fromOffset(0, ROW), Size = UDim2.new(1, 0, 1, -ROW), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4, ScrollBarImageTransparency = 0.25, ScrollingDirection = Enum.ScrollingDirection.Y, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0, 0, 0, 0), ElasticBehavior = Enum.ElasticBehavior.WhenScrollable }, body)
+mk("UIPadding", { PaddingBottom = UDim.new(0, 4) }, scroll)
+local fitActivePage -- 视口变化时夹住标题栏, 菜单内容固定高度并独立滚动
+fitActivePage = function()
+	local v = cam0 and cam0.ViewportSize or vp
+	if v.X <= 0 or v.Y <= 0 then return end
+	local h = math.max(ROW * 2, math.min(BODY_MAX_H, v.Y - ROW * 2 - 12))
+	body.Size = UDim2.fromOffset(PW, h)
+	local p = title.Position
+	local y = math.clamp(p.Y.Offset, 0, math.max(v.Y - ROW - h - 8, 0))
+	local x = math.clamp(p.X.Offset, 0, math.max(v.X - PW, 0))
+	if x ~= p.X.Offset or y ~= p.Y.Offset then title.Position = UDim2.fromOffset(x, y); save("pos", { x, y }) end
+end
+local drag = mk("UIDragDetector", { BoundingUI = gui }, title)
+on(drag.DragEnd, function() save("pos", { title.Position.X.Offset, title.Position.Y.Offset }) end)
+if cam0 then on(cam0:GetPropertyChangedSignal("ViewportSize"), fitActivePage) end
 
 local toastL = mk("TextLabel", { Name = "SB_Toast", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 8), Size = UDim2.fromOffset(0, 24), AutomaticSize = Enum.AutomaticSize.X, BackgroundColor3 = BG, BackgroundTransparency = 0.2, BorderSizePixel = 0, Font = FONT, TextSize = TS_TITLE, TextColor3 = WHITE, Visible = false }, gui)
 mk("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }, toastL)
@@ -754,8 +733,7 @@ local C = {
 	fitActivePage = fitActivePage,
 	flat = flat,
 	fmt = fmt,
-	fold = fold,
-	foldHooks = foldHooks,
+	scroll = scroll,
 	gui = gui,
 	heldReleases = heldReleases,
 	hint = hint,
