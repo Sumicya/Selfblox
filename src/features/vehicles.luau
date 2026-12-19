@@ -429,10 +429,10 @@ local function installVehicles(C) -- ═════════ 车: 载具 (�
 	end
 	local function carStop() brakeArmed = false; detach(); reclip(); dropLamps(); restorePatches(seatPatches); curSeat = nil; horn(false) end
 	feature{ kind = "page", id = "sibs", tab = "车", info = carInfo }
-	feature{ group = "驾驶",  kind = "num", w = 0.5, key = "acc", def = 500, label = "加速" }
-	feature{ group = "驾驶",  kind = "num", w = 0.5, key = "carfly", def = 60, label = "飞速" }
-	feature{ group = "驾驶",  kind = "num", w = 0.5, key = "grip", def = 5, label = "抓地" }
-	feature{ group = "驾驶",  kind = "num", w = 0.5, key = "turn", def = 2.2, label = "转向" }
+	feature{ group = "驾驶",  kind = "num", layout = "pair", w = 0.5, key = "acc", def = 500, label = "加速" }
+	feature{ group = "驾驶",  kind = "num", layout = "pair", w = 0.5, key = "carfly", def = 60, label = "飞速" }
+	feature{ group = "驾驶",  kind = "num", layout = "pair", w = 0.5, key = "grip", def = 5, label = "抓地" }
+	feature{ group = "驾驶",  kind = "num", layout = "pair", w = 0.5, key = "turn", def = 2.2, label = "转向" }
 	feature{ group = "驾驶",  kind = "btn", label = "换车(准星)", fn = pick }
 	-- 167 去重: 「穿墙」+「穿墙模式」原来两个控件说同一件事 → 一个三档钮 (关 / 车身 / 全穿)。
 	-- 内部还是老样子读 F.carclip (布尔) 和 F.clipmode (body/all), 换档时一起改, 别的代码不用动。
@@ -465,10 +465,10 @@ local function installVehicles(C) -- ═════════ 车: 载具 (�
 	feature{ group = "控制",  key = "hornon", label = `常声({S.hornkey})`, set = horn, off = function() horn(false) end }
 	feature{ group = "控制",  kind = "hold", label = "声", set = horn }
 	feature{ group = "控制",  key = "brake", label = "急刹", w = 1, h = 36, set = function(v) if not v then brakeArmed = false end end } -- 单占一行, 加高方便触屏急停
-	feature{ group = "控制",  kind = "hold", key = "accel", label = "▲ 加速", h = 36 }
-	feature{ group = "控制",  kind = "hold", key = "decel", label = "▼ 减速", h = 36 }
-	feature{ group = "控制",  kind = "hold", key = "cup", label = "飞 ↑", h = 36 }
-	feature{ group = "控制",  kind = "hold", key = "cdown", label = "飞 ↓", h = 36 }
+	feature{ group = "控制",  kind = "hold", layout = "pair", w = 0.5, key = "accel", label = "▲ 加速", h = 36 }
+	feature{ group = "控制",  kind = "hold", layout = "pair", w = 0.5, key = "decel", label = "▼ 减速", h = 36 }
+	feature{ group = "控制",  kind = "hold", layout = "pair", w = 0.5, key = "cup", label = "飞 ↑", h = 36 }
+	feature{ group = "控制",  kind = "hold", layout = "pair", w = 0.5, key = "cdown", label = "飞 ↓", h = 36 }
 	feature{ group = "控制",  kind = "text", key = "car_status", label = "上车即控; 没车对准按换车" }
 	feature{ kind = "dump", key = "car", dump = carLines }
 	feature{ kind = "tick", tick = carTick, init = wheelInit, off = carStop }
