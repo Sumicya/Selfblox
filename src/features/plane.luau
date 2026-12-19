@@ -254,7 +254,6 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	local tankRetryAt = -1e9
 	local held = setmetatable({}, { __mode = "k" }) -- 143: 真·不扣油接管中的表 → { [键] = 值 }
 	local heldMeta = setmetatable({}, { __mode = "k" }) -- 只撤销仍由本模块持有的元表, 不覆盖游戏后续安装的元表
-	local holdN, holdFail = 0, 0 -- 接管了几处 / 想接管没接成的
 	local TANK_STEP, TANK_BUDGET, TANK_EVERY, TANK_RETRY = 4096, 0.001, 180, 15 -- GC 候选扫描每帧最多约 1ms; 常规重扫 180 秒, 认领缺失时最多每 15 秒补扫
 	ownTbl[tankC], ownTbl[tankR], ownTbl[held] = true, true, true
 	ownTbl[FMKEYS], ownTbl[liveT], ownTbl[liveOf] = true, true, true
@@ -456,12 +455,12 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				end
 				-- 同一油箱可能有多张登记表: 只保留 g 最贴近当前 liquid 的那张, 不再依赖 pairs() 的随机顺序。
 				if score == nil or (e.score ~= nil and score >= e.score) then return end
-				if held[e.t] and held[e.t][e.k] ~= nil then holdKeyOff(e.t, e.k); holdN = math.max(0, holdN - 1) end
+				if held[e.t] and held[e.t][e.k] ~= nil then holdKeyOff(e.t, e.k) end
 				table.remove(fuel, i)
 			end
 		end
 		fuel[#fuel + 1] = { t = t, k = k, n = n, g = g, tank = tank, kind = kind, score = score }
-		if F.pfuelHold then if holdOn(t, k) then holdN += 1 else holdFail += 1 end end
+		if F.pfuelHold then holdOn(t, k) end
 	end
 		local function tget(o, k) -- 读字段: 真·不扣油接管中的表, 原始字段已经挪到 held 里了, rawget 读不到
 		local v = rawget(o, k)
@@ -524,7 +523,6 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			if not selected or owners[selected] ~= 1 or e.t ~= selected then
 				if held[e.t] and held[e.t][e.k] ~= nil then
 					holdKeyOff(e.t, e.k)
-					holdN = math.max(0, holdN - 1)
 				end
 				table.remove(fuel, i)
 				stalePins += 1
@@ -991,8 +989,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	end
 	local function setHold(v) -- 143「真·不扣油」开关: 钉住的油箱表接管读写 (往小里写就丢掉); 关掉 / 清档时还原
 		if v then
-			holdN, holdFail = 0, 0
-			for _, e in ipairs(fuel) do if holdOn(e.t, e.k) then holdN += 1 else holdFail += 1 end end
+			for _, e in ipairs(fuel) do holdOn(e.t, e.k) end
 			local active, fallback, blocked = 0, 0, 0
 			for _, e in ipairs(fuel) do
 				local h = held[e.t]
@@ -1009,7 +1006,6 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		else
 			local n = 0
 			for t in pairs(held) do holdOff(t); n += 1 end
-			holdN = 0
 			if n > 0 then toast(`真·不扣油: 已还原 {n} 张表`) end
 		end
 		return true
