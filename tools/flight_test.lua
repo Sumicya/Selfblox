@@ -79,9 +79,15 @@ CFMT.__add = function(a, b) -- CFrame + Vector3: 只平移, 姿态不动
 end
 local CFrame = {
 	new = cf,
-	Angles = function(_, _, rz) -- 只用到绕 Z; R = Rz, 列: 右 (c, s, 0), 上 (-s, c, 0), 后 (0, 0, 1)
-		local c, s = math.cos(rz), math.sin(rz)
-		return cf(0, 0, 0, c, s, 0, -s, c, 0, 0, 0, 1)
+	Angles = function(rx, ry, rz) -- XYZ 欧拉旋转桩; 飞行姿态测试会分别使用 X/Y/Z 局部轴
+		local function axis(x, y, z)
+			local cx, sx, cy, sy, cz, sz = math.cos(x), math.sin(x), math.cos(y), math.sin(y), math.cos(z), math.sin(z)
+			local ax = cf(0, 0, 0, 1, 0, 0, 0, cx, sx, 0, -sx, cx)
+			local ay = cf(0, 0, 0, cy, 0, -sy, 0, 1, 0, sy, 0, cy)
+			local az = cf(0, 0, 0, cz, sz, 0, -sz, cz, 0, 0, 0, 1)
+			return ax * ay * az
+		end
+		return axis(rx or 0, ry or 0, rz or 0)
 	end,
 }
 
@@ -590,9 +596,9 @@ do
 	local C = newCase({ throttle = 0 })
 	local W = C.W
 	check("B1 无限油默认开, 启动时自己装上存档钩子", C.F.pfuel == true and C.hooked() and #C.warns == 0 and #C.toasts == 0)
-	check("B2 力度默认 200, 滚速 90, 响应 1.5", C.S.pthrust == 200 and C.S.proll == 90 and C.S.presp == 1.5)
+	check("B2 力度默认 200, 滚速 90, 响应 1.5, 高机动速率 180", C.S.pthrust == 200 and C.S.proll == 90 and C.S.presp == 1.5 and C.S.pmanrate == 180)
 	check("B3 推力开关 / 按住改平 已经删掉", C.feat("pthrust", "toggle") == nil and C.feat("plevel", "hold") == nil and C.F.pthrust == nil and C.F.plevel == nil)
-	check("B4 加减速 / 左右移 / 左右滚 都在", C.feat("paccel", "hold") ~= nil and C.feat("pdecel", "hold") ~= nil and C.feat("pshiftL", "hold") ~= nil and C.feat("pshiftR", "hold") ~= nil and C.feat("prollL", "hold") ~= nil and C.feat("prollR", "hold") ~= nil)
+	check("B4 加减速 / 左右移 / 左右滚 / 高机动俯仰偏航控件都在", C.feat("paccel", "hold") ~= nil and C.feat("pdecel", "hold") ~= nil and C.feat("pshiftL", "hold") ~= nil and C.feat("pshiftR", "hold") ~= nil and C.feat("prollL", "hold") ~= nil and C.feat("prollR", "hold") ~= nil and C.feat("pmYawL", "hold") ~= nil and C.feat("pmYawR", "hold") ~= nil and C.feat("pmPitchUp", "hold") ~= nil and C.feat("pmPitchDown", "hold") ~= nil and C.feat("pmaneuver", "toggle") ~= nil)
 	local v0 = W.speed
 	C.run(60)
 	check("B5 不按任何东西: 速度不变", near(W.speed, v0, 1e-9))
@@ -664,6 +670,17 @@ do
 	C.run(60)
 	check("D8 滚速改成 45°/秒", near(math.deg(W.gb - g4), -45, 0.5), d2(math.deg(W.gb - g4)))
 	check("D9 头行显示 翻滚=右/45", C.has("翻滚=右/45"))
+	local Cm = newCase({ mirrorIn = true })
+	Cm.setToggle("pmaneuver", true); Cm.claim()
+	local f0 = Cm.W.mirror.rotation.LookVector
+	Cm.hold("pmYawR", true); Cm.run(60)
+	local f1 = Cm.W.mirror.rotation.LookVector
+	check("D10 高机动右偏航直接改姿态: 180°/秒运行 1 秒, 机头转向约 180°", f0.X * f1.X + f0.Y * f1.Y + f0.Z * f1.Z < -0.99 and Cm.stat().wrR == 60, tostring(f0) .. " → " .. tostring(f1))
+	local Cp = newCase({ mirrorIn = true })
+	Cp.setToggle("pmaneuver", true); Cp.claim()
+	Cp.hold("pmPitchUp", true); Cp.run(30)
+	local fp, up = Cp.W.mirror.rotation.LookVector, Cp.W.mirror.rotation.UpVector
+	check("D11 高机动抬头直接改姿态: 90°后机头与机背方向一致", fp.X * up.X + fp.Y * up.Y + fp.Z * up.Z > 0.99 and Cp.stat().wrR == 30, tostring(fp) .. " · " .. tostring(up))
 end
 
 do
