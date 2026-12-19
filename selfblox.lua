@@ -2583,19 +2583,25 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			if mt and getmetatable(t) == mt then pcall(setmetatable, t, nil) end
 		end
 	end
-	local function pin(t, k, n, g, tank, kind)
+	local function pin(t, k, n, g, tank, kind, score)
 		if table.isfrozen and table.isfrozen(t) then return end
 		for i = #fuel, 1, -1 do
 			local e = fuel[i]
-			if e.tank == tank and e.kind == kind and (e.t ~= t or e.k ~= k) then
+			if e.tank == tank and e.kind == kind then
+				if e.t == t and e.k == k then
+					if score ~= nil and (e.score == nil or score < e.score) then e.score = score end
+					return
+				end
+				-- 同一油箱可能有多张登记表: 只保留 g 最贴近当前 liquid 的那张, 不再依赖 pairs() 的随机顺序。
+				if score == nil or (e.score ~= nil and score >= e.score) then return end
 				if held[e.t] and held[e.t][e.k] ~= nil then holdKeyOff(e.t, e.k); holdN = math.max(0, holdN - 1) end
 				table.remove(fuel, i)
-			elseif e.t == t and e.k == k then return end
+			end
 		end
-		fuel[#fuel + 1] = { t = t, k = k, n = n, g = g, tank = tank, kind = kind }
+		fuel[#fuel + 1] = { t = t, k = k, n = n, g = g, tank = tank, kind = kind, score = score }
 		if F.pfuelHold then if holdOn(t, k) then holdN += 1 else holdFail += 1 end end
 	end
-	local function tget(o, k) -- 读字段: 真·不扣油接管中的表, 原始字段已经挪到 held 里了, rawget 读不到
+		local function tget(o, k) -- 读字段: 真·不扣油接管中的表, 原始字段已经挪到 held 里了, rawget 读不到
 		local v = rawget(o, k)
 		if v ~= nil then return v end
 		local h = held[o]
@@ -2653,12 +2659,13 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		for o in pairs(tankR) do
 			local t = rawget(o, "t")
 			local nm = t and linkT[t]
-			if nm and not (table.isfrozen and table.isfrozen(o)) then
+			if nm and rawget(o, "n") == nm and not (table.isfrozen and table.isfrozen(o)) then
 				local lc, lq, g, k = tget(t, "liquidCapacity"), tget(t, "liquid"), tget(o, "g"), tget(o, "k")
-				if type(lc) == "number" and lc > 0 and type(lq) == "number" and type(g) == "number" and math.abs(g - lq) <= 0.01 + 1e-3 * lc then
-					pin(o, "g", `油箱.{nm}.g`, lc, nm, "g")
+				local score = type(g) == "number" and type(lq) == "number" and math.abs(g - lq) or math.huge
+				if type(lc) == "number" and lc > 0 and type(lq) == "number" and type(g) == "number" and score <= 0.01 + 1e-3 * lc then
+					pin(o, "g", `油箱.{nm}.g`, lc, nm, "g", score)
 					hits += 1
-					if type(k) == "number" and k >= 0 and k <= 1 and math.abs(k - lq / lc) <= 1e-3 then pin(o, "k", `油箱.{nm}.k`, 1, nm, "k"); hits += 1 end
+					if type(k) == "number" and k >= 0 and k <= 1 and math.abs(k - lq / lc) <= 1e-3 then pin(o, "k", `油箱.{nm}.k`, 1, nm, "k", score); hits += 1 end
 				end
 			end
 		end
@@ -2911,11 +2918,12 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		for i = 1, #reg do -- 登记项指向已认领的油箱表: g 钉到容量, k 是比例 (0~1) 就钉到 1
 			local e = reg[i]
 			local nm = linked[e.t]
-			if nm and not e.frz then
+			if nm and e.n == nm and not e.frz then
 				local lc, lq = rawget(e.t, "liquidCapacity"), rawget(e.t, "liquid")
-				if type(lc) == "number" and lc > 0 and type(lq) == "number" and math.abs(e.g - lq) <= 0.01 + 1e-3 * lc then
-					pin(e.o, "g", `油箱.{nm}.g`, lc, nm, "g")
-					if type(e.k) == "number" and e.k >= 0 and e.k <= 1 and math.abs(e.k - lq / lc) <= 1e-3 then pin(e.o, "k", `油箱.{nm}.k`, 1, nm, "k") end
+				local score = type(e.g) == "number" and type(lq) == "number" and math.abs(e.g - lq) or math.huge
+				if type(lc) == "number" and lc > 0 and type(lq) == "number" and score <= 0.01 + 1e-3 * lc then
+					pin(e.o, "g", `油箱.{nm}.g`, lc, nm, "g", score)
+					if type(e.k) == "number" and e.k >= 0 and e.k <= 1 and math.abs(e.k - lq / lc) <= 1e-3 then pin(e.o, "k", `油箱.{nm}.k`, 1, nm, "k", score) end
 					hits += 1
 				elseif #tnote < 20 then
 					tnote[#tnote + 1] = `认领#{scanN}: 登记项(没钉) n={e.n} g={e.g} k={tostring(e.k)} 表 liquid={tostring(rawget(e.t, "liquid"))}/{tostring(rawget(e.t, "liquidCapacity"))}`
