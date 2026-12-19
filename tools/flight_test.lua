@@ -1101,6 +1101,16 @@ do
 	check("Q15 换机后同名油箱对象重建: 旧表解绑, GC 重扫并认领新表",
 		C10.stat().pins == 15 and near(newTank.liquid, newTank.liquidCapacity - 2 / 60, 1e-6) and near(oldTank.liquid, 17, 1e-9),
 		`pins={C10.stat().pins} new={newTank.liquid} old={oldTank.liquid}`)
+	local C11 = newCase({ throttle = 1 })
+	local W11 = C11.W
+	C11.setToggle("pfuel", true); C11.save()
+	local delayedTank = W11.tanks["wing:2"]
+	for i = #W11.gcTrue, 1, -1 do if W11.gcTrue[i] == delayedTank then table.remove(W11.gcTrue, i) end end
+	C11.run(2)
+	check("Q16a 首轮 GC 漏掉一张油箱表时, 其他油箱先正常认领且保留重扫状态", C11.stat().pins > 0 and C11.stat().pins < 15, tostring(C11.stat().pins))
+	W11.gcTrue[#W11.gcTrue + 1] = delayedTank -- 模拟执行器/GC 首轮快照漏项后对象重新可见
+	C11.run(905) -- 15 秒重试窗口
+	check("Q16b 首轮漏认的油箱在 15 秒后自动重扫并补齐", C11.stat().pins == 15 and near(delayedTank.liquid, delayedTank.liquidCapacity - 2 / 60, 1e-6), `pins={C11.stat().pins} liquid={delayedTank.liquid}`)
 end
 
 do
@@ -1443,8 +1453,10 @@ do
 	setmetatable(tk, { __index = function() return nil end }) -- 表自己带元表: 不碰
 	C3.setToggle("pfuelHold", true)
 	C3.save(); C3.run(2)
-	C3.run(120) -- 不支持元表接管的这一箱必须降级逐帧回填, 不能静默漏油
-	check("V11 表自己带元表: 14 处接管 + 1 处逐帧回填, 两秒后仍满", C3.has("托14 回填1 不可写0") and near(tk.liquid, tk.liquidCapacity, 1e-9) and #C3.warns == 0, d2(tk.liquid))
+	C3.run(120) -- 不支持元表接管的这一箱逐帧回填; 游戏最后一步消耗应只留一帧差额
+	check("V11a 表自己带元表: 两秒连续回填, 油量最多差一帧燃耗", C3.has("托14 回填1 不可写0") and near(tk.liquid, tk.liquidCapacity - 2 / 60, 1e-6) and #C3.warns == 0, d2(tk.liquid))
+	C3.tick(1 / 60)
+	check("V11b 下一次回填 tick 恢复到容量", near(tk.liquid, tk.liquidCapacity, 1e-9), d2(tk.liquid))
 	local C4 = newCase({})
 	C4.setToggle("pfuel", true)
 	C4.setToggle("pfuelHold", true)
