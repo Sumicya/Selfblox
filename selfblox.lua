@@ -504,13 +504,12 @@ end
 local cam0 = workspace.CurrentCamera
 local vp = (cam0 and cam0.ViewportSize) or Vector2.new(800, 600) -- 相机还没就绪时读 ViewportSize 直接抛错, 面板一个都建不出来
 local pos = opt("pos", { vp.X / 2 - PW / 2, vp.Y * 0.3 })
-local title = mk("TextLabel", { Name = "SB_Title", Size = UDim2.fromOffset(PW, ROW), Position = UDim2.fromOffset(math.clamp(pos[1], 0, math.max(vp.X - PW, 0)), math.clamp(pos[2], 0, math.max(vp.Y - ROW, 0))), BackgroundColor3 = BG, BackgroundTransparency = CLEAR, BorderSizePixel = 0, Font = FONT, TextSize = TS_TITLE, TextColor3 = WHITE, Text = VERSION, TextXAlignment = Enum.TextXAlignment.Left }, gui)
-mk("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 36) }, title)
+local title = mk("TextButton", { Name = "SB_Title", Size = UDim2.fromOffset(PW, ROW), Position = UDim2.fromOffset(math.clamp(pos[1], 0, math.max(vp.X - PW, 0)), math.clamp(pos[2], 0, math.max(vp.Y - ROW, 0))), BackgroundColor3 = BG, BackgroundTransparency = CLEAR, BorderSizePixel = 0, Font = FONT, TextSize = TS_TITLE, TextColor3 = WHITE, Text = VERSION, TextXAlignment = Enum.TextXAlignment.Center, AutoButtonColor = false }, gui)
+mk("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, title)
 local bodyH = math.max(ROW * 2, math.min(BODY_MAX_H, vp.Y - ROW * 2 - 12))
 local folded = opt("fold", false)
 local body = mk("Frame", { Name = "SB_Body", Size = UDim2.fromOffset(PW, bodyH), Position = title.Position + UDim2.fromOffset(0, ROW), BackgroundColor3 = BG, BackgroundTransparency = CLEAR, BorderSizePixel = 0, Visible = not folded }, gui)
-local foldButton = mk("TextButton", { Name = "SB_Fold", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0), Size = UDim2.fromOffset(32, ROW), BackgroundTransparency = 1, BorderSizePixel = 0, Font = FONT, TextSize = 20, TextColor3 = WHITE, Text = if folded then "+" else "−", AutoButtonColor = false, ZIndex = 5 }, title)
-on(foldButton.Activated, function() folded = not folded; body.Visible = not folded; foldButton.Text = if folded then "+" else "−"; save("fold", folded) end)
+on(title.Activated, function() folded = not folded; body.Visible = not folded; save("fold", folded) end)
 on(title:GetPropertyChangedSignal("Position"), function() body.Position = title.Position + UDim2.fromOffset(0, ROW) end)
 local tabs = row(body)
 tabs.Size = UDim2.new(1, 0, 0, ROW)
@@ -1155,7 +1154,7 @@ local function installMovement(C) -- ═════════ 动: 角色 (�
 			i = j
 		end
 		-- 录明细时按 PlaceId+滑块有无去重: 避免切换商店/建造子面板就反复重写 1.3 万行 650KB 全清单 (手点写报告仍全吐)
-		return L, (if forLog then `{game.PlaceId}:{next(uiFound) ~= nil}` else nil)
+		return L, (if forLog then `{game.PlaceId}:{uiSig}` else nil)
 	end }
 end
 installMovement(C)
@@ -1935,7 +1934,7 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 	local pageInfos = function(...) local fn = runtimeHooks.pageInfos; if fn then return fn(...) end; return {} end
 	local dumpNow = function(...) local fn = runtimeHooks.dumpNow; if fn then return fn(...) end end
 	local SLICE_KB = 24000 -- 24000 KiB = 24,576,000 B, 严格低于 25MB 上传上限
-	local count, written, sliceIdx, inited, lastCfg, lastDump = 0, 0, 0, false, nil, {}
+	local count, written, sliceIdx, inited, lastCfg, lastPage, lastDump = 0, 0, 0, false, nil, nil, {}
 	local function readLog()
 		if not (isfile and readfile) then return "" end
 		local okr, cur = pcall(function() return isfile(LOGFILE) and readfile(LOGFILE) or "" end)
@@ -1976,7 +1975,7 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 			local ok = if cap > 0 and #cur > cap then archiveOversized(cur, cap) else pcall(writefile, nextSliceName(), cur)
 			if not ok then pcall(writefile, PREVLOG, cur) end
 		end
-		lastCfg = nil; table.clear(lastDump)
+		lastCfg, lastPage = nil, nil; table.clear(lastDump)
 		writeLog(`---- Selfblox {VERSION} {os.date("%Y-%m-%d ")}{clock(true)} ({note}) ----\n`, true)
 	end
 	local function initLog()
@@ -1993,7 +1992,12 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 		local L = { `[{clock(true)}] #{count}` }
 		local cfg = Http:JSONEncode(saved)
 		if cfg ~= lastCfg then L[#L + 1] = `配置 {cfg}`; lastCfg = cfg end -- 配置不变不重复刷进长时日志
-		for _, line in ipairs(pageInfos()) do L[#L + 1] = line end
+		local pageLines = pageInfos()
+		local pageKey = table.concat(pageLines, "\n")
+		if pageKey ~= lastPage then
+			for _, line in ipairs(pageLines) do L[#L + 1] = line end
+			lastPage = pageKey
+		end
 		if F.logdetail then
 			for _, k in ipairs(dumpKeys()) do
 				local ok, lines, sig = pcall(DUMP[k], true)
@@ -2001,7 +2005,7 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 					L[#L + 1] = `-- {k} dump 报错: {tostring(lines)}`
 				elseif #lines > 0 then
 					local key = sig or table.concat(lines, "\n")
-					if k == "plane" or key ~= lastDump[k] then
+					if key ~= lastDump[k] then
 						lastDump[k] = key
 						L[#L + 1] = `-- {k} dump`
 						for _, x in ipairs(lines) do L[#L + 1] = "  " .. tostring(x) end
@@ -3560,7 +3564,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			local root, ok, ks = roots[1], false, nil
 			if root then ok, ks = pcall(keysOf, root) end
 			if ok and not gSeenK[ks] then gSeenK[ks] = true; gNote(`认不出参数表: {ks}{not complete and " (扫描到上限)" or ""}`) end
-			return true
+			return nil -- 归属不明/扫描不完整一律放行, 绝不把未知调用当成自机损坏
 		end
 		local function wrap(t, depth, hk, names) -- 表里的函数换成带开关的壳 (子表 / 元表 __index 也换; 工厂返回的表由 call 接着换)
 			if gWrapped[t] then return end
@@ -3582,10 +3586,12 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 					end
 					local h = clo(function(...)
 						if F.pguard then
-							if not hit or not mine(...) then
+							local owner = if hit then mine(...) else false
+							if not hit or owner ~= true then
 								gPassed += 1
 								if not gSeenP[n] then gSeenP[n] = true; gNote(`放行 {n}({args(...)})`) end
-								if hit and type((...)) == "table" and not gSeenP[n .. ":表"] then gSeenP[n .. ":表"] = true; gNote(`放行 {n}: 参数表指着别人的飞机`) end
+								if hit and owner == nil and not gSeenP[n .. ":unknown"] then gSeenP[n .. ":unknown"] = true; gNote(`归属不明，放行 {n}({args(...)})`) end
+								if hit and owner == false and type((...)) == "table" and not gSeenP[n .. ":表"] then gSeenP[n .. ":表"] = true; gNote(`放行 {n}: 参数表指着别人的飞机`) end
 							else
 								gBlocked += 1
 								if not gSeen[n] then gSeen[n] = true; gNote(`拦下 {n}({args(...)})`) end
@@ -3643,7 +3649,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 					gNote(`  {e.n} @行{debug.info and debug.info(e.f, "l") or 0} 上值 {table.concat(ups, ","):sub(1, 100)}`)
 				end
 			end)
-			return #gHooks > 0, "没有可用项"
+			return #gHooks > 0, (#gHooks > 0 and "installed" or "没有可用项")
 		end
 		local gReAt = 0 -- 上次重装钩子的时刻 (167)
 		local STORE = { "bomb", "missile", "rocket", "torpedo", "warhead" } -- 143: 挂架上的弹药模型 (名字带这些的零件 / 它们的子件) 不关查询: 游戏要靠查询找它们
@@ -3661,8 +3667,21 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			end
 			return false
 		end
+		-- Damage 拦截只在真实飞行 HUD 存在且存档未判定落地时启用；机库/建造界面绝不挂钩。
+		local function flying()
+			local pg = me and me:FindFirstChildOfClass("PlayerGui")
+			if not (pg and pg:FindFirstChild("PlaneFlightHud")) then return false end
+			return not snap or snap.airborne ~= false
+		end
 		local function setGuard(v)
 			if v then
+				if not flying() then
+					if #gHooks > 0 then clearHooks() end
+					restorePatches(gParts)
+					toast("已启用；起飞后才安装保护钩子")
+					return true
+				end
+				if scanVer == 0 then pcall(scan) end
 				local ok, a, b = pcall(install)
 				toast(if ok and a then "保护已请求，效果未验证" else "保护未启动：" .. tostring(ok and b or a))
 				return ok and a == true
@@ -3672,25 +3691,26 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			restorePatches(gParts)
 			return true
 		end
-		-- 167: 在不在飞 —— 有存档看存档; 还没存过档 (刚上飞机 / 存档没发出来) 就看游戏的飞行界面在不在,
-		--   不能因为「还没见过存档」就整段不保护 (原来 snap 是 nil 时一律当在地面, 于是起飞头几秒裸奔)。
-		local function flying()
-			if snap then return snap.airborne ~= false end
-			local pg = me and me:FindFirstChildOfClass("PlayerGui")
-			return pg ~= nil and pg:FindFirstChild("PlaneFlightHud") ~= nil
-		end
 		feature{ kind = "tick", tick = function()
 			if not F.pguard then return end
 			local now = os.clock()
 			if now - gAt < 0.5 then return end
 			gAt = now
-			if now - gReAt > 10 then -- 定期检查模块实例; Damage 被替换时先卸旧包装再装新包装
-				gReAt = now
-				local ok, a, b = pcall(install)
-				if ok and a then gNote("换机后重装钩子") else gNote(`重装钩子没成: {tostring(ok and b or a)}`) end
+			if not flying() then
+				if #gHooks > 0 then gNote("离开飞行状态，已恢复 Damage 原函数"); clearHooks() end
+				if next(gParts) then restorePatches(gParts) end
+				gReAt = 0
+				return
 			end
-			if flying() then
-				gStoreN = 0
+			if now - gReAt > 10 then -- 飞行中才定期检查模块实例; Damage 被替换时重装
+				gReAt = now
+				if scanVer == 0 then pcall(scan) end
+				local ok, a, b = pcall(install)
+				if ok and a then
+					if b == "installed" then gNote("Damage 钩子已安装") end
+				else gNote(`重装钩子没成: {tostring(ok and b or a)}`) end
+			end
+			gStoreN = 0
 				pcall(function() -- 飞机刚被销毁 / 换掉时这里会抛错, 不能让它把这一帧别的活儿带崩
 					for _, p in ipairs(planes) do
 						if p.mine and typeof(p.model) == "Instance" then
@@ -5465,12 +5485,13 @@ do
 			end
 		elseif page then
 			-- 分组只隔离排版, 不显示独立标题; 组内项目始终展开, 长页面统一由菜单滚动条浏览。
-			if e.group and e.group ~= curGName then
+			if e.group ~= curGName then
 				closeRow()
-				curGName, cur, used, curH = e.group, nil, 0, nil
-
-				curGroup = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = ord() }, page)
-				mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 0) }, curGroup)
+				curGName, cur, used, curH, curGroup = e.group, nil, 0, nil, nil
+				if e.group then
+					curGroup = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = ord() }, page)
+					mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 0) }, curGroup)
+				end
 			end
 			local parent, w, controlW, full = curGroup or page, e.w or (if k == "text" then 1 else 1/3), nil, false
 			if NOUI[k] then -- 无控件，不消耗行宽
