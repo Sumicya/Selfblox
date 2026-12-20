@@ -450,7 +450,7 @@ local function newCase(o)
 		VIM = { SendKeyEvent = function(_, down, key, rep, inst) keys[#keys + 1] = { down = down, key = tostring(key), rep = rep } end }, -- 155: 真键盘油门键
 		Enum = { KeyCode = setmetatable({}, { __index = function(_, k) return k end }) },
 		toast = function(m) toasts[#toasts + 1] = m end, fmt = fmt, nn = nn, on = function() end,
-		me = { FindFirstChildOfClass = function() return nil end }, workspace = { GetChildren = function() return {} end, CurrentCamera = o.aim and { CFrame = o.aim } or nil },
+		me = { FindFirstChildOfClass = function() return nil end }, workspace = { GetChildren = function() return {} end, CurrentCamera = o.aim and { CFrame = o.aim, ViewportSize = { X = 1280, Y = 720 }, FieldOfView = 70 } or nil },
 		RS = { DescendantAdded = {}, FindFirstChild = function(_, name, rec) return (name == "Damage" and rec) and W.dmgScript or nil end },
 		planes = W.planes, require = W.require, hookfunction = W.hookfunction, newcclosure = function(f) W.ccN += 1; return f end,
 		debug = { info = function(_, what) return what == "l" and 42 or nil end, getupvalue = function(f, i) local u = W.ups[f]; return u and u[i] end },
@@ -702,23 +702,18 @@ do
 	check("D9 头行显示 翻滚=右/45", C.has("翻滚=右/45"))
 	local aim = CFrame.Angles(math.rad(12), math.rad(35), 0)
 	local Cm = newCase({ mirrorIn = true, omegaIn = true, aim = aim })
-	Cm.F.presp, Cm.S.presp = true, 1.5 -- 高机动接管时不允许响应放大再叠一层角速度反馈
 	Cm.setToggle("pmaneuver", true); Cm.claim()
-	Cm.W.mirror[Cm.W.omk] = vec3(0, 0.5, 0) -- 非零角速度不再决定机头朝向
-	local f0, a = Cm.W.mirror.rotation.LookVector, aim.LookVector
-	local d0 = f0.X * a.X + f0.Y * a.Y + f0.Z * a.Z
+	local f0 = Cm.W.mirror.rotation.LookVector
 	Cm.run(60)
 	local f1 = Cm.W.mirror.rotation.LookVector
-	local d1 = f1.X * a.X + f1.Y * a.Y + f1.Z * a.Z
-	check("D10 高机动把机头收敛到屏幕中心准星", d1 > d0 + 0.05 and d1 > 0.995 and Cm.stat().wrR > 0 and Cm.stat().wrA == 0, "dot " .. tostring(d0) .. " → " .. tostring(d1) .. "; 姿态写 " .. tostring(Cm.stat().wrR) .. "; 角速写 " .. tostring(Cm.stat().wrA))
+	check("D10 活动方向标志未识别时不把相机中心当目标", near(f0.X, f1.X, 1e-9) and near(f0.Y, f1.Y, 1e-9) and near(f0.Z, f1.Z, 1e-9) and Cm.stat().wrR == 0 and Cm.has("高机动=待识别方向标志"), "前 " .. tostring(f0) .. " → 后 " .. tostring(f1) .. "; 姿态写 " .. tostring(Cm.stat().wrR))
 	local Cn = newCase({ mirrorIn = true, omegaIn = true })
-	Cn.F.presp, Cn.S.presp = true, 1.5
 	Cn.setToggle("pmaneuver", true); Cn.claim()
-	local n0 = Cn.W.mirror.rotation.LookVector
 	Cn.W.mirror[Cn.W.omk] = vec3(0, 0.5, 0)
+	local n0 = Cn.W.mirror.rotation.LookVector
 	Cn.run(60)
 	local n1 = Cn.W.mirror.rotation.LookVector
-	check("D11 没有准星相机时不跟随角速度乱转", near(n0.X, n1.X, 1e-9) and near(n0.Y, n1.Y, 1e-9) and near(n0.Z, n1.Z, 1e-9) and Cn.stat().wrR == 0 and Cn.stat().wrA == 0, "前 " .. tostring(n0) .. " → 后 " .. tostring(n1) .. "; 姿态写 " .. tostring(Cn.stat().wrR) .. "; 角速写 " .. tostring(Cn.stat().wrA))
+	check("D11 活动方向标志未识别时不跟随原生角速度乱转", near(n0.X, n1.X, 1e-9) and near(n0.Y, n1.Y, 1e-9) and near(n0.Z, n1.Z, 1e-9) and Cn.stat().wrR == 0 and Cn.stat().wrA == 0, "前 " .. tostring(n0) .. " → 后 " .. tostring(n1) .. "; 姿态写 " .. tostring(Cn.stat().wrR))
 
 end
 
