@@ -14,7 +14,7 @@ local function show(name)
 end
 do
 	local page, pid, cur, used, curH, curKids
-	local curGroup, curGName -- 当前分组容器/名称; 分组只作标题, 不再折叠
+	local curGroup, curGName -- 当前分组容器/名称; 保留布局边界, 不显示独立标题
 	-- 收行: 三列/两列/重要单列由 feature.layout 明确决定; 不足一行的遗留控件均分, 不留空白。
 	local function closeRow()
 		if cur and curKids and #curKids > 0 and used < 0.999 then
@@ -37,11 +37,11 @@ do
 				tabBtns[e.id] = btn(tabs, e.tab, function() show(e.id) end, 1 / #ACTIVE)
 			end
 		elseif page then
-			-- 分组标题保留, 组内项目始终展开; 长页面统一由菜单滚动条浏览。
+			-- 分组只隔离排版, 不显示独立标题; 组内项目始终展开, 长页面统一由菜单滚动条浏览。
 			if e.group and e.group ~= curGName then
 				closeRow()
 				curGName, cur, used, curH = e.group, nil, 0, nil
-				local head = ui("TextLabel", page, nil, { TextSize = TS_HEAD, Text = e.group, TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, TextColor3 = Color3.fromRGB(180, 190, 205) })
+
 				curGroup = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = ord() }, page)
 				mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 0) }, curGroup)
 			end
