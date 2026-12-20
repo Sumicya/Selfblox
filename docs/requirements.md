@@ -97,8 +97,7 @@
 - 同轮 Selfblox_log.txt 实际 wc -c 为 3,717,076 B、61,663 行。末段武器 dump 记录发出 122、接收 445；事件样例包含发 rockets、收 chaff/flares/seeker/hostileLaunch/trigger/rockets/kill。飞机存档记录 airborne=true，速度约 312.6，坡度 -90.0°、俯仰 3.9°、角速度 (0.474, 0.055, 0.307)。这些数据证明武器收发探针有采集，不证明视频与日志必然来自同一秒级会话。
 - 原代码 wRec 遇到完全相同的事件时只增加聚合次数并更新末次时刻，提前 return，未将重复事件逐次写入 wPend；因此日志不能完整保留连续重复事件的时间顺序。现改为每次收发都入队，摘要仍聚合；Remote 首参显示名末段归一化后分类，非字符串首参记录 type/typeof；参数上限由 5 个载荷参数提高到 11 个并保留超出数量提示。状态行把原「开火」学习计数改为「学表」，另列事件开火计数。
 - 当前日志中「武器使用时刻累计 0」与 122 条发出事件不一致，最可能的代码路径是开火分类过度依赖 type(v)==string；现加入枚举显示名末段归一化和明确 FIRE 表识别，但真实首参类型仍需下一份 Delta 日志验证。不能把这次修复报告为真机已证实。
-- 活动方向标志采集现在在高机动或武器探针开启时都运行；未识别前仍不把相机中心当目标，也没有新增飞机姿态写入闭环。
-- 新会话启动先重置主日志并在可读回时核验，再枚举删除 Selfblox_log_数字.txt 与 PREVLOG 备份；重新开启录制重置会话状态和武器事件队列。listfiles/delfile 缺失、枚举失败或删除失败会在状态行提示。内存文件系统测试新增 C13/C14 及 B24 用例，但未执行；Delta 的真实文件 API 仍待真机验证。
+- 活动方向标志采集现在在高机动或武器探针开启时都运行；未识别前仍不把相机中心当目标，也没有新增飞机姿态写入闭环。- 新会话启动先重置主日志并在可读回时核验，再枚举删除 Selfblox_log_数字.txt 与 PREVLOG 备份；重新开启录制重置会话状态和武器事件队列。listfiles/delfile 缺失、枚举失败或删除失败会在状态行提示。内存文件系统测试新增 C13/C14 及 B24 用例，但未执行；Delta 的真实文件 API 仍待真机验证。
 - 本轮未生成 selfblox.lua bundle，也未升级 VERSION；容器无法访问 GitHub 网络，且没有 luau / luau-compile。不得将当前源文件提交描述为可直接加载的完整产物。
 
 
@@ -197,8 +196,7 @@
 **一、顶尖实践还会补什么？**
 
 - 页面布局按实际可见控件测量内容高度，隐藏页不参与滚动范围；对空页/失败页区分没有注册控件和功能初始化失败，提供可定位诊断而不是静默空白。
-- ScrollingFrame 保持正数 ScrollBarThickness 与可见 ScrollBarImageTransparency；VerticalScrollBarInset 设为 None，避免为滚动条额外缩窄内容区。
-- Damage 保护按明确所有权分级：明确敌机放行，自机拦截；未知归属恢复初版保守拦截策略，并用真实日志中大量放行计数作为回归判据。
+- ScrollingFrame 保持正数 ScrollBarThickness 与可见 ScrollBarImageTransparency；VerticalScrollBarInset 设为 None，避免为滚动条额外缩窄内容区。- Damage 保护按明确所有权分级：明确敌机放行，自机拦截；未知归属恢复初版保守拦截策略，并用真实日志中大量放行计数作为回归判据。
 - 标题栏手势使用起点到当前点的位移阈值判断拖动，不能依赖 UIDragDetector.DragStart 的时序；鼠标移动与触屏移动都应取消点击，只有同一按压完成且位移未越阈值才折叠。
 
 **二、应从哪份原始材料入手？**
@@ -251,3 +249,21 @@
 - 日志清理改为合并枚举 `listfiles("")` 与 `listfiles(".")`，覆盖 `Selfblox_log_NNN.txt`、重复后缀 `Selfblox_log_NNN(1).txt`、`Selfblox_log(1).txt` 和 prev 备份；每次删除后调用 `isfile` 验证，统计候选/删除确认/失败/残留，并把结果写入新主日志。扩展 `tools/log_test.lua` 对重复命名和删除失败的反例。Luau 测试因本环境无 luau/lua 执行器，未运行。
 - 页面空白仍未宣称修复。`src/startup/finalize.luau` 的 pageInfos 新增每页注册数、成功数、失败数、可见控件数、UIListLayout 内容高度和 Frame 实际高度，供下一份日志准确区分“没有注册控件/构建失败/布局高度异常”。此前只刷新 CanvasPosition 并不能证明页面内容已显示；本轮先补可观测性，页面根因仍待新日志数据定位。
 - `selfblox.lua` 在以上源文件和测试改动完成后需按 manifest 重新生成并复核；无本地 Luau 工具链，不得报告 Luau 自测、编译或 Delta 通过。
+
+## 2026-12-20：README 规范指针改为动态 main 入口
+
+### 四问（实施前）
+
+**一、顶尖实践还会补什么？** 指针应指向规范仓库的 main 当前文件，避免固定提交 SHA 造成规范更新后 README 永久指向旧版本；链接文字和目标都应直观、稳定，不附生效 SHA。
+
+**二、应从哪份原始材料入手？** 指定生效提交 `fda5eb617926f0ddf76a37fbd70d0e73de6d53f9` 的完整 `GLOBAL.md`、Selfblox/main 当前 `README.md`，并核对 Selfblox 当前分支头与 README 末行。
+
+**三、用什么方法和工具？** 读取完整规范与 README，记录路径、提交 SHA、字节数和首中尾行；只替换 README 末尾规范指针为 `https://github.com/Sumicya/selfs/blob/main/GLOBAL.md`，随后重新读取文件核对末行和提交结果。提交说明使用「类型: 中文摘要」。
+
+**四、用什么外部指标证明结果正确？** README 末行链接精确指向 selfs/main/GLOBAL.md，文本不包含固定 SHA；GitHub 远端重新读取结果与预期完全一致，Selfblox/main 头指向本次提交且提交说明符合格式。
+
+### 实施结果
+
+- README 末行规范指针更新为 `[Sumicya/selfs GLOBAL.md](https://github.com/Sumicya/selfs/blob/main/GLOBAL.md)`，不固定规范提交 SHA。
+- 本次不改 VERSION；用户已划除版本号任务。
+- 以 GitHub 远端读取结果作为复核依据；本轮不创建分支、不发 PR，直接更新 main。
