@@ -20,11 +20,20 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 		return string.format("Selfblox_log_%03d.txt", n)
 	end
 	local function writeLog(txt, reset)
-		if not reset and appendfile and pcall(appendfile, LOGFILE, txt) then written += #txt; return true end
+		if not reset and appendfile then
+			local okAppend, result = pcall(appendfile, LOGFILE, txt)
+			if okAppend and result ~= false then written += #txt; return true end
+		end
 		if not writefile then return false end
 		local bodyTxt = reset and txt or (readLog() .. txt)
-		if pcall(writefile, LOGFILE, bodyTxt) then written = #bodyTxt; return true end
-		return false
+		local okWrite, result = pcall(writefile, LOGFILE, bodyTxt)
+		if not okWrite or result == false then return false end
+		if reset and isfile and readfile then
+			local okRead, savedText = pcall(function() return isfile(LOGFILE) and readfile(LOGFILE) or nil end)
+			if not okRead or savedText ~= bodyTxt then return false end
+		end
+		written = #bodyTxt
+		return true
 	end
 	local function cleanupOldLogs() -- 只清本模块的旧会话切片/失败备份; 主日志已由 writefile 重置, 当前会话切片尚未产生
 		if type(listfiles) ~= "function" or type(delfile) ~= "function" then return "旧日志未清理(listfiles/delfile 不可用)" end
@@ -50,7 +59,7 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 		end
 		return `旧日志清理 {removed} 个{failed > 0 and ("，失败 " .. failed .. " 个") or ""}`
 	end
-	local function archiveOversized(cur, cap) -- 把启动前已超限的旧日志按行切进多片, 每片 <= cap
+	local function archiveOversized(cur, cap) -- 把当前会话日志按行切片, 每片 <= cap
 		if not writefile then return false end
 		local pos, len, made = 1, #cur, false
 		while pos <= len do
