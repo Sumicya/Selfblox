@@ -301,7 +301,7 @@ local function newFoldGesture(onTap, threshold) -- 位移阈值优先于 DragSta
 			if active ~= nil then dragged = true end
 		end,
 		finish = function(input)
-			if active == nil or (input ~= active and input.UserInputType ~= kind) then return false end
+			if active == nil or (input ~= active and not (kind == Enum.UserInputType.MouseButton1 and input.UserInputType == kind)) then return false end
 			local clicked = not dragged
 			active, kind, origin, dragged = nil, nil, nil, false
 			if clicked then onTap() end
