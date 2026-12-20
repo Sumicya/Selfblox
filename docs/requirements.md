@@ -106,3 +106,11 @@
 
 - 在上述实施结果记录之后，已按 src/manifest.json 顺序重新拼装 11 个源文件并更新 selfblox.lua；生成内容 UTF-8 计数为 325,761 B，VERSION 唯一声明仍为 26.12.20.3.179。该计数由构建字符串的 UTF-8 编码长度计算，尚未用本地构建脚本的 wc -c 复核；最终交付前应以实际仓库产物的 wc -c 为准。
 - 该 bundle 更新已提交，但 Luau 编译、项目测试和 Delta 真机验证仍未运行。
+
+
+### 武器事件分类与行为测试补强
+
+- 从本轮日志逐条统计，发出事件 122 条，分布为 rockets 75、rocketHits 26、bomb 10、blast 10、shieldOff 1；接收事件 445 条。落盘的武器往来行共 471 条，其中发出 122 条、接收 349 条，少掉的 96 条与旧 wRec 对重复事件提前 return、未逐条入队的行为一致。
+- 开火时刻为 0 与 85 条明确发射动词（rockets + bomb）不相称。现在抽出 shotInfo，使用 FIRE 明确白名单分类；未知动词仍录制，但不计作开火。非字符串首参附带 type/typeof 诊断字段。
+- 新增 tools/run_weapon_event_test.py 与 tools/weapon_event_test.lua：运行时提取并执行 plane.luau 中真实的 verbInfo、shotInfo、wLine、wRec 函数，验证字符串与枚举显示名、明确开火动词、非开火/未知动词、重复事件逐条入队和摘要聚合。
+- 此测试尚未运行（无 Luau 工具链）；以上修改仍需 Delta 真机新录制确认，特别是武器 Remote 首参类型、开火计数与服务器回传对应关系。
