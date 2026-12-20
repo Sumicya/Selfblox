@@ -38,12 +38,13 @@ do
 			end
 		elseif page then
 			-- 分组只隔离排版, 不显示独立标题; 组内项目始终展开, 长页面统一由菜单滚动条浏览。
-			if e.group and e.group ~= curGName then
+			if e.group ~= curGName then
 				closeRow()
-				curGName, cur, used, curH = e.group, nil, 0, nil
-
-				curGroup = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = ord() }, page)
-				mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 0) }, curGroup)
+				curGName, cur, used, curH, curGroup = e.group, nil, 0, nil, nil
+				if e.group then
+					curGroup = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = ord() }, page)
+					mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 0) }, curGroup)
+				end
 			end
 			local parent, w, controlW, full = curGroup or page, e.w or (if k == "text" then 1 else 1/3), nil, false
 			if NOUI[k] then -- 无控件，不消耗行宽
