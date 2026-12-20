@@ -4,6 +4,7 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 	local dumpNow = function(...) local fn = runtimeHooks.dumpNow; if fn then return fn(...) end end
 	local SLICE_KB = 24000 -- 24000 KiB = 24,576,000 B, 严格低于 25MB 上传上限
 	local count, written, sliceIdx, inited, lastCfg, lastPage, lastDump = 0, 0, 0, false, nil, nil, {}
+	local cleanupStatus, autoPrev = "旧日志尚未清理", nil
 	local function readLog()
 		if not (isfile and readfile) then return "" end
 		local okr, cur = pcall(function() return isfile(LOGFILE) and readfile(LOGFILE) or "" end)
@@ -24,6 +25,30 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 		local bodyTxt = reset and txt or (readLog() .. txt)
 		if pcall(writefile, LOGFILE, bodyTxt) then written = #bodyTxt; return true end
 		return false
+	end
+	local function cleanupOldLogs() -- 只清本模块的旧会话切片/失败备份; 主日志已由 writefile 重置, 当前会话切片尚未产生
+		if type(listfiles) ~= "function" or type(delfile) ~= "function" then return "旧日志未清理(listfiles/delfile 不可用)" end
+		local ok, paths = pcall(listfiles, "")
+		if not ok or type(paths) ~= "table" then ok, paths = pcall(listfiles, ".") end
+		if not ok or type(paths) ~= "table" then return "旧日志未清理(目录枚举失败)" end
+		local baseName = tostring(LOGFILE):gsub("\\\\", "/"):match("([^/]+)$") or tostring(LOGFILE)
+		local prevName = tostring(PREVLOG):gsub("\\\\", "/"):match("([^/]+)$") or tostring(PREVLOG)
+		local removed, failed, seen = 0, 0, {}
+		for _, path in ipairs(paths) do
+			if type(path) == "string" and not seen[path] then
+				local normalized = path:gsub("\\\\", "/")
+				local name = normalized:match("([^/]+)$") or normalized
+				local oldSession = name:match("^Selfblox_log_%d+%.txt$") ~= nil or name == prevName
+				if oldSession and name ~= baseName then
+					seen[path] = true
+					local okDelete, result = pcall(delfile, path)
+					local remains = false
+					if type(isfile) == "function" then local okCheck, exists = pcall(isfile, path); remains = not okCheck or exists == true end
+					if okDelete and result ~= false and not remains then removed += 1 else failed += 1 end
+				end
+			end
+		end
+		return `旧日志清理 {removed} 个{failed > 0 and ("，失败 " .. failed .. " 个") or ""}`
 	end
 	local function archiveOversized(cur, cap) -- 把启动前已超限的旧日志按行切进多片, 每片 <= cap
 		if not writefile then return false end
@@ -50,11 +75,16 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 	local function initLog()
 		if inited then return end
 		inited = true
-		local cur = readLog()
-		written = #cur
-		local cap = sliceCap()
-		if cap > 0 and #cur >= cap then archiveLog(cur, cap, "已满自动切片")
-		else writeLog(`---- Selfblox {VERSION} {os.date("%Y-%m-%d ")}{clock(true)} ----\n`, false) end
+		count, written, sliceIdx = 0, 0, 0
+		lastCfg, lastPage = nil, nil; table.clear(lastDump); autoPrev = nil
+		local header = `---- Selfblox {VERSION} {os.date("%Y-%m-%d ")}{clock(true)} ----\n`
+		if writeLog(header, true) then
+			cleanupStatus = cleanupOldLogs()
+			if logFns.newSession then pcall(logFns.newSession) end
+		else
+			cleanupStatus = "旧日志未清理(新主日志重置失败)"
+			writeLog(header, false) -- 保留原有降级录制能力, 但明确提示未清理
+		end
 	end
 	local function logTick() -- 每 S.logint 秒一轮 (loop 每轮 pcall: 某页的状态函数抛错, 记录也不会永久停)
 		initLog()
@@ -96,7 +126,7 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 		count += 1
 		local lim = if cap > 0 then `{math.floor(cap / 1024)}KB` else "不限"
 		local sl = if sliceIdx > 0 then `已切{sliceIdx}片 · ` else ""
-		say("log_status", `#{count} · {math.floor(written / 1024)}KB / {lim} · {sl}{(if F.logdetail then "明细" else "简略")}`)
+		say("log_status", `#{count} · {math.floor(written / 1024)}KB / {lim} · {sl}{(if F.logdetail then "明细" else "简略")} · {cleanupStatus}`)
 	end
 	feature{ kind = "page", id = "log", tab = "志" }
 	feature{ group = "录制",  kind = "text", key = "log_status", label = "开录制持续写日志 · 24MB自动切片" }
@@ -146,10 +176,10 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 		if n >= 4000 then out[#out + 1] = "…还有没列的 (行数上限 4000)" end
 		return out
 	end
-	local autoPrev -- 153: 上次自动抓到的参数 (path = 值), 跟这次做差
 	logFns.writeLog, logFns.initLog = writeLog, initLog -- 154: 飞测结果要写进日志
 	logFns.autoParams = function(d) -- 153 自动抓参数: 游戏每发一份设计 (动一下滑条) 自动记「改了哪几处」+ 全量 name = 值, 不用按按钮
 		if type(d) ~= "table" then return end
+		initLog()
 		local lines = fmtDesign(d)
 		local flat = {}
 		for _, l in ipairs(lines) do
@@ -168,7 +198,6 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 			table.sort(diff)
 		end
 		autoPrev = flat
-		initLog()
 		if not first and #diff == 0 then
 			writeLog(`页面参数(自动) {clock(true)}: 跟上次一样 (又发了一遍)\n`, false)
 			return
@@ -184,7 +213,7 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 	-- 157: 「抓参数」按钮去掉了 (153 起自动抓, 主人原话「不用按按钮」); 要全量+原始 JSON 就翻日志里的「页面参数(自动)」段
 	feature{ group = "录制",  kind = "btn", w = 1, label = "写报告", fn = function() if dumpNow then dumpNow() end end }
 	feature{ group = "录制",  kind = "num", key = "logint", def = 2, label = "间隔s" }
-	feature{ group = "录制",  key = "rec", save = "rec", label = "录制", loop = logTick, every = function() return math.max(0.2, nn(S.logint)) end,
+	feature{ group = "录制",  key = "rec", save = "rec", label = "录制", set = function(v) if v then inited = false; count, written, sliceIdx = 0, 0, 0; cleanupStatus = "新会话待启动" end end, loop = logTick, every = function() return math.max(0.2, nn(S.logint)) end,
 		onerr = function(err) say("log_status", `记录出错 (下一轮再试): {tostring(err)}`) end }
 	feature{ group = "录制",  key = "logdetail", save = "logdetail", label = "录明细", set = function(v) if v then table.clear(lastDump) end end }
 	feature{ group = "录制",  key = "logslice", save = "logslice", def = true, label = "25MB切片" }
