@@ -366,7 +366,7 @@ local function installMovement(C) -- ═════════ 动: 角色 (�
 			i = j
 		end
 		-- 录明细时按 PlaceId+滑块有无去重: 避免切换商店/建造子面板就反复重写 1.3 万行 650KB 全清单 (手点写报告仍全吐)
-		return L, (if forLog then `{game.PlaceId}:{next(uiFound) ~= nil}` else nil)
+		return L, (if forLog then `{game.PlaceId}:{uiSig}` else nil)
 	end }
 end
 installMovement(C)
