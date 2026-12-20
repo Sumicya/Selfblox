@@ -1438,7 +1438,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			local root, ok, ks = roots[1], false, nil
 			if root then ok, ks = pcall(keysOf, root) end
 			if ok and not gSeenK[ks] then gSeenK[ks] = true; gNote(`认不出参数表: {ks}{not complete and " (扫描到上限)" or ""}`) end
-			return true
+			return nil -- 归属不明/扫描不完整一律放行, 绝不把未知调用当成自机损坏
 		end
 		local function wrap(t, depth, hk, names) -- 表里的函数换成带开关的壳 (子表 / 元表 __index 也换; 工厂返回的表由 call 接着换)
 			if gWrapped[t] then return end
@@ -1460,10 +1460,12 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 					end
 					local h = clo(function(...)
 						if F.pguard then
-							if not hit or not mine(...) then
+							local owner = if hit then mine(...) else false
+							if not hit or owner ~= true then
 								gPassed += 1
 								if not gSeenP[n] then gSeenP[n] = true; gNote(`放行 {n}({args(...)})`) end
-								if hit and type((...)) == "table" and not gSeenP[n .. ":表"] then gSeenP[n .. ":表"] = true; gNote(`放行 {n}: 参数表指着别人的飞机`) end
+								if hit and owner == nil and not gSeenP[n .. ":unknown"] then gSeenP[n .. ":unknown"] = true; gNote(`归属不明，放行 {n}({args(...)})`) end
+								if hit and owner == false and type((...)) == "table" and not gSeenP[n .. ":表"] then gSeenP[n .. ":表"] = true; gNote(`放行 {n}: 参数表指着别人的飞机`) end
 							else
 								gBlocked += 1
 								if not gSeen[n] then gSeen[n] = true; gNote(`拦下 {n}({args(...)})`) end
@@ -1521,7 +1523,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 					gNote(`  {e.n} @行{debug.info and debug.info(e.f, "l") or 0} 上值 {table.concat(ups, ","):sub(1, 100)}`)
 				end
 			end)
-			return #gHooks > 0, "没有可用项"
+			return #gHooks > 0, (#gHooks > 0 and "installed" or "没有可用项")
 		end
 		local gReAt = 0 -- 上次重装钩子的时刻 (167)
 		local STORE = { "bomb", "missile", "rocket", "torpedo", "warhead" } -- 143: 挂架上的弹药模型 (名字带这些的零件 / 它们的子件) 不关查询: 游戏要靠查询找它们
@@ -1539,8 +1541,21 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			end
 			return false
 		end
+		-- Damage 拦截只在真实飞行 HUD 存在且存档未判定落地时启用；机库/建造界面绝不挂钩。
+		local function flying()
+			local pg = me and me:FindFirstChildOfClass("PlayerGui")
+			if not (pg and pg:FindFirstChild("PlaneFlightHud")) then return false end
+			return not snap or snap.airborne ~= false
+		end
 		local function setGuard(v)
 			if v then
+				if not flying() then
+					if #gHooks > 0 then clearHooks() end
+					restorePatches(gParts)
+					toast("已启用；起飞后才安装保护钩子")
+					return true
+				end
+				if scanVer == 0 then pcall(scan) end
 				local ok, a, b = pcall(install)
 				toast(if ok and a then "保护已请求，效果未验证" else "保护未启动：" .. tostring(ok and b or a))
 				return ok and a == true
@@ -1550,25 +1565,26 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			restorePatches(gParts)
 			return true
 		end
-		-- 167: 在不在飞 —— 有存档看存档; 还没存过档 (刚上飞机 / 存档没发出来) 就看游戏的飞行界面在不在,
-		--   不能因为「还没见过存档」就整段不保护 (原来 snap 是 nil 时一律当在地面, 于是起飞头几秒裸奔)。
-		local function flying()
-			if snap then return snap.airborne ~= false end
-			local pg = me and me:FindFirstChildOfClass("PlayerGui")
-			return pg ~= nil and pg:FindFirstChild("PlaneFlightHud") ~= nil
-		end
 		feature{ kind = "tick", tick = function()
 			if not F.pguard then return end
 			local now = os.clock()
 			if now - gAt < 0.5 then return end
 			gAt = now
-			if now - gReAt > 10 then -- 定期检查模块实例; Damage 被替换时先卸旧包装再装新包装
-				gReAt = now
-				local ok, a, b = pcall(install)
-				if ok and a then gNote("换机后重装钩子") else gNote(`重装钩子没成: {tostring(ok and b or a)}`) end
+			if not flying() then
+				if #gHooks > 0 then gNote("离开飞行状态，已恢复 Damage 原函数"); clearHooks() end
+				if next(gParts) then restorePatches(gParts) end
+				gReAt = 0
+				return
 			end
-			if flying() then
-				gStoreN = 0
+			if now - gReAt > 10 then -- 飞行中才定期检查模块实例; Damage 被替换时重装
+				gReAt = now
+				if scanVer == 0 then pcall(scan) end
+				local ok, a, b = pcall(install)
+				if ok and a then
+					if b == "installed" then gNote("Damage 钩子已安装") end
+				else gNote(`重装钩子没成: {tostring(ok and b or a)}`) end
+			end
+			gStoreN = 0
 				pcall(function() -- 飞机刚被销毁 / 换掉时这里会抛错, 不能让它把这一帧别的活儿带崩
 					for _, p in ipairs(planes) do
 						if p.mine and typeof(p.model) == "Instance" then
