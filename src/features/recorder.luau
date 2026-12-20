@@ -3,7 +3,7 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 	local pageInfos = function(...) local fn = runtimeHooks.pageInfos; if fn then return fn(...) end; return {} end
 	local dumpNow = function(...) local fn = runtimeHooks.dumpNow; if fn then return fn(...) end end
 	local SLICE_KB = 24000 -- 24000 KiB = 24,576,000 B, 严格低于 25MB 上传上限
-	local count, written, sliceIdx, inited, lastCfg, lastDump = 0, 0, 0, false, nil, {}
+	local count, written, sliceIdx, inited, lastCfg, lastPage, lastDump = 0, 0, 0, false, nil, nil, {}
 	local function readLog()
 		if not (isfile and readfile) then return "" end
 		local okr, cur = pcall(function() return isfile(LOGFILE) and readfile(LOGFILE) or "" end)
@@ -44,7 +44,7 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 			local ok = if cap > 0 and #cur > cap then archiveOversized(cur, cap) else pcall(writefile, nextSliceName(), cur)
 			if not ok then pcall(writefile, PREVLOG, cur) end
 		end
-		lastCfg = nil; table.clear(lastDump)
+		lastCfg, lastPage = nil, nil; table.clear(lastDump)
 		writeLog(`---- Selfblox {VERSION} {os.date("%Y-%m-%d ")}{clock(true)} ({note}) ----\n`, true)
 	end
 	local function initLog()
@@ -61,7 +61,12 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 		local L = { `[{clock(true)}] #{count}` }
 		local cfg = Http:JSONEncode(saved)
 		if cfg ~= lastCfg then L[#L + 1] = `配置 {cfg}`; lastCfg = cfg end -- 配置不变不重复刷进长时日志
-		for _, line in ipairs(pageInfos()) do L[#L + 1] = line end
+		local pageLines = pageInfos()
+		local pageKey = table.concat(pageLines, "\n")
+		if pageKey ~= lastPage then
+			for _, line in ipairs(pageLines) do L[#L + 1] = line end
+			lastPage = pageKey
+		end
 		if F.logdetail then
 			for _, k in ipairs(dumpKeys()) do
 				local ok, lines, sig = pcall(DUMP[k], true)
@@ -69,7 +74,7 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 					L[#L + 1] = `-- {k} dump 报错: {tostring(lines)}`
 				elseif #lines > 0 then
 					local key = sig or table.concat(lines, "\n")
-					if k == "plane" or key ~= lastDump[k] then
+					if key ~= lastDump[k] then
 						lastDump[k] = key
 						L[#L + 1] = `-- {k} dump`
 						for _, x in ipairs(lines) do L[#L + 1] = "  " .. tostring(x) end
