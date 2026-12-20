@@ -14,7 +14,7 @@ if not LOG:find('feature{ kind = "page", id = "log"', 1, true) then
 	error("这个文件要经 tools/run_log_test.py 合并后再跑 (缺「志」段)")
 end
 
-local WRAP = "return function(E)\nlocal C = E\nC.runtimeHooks = { pageInfos = E.pageInfos, dumpNow = E.dumpNow }\nlocal os, game, isfile, readfile, appendfile, writefile = E.os, E.game, E.isfile, E.readfile, E.appendfile, E.writefile\n" .. LOG .. "\nend"
+local WRAP = "return function(E)\nlocal C = E\nC.runtimeHooks = { pageInfos = E.pageInfos, dumpNow = E.dumpNow }\nlocal os, game, isfile, readfile, appendfile, writefile, listfiles, delfile = E.os, E.game, E.isfile, E.readfile, E.appendfile, E.writefile, E.listfiles, E.delfile\n" .. LOG .. "\nend"
 
 local calls, FEATS, said = {}, {}, {}
 local function note(...) calls[#calls + 1] = table.concat({ ... }, "|") end
@@ -26,6 +26,7 @@ local logFns = {
 	clear = function() note("clear") end,
 	probe = function() note("probe") end,
 	setWdiag = function(v) note("setWdiag", tostring(v)); return v ~= "bad" end,
+	newSession = function() note("newSession") end,
 }
 -- 151 抓参数: 假设计表 (跟真机 Design JSON 同形, 改后可置 nil 测「还没抓到」)
 local design = {
@@ -38,7 +39,8 @@ local design = {
 	payloadPosition = 0.38894612934496603,
 }
 logFns.ownDesign = function() return design end
-local files = {} -- 假文件系统: 路径 → 内容
+local files = { ["Selfblox_log.txt"] = "OLD_MAIN", ["Selfblox_log_001.txt"] = "OLD_SLICE_1", ["Selfblox_log_002.txt"] = "OLD_SLICE_2", ["Selfblox_log_prev.txt"] = "OLD_PREV", ["Selfblox_log_001.bak"] = "KEEP_BACKUP" } -- 假文件系统: 路径 → 内容
+local failDelete = {}
 -- 149 抓界面的假界面树: PlayerGui > 建造界面 > 零件面板 > (标题/值/隐着的锥形/自家不抓), 外加一个按钮
 local function gnode(cls, name, text, vis)
 	local g = { ClassName = cls, Name = name, Text = text or "", Visible = vis ~= false,
@@ -87,6 +89,8 @@ loadstring(WRAP)()({
 	readfile = function(p) return files[p] or "" end,
 	appendfile = function(p, s) files[p] = (files[p] or "") .. s end,
 	writefile = function(p, s) files[p] = s end,
+	listfiles = function() local out = {}; for p in pairs(files) do out[#out + 1] = p end; return out end,
+	delfile = function(p) if failDelete[p] then error("拒绝删除 " .. p) end; if files[p] == nil then error("文件不存在 " .. p) end; files[p] = nil end,
 	game = { GetService = function(_, n) if n == "CoreGui" then return nil end end },
 	save = function() end, flat = function(v) return v end, text = function() end, btn = function() end, num = function() end, pos = {},
 	me = { FindFirstChildOfClass = function(_, cls) if cls == "PlayerGui" and not pgGone then return pg end end },
@@ -127,6 +131,7 @@ do
 	-- 153 自动抓参数: 游戏每发一份设计自动记参数 + 跟上次的差 (不用按按钮)
 	logFns.autoParams({ wings = { { wing = { rootChord = 6, sweep = -25 }, controls = { { kind = "flap", travel = 0, flapTravel = 60 } } } }, tail = { finSweep = 32 }, radials = {}, payloadPosition = 0.3889 })
 	local atxt = files["Selfblox_log.txt"] or ""
+	check("B24 新会话: 先重置主日志, 再清旧切片/失败备份, 相似文件名保留", not has(atxt, "OLD_MAIN") and files["Selfblox_log_001.txt"] == nil and files["Selfblox_log_002.txt"] == nil and files["Selfblox_log_prev.txt"] == nil and files["Selfblox_log_001.bak"] == "KEEP_BACKUP", atxt:sub(1, 120))
 	check("B25 自动抓参数: 首发写「页面参数(自动)·首次」+ 全量 name = 值 (路径带下标/数字 4 位有效/空表留 {} 行) + 末尾附原始 JSON (参数永不漏)", has(atxt, "页面参数(自动)") and has(atxt, "首次") and has(atxt, "wings[1].wing.rootChord = 6") and has(atxt, "tail.finSweep = 32") and has(atxt, "radials = {}") and has(atxt, "原始 JSON") and has(atxt, '{"rec":'), atxt:sub(-200))
 	logFns.autoParams({ wings = { { wing = { rootChord = 6, sweep = -20 }, controls = { { kind = "flap", travel = 0, flapTravel = 30 } } } }, tail = { finSweep = 32 }, radials = {}, payloadPosition = 0.3889 })
 	logFns.autoParams({ wings = { { wing = { rootChord = 6, sweep = -20 }, controls = { { kind = "flap", travel = 0, flapTravel = 30 } } } }, tail = { finSweep = 32 }, radials = {}, payloadPosition = 0.3889 })
@@ -169,6 +174,16 @@ do
 	take()
 	rec.onerr("炸了")
 	check("C12 录制出错: onerr 把原因写进状态行", has(said.log_status or "", "记录出错") and has(said.log_status or "", "炸了") and take() == "say|log_status", said.log_status)
+	files["Selfblox_log_001.txt"] = "OLD_NEXT_SESSION"
+	F.rec = false; rec.set(false)
+	F.rec = true; rec.set(true); rec.loop()
+	txt = files["Selfblox_log.txt"] or ""
+	check("C13 再次开启录制: 重新建立会话并清掉上次切片", has(txt, "---- Selfblox") and not has(txt, "OLD_NEXT_SESSION") and files["Selfblox_log_001.txt"] == nil and has(said.log_status or "", "旧日志清理"), said.log_status)
+	files["Selfblox_log_002.txt"] = "KEEP_ON_DELETE_FAILURE"
+	failDelete["Selfblox_log_002.txt"] = true
+	F.rec = false; rec.set(false)
+	F.rec = true; rec.set(true); rec.loop()
+	check("C14 删除失败: 旧文件保留且状态明确报告失败", files["Selfblox_log_002.txt"] == "KEEP_ON_DELETE_FAILURE" and has(said.log_status or "", "失败 1 个"), said.log_status)
 end
 
 print(string.format("log self-test: %d ok, %d FAIL", NOK, NFAIL))
