@@ -39,7 +39,7 @@ local design = {
 	payloadPosition = 0.38894612934496603,
 }
 logFns.ownDesign = function() return design end
-local files = { ["Selfblox_log.txt"] = "OLD_MAIN", ["Selfblox_log_001.txt"] = "OLD_SLICE_1", ["Selfblox_log_002.txt"] = "OLD_SLICE_2", ["Selfblox_log_prev.txt"] = "OLD_PREV", ["Selfblox_log_001.bak"] = "KEEP_BACKUP" } -- 假文件系统: 路径 → 内容
+local files = { ["Selfblox_log.txt"] = "OLD_MAIN", ["Selfblox_log_001.txt"] = "OLD_SLICE_1", ["Selfblox_log_002.txt"] = "OLD_SLICE_2", ["Selfblox_log_prev.txt"] = "OLD_PREV", ["Selfblox_log(1).txt"] = "OLD_DUP_MAIN", ["Selfblox_log_001(1).txt"] = "OLD_DUP_SLICE", ["Selfblox_log_001.bak"] = "KEEP_BACKUP" } -- 假文件系统: 路径 → 内容
 local failDelete = {}
 -- 149 抓界面的假界面树: PlayerGui > 建造界面 > 零件面板 > (标题/值/隐着的锥形/自家不抓), 外加一个按钮
 local function gnode(cls, name, text, vis)
@@ -131,7 +131,7 @@ do
 	-- 153 自动抓参数: 游戏每发一份设计自动记参数 + 跟上次的差 (不用按按钮)
 	logFns.autoParams({ wings = { { wing = { rootChord = 6, sweep = -25 }, controls = { { kind = "flap", travel = 0, flapTravel = 60 } } } }, tail = { finSweep = 32 }, radials = {}, payloadPosition = 0.3889 })
 	local atxt = files["Selfblox_log.txt"] or ""
-	check("B24 新会话: 先重置主日志, 再清旧切片/失败备份, 相似文件名保留", not has(atxt, "OLD_MAIN") and files["Selfblox_log_001.txt"] == nil and files["Selfblox_log_002.txt"] == nil and files["Selfblox_log_prev.txt"] == nil and files["Selfblox_log_001.bak"] == "KEEP_BACKUP", atxt:sub(1, 120))
+	check("B24 新会话: 先重置主日志, 再清旧切片/失败备份, 相似文件名保留", not has(atxt, "OLD_MAIN") and files["Selfblox_log_001.txt"] == nil and files["Selfblox_log_002.txt"] == nil and files["Selfblox_log_prev.txt"] == nil and files["Selfblox_log(1).txt"] == nil and files["Selfblox_log_001(1).txt"] == nil and files["Selfblox_log_001.bak"] == "KEEP_BACKUP", atxt:sub(1, 120))
 	check("B25 自动抓参数: 首发写「页面参数(自动)·首次」+ 全量 name = 值 (路径带下标/数字 4 位有效/空表留 {} 行) + 末尾附原始 JSON (参数永不漏)", has(atxt, "页面参数(自动)") and has(atxt, "首次") and has(atxt, "wings[1].wing.rootChord = 6") and has(atxt, "tail.finSweep = 32") and has(atxt, "radials = {}") and has(atxt, "原始 JSON") and has(atxt, '{"rec":'), atxt:sub(-200))
 	logFns.autoParams({ wings = { { wing = { rootChord = 6, sweep = -20 }, controls = { { kind = "flap", travel = 0, flapTravel = 30 } } } }, tail = { finSweep = 32 }, radials = {}, payloadPosition = 0.3889 })
 	logFns.autoParams({ wings = { { wing = { rootChord = 6, sweep = -20 }, controls = { { kind = "flap", travel = 0, flapTravel = 30 } } } }, tail = { finSweep = 32 }, radials = {}, payloadPosition = 0.3889 })
@@ -183,7 +183,7 @@ do
 	failDelete["Selfblox_log_002.txt"] = true
 	F.rec = false; rec.set(false)
 	F.rec = true; rec.set(true); rec.loop()
-	check("C14 删除失败: 旧文件保留且状态明确报告失败", files["Selfblox_log_002.txt"] == "KEEP_ON_DELETE_FAILURE" and has(said.log_status or "", "失败 1 个"), said.log_status)
+	check("C14 删除失败: 旧文件保留且状态明确报告失败", files["Selfblox_log_002.txt"] == "KEEP_ON_DELETE_FAILURE" and has(said.log_status or "", "失败 1"), said.log_status)
 end
 
 print(string.format("log self-test: %d ok, %d FAIL", NOK, NFAIL))
