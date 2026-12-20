@@ -2012,8 +2012,11 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		ownTbl[cand] = true
 		local air -- 游戏存飞行存档时带的 airborne (CargoRemote:InvokeServer("flight","save",…)); nil = 还没见过存档 / 已清。真机 dump 里飞机的座位没有乘员, 所以不拿座位判断在不在飞机上
 		ownTbl[pinned], ownTbl[notes], ownTbl[noteN] = true, true, true
-		local FIRE = { bomb = true, rockets = true, rocket = true, launch = true, missile = true, trigger = true, gun = true, guns = true, torpedo = true, rail = true } -- 自己开火时 Weapons:FireServer 的首参 (武器诊断用)
-		local NOFIRE = { blast = true, rocketHits = true, flares = true, chaff = true, radars = true, radar = true, radarLocks = true, seeker = true, hit = true, hits = true, kill = true, burning = true, sputter = true, shieldOff = true } -- 这些首参不是开火 (真机日志里见过的: bomb / blast / rockets / rocketHits / flares / trigger)
+		local FIRE = { bomb = true, rockets = true, rocket = true, launch = true, missile = true, trigger = true, gun = true, guns = true, torpedo = true, rail = true } -- 自己发出的明确开火动词; 未知事件仍记录但不计为发射
+		local function shotInfo(v) -- 仅明确动词计入开火; 先统一处理字符串/枚举显示名
+			local raw, key = verbInfo(v)
+			return raw, key, FIRE[key] == true
+		end
 		local snapA, attrA, shotVerb, snapAt, armExpiry = nil, nil, nil, 0, nil -- 诊断快照 A / 飞机属性快照 / 已经开的那一炮 / 快照时刻 / 2 分钟过期 (下面才赋值; 钩子里先引用, 所以先声明)
 		local job = nil -- 正在拍的快照: kind "A"/"B", ph "collect"/"scan"/"diff", list 表名单, i / j 游标, v 指纹, n / hot / fail / err / raw / tries / got / bad / why, t0, wd / mine, verb, rows / quiet / newN / goneN / ex
 		local diagGen = 0 -- 每次开关诊断 +1: 排队的「0.4 秒后拍第二张」过期就作废
@@ -2640,14 +2643,13 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			elseif self.Name == "Weapons" and m == "FireServer" then
 				local a = table.pack(...)
 				local v = a[1]
-				local verbText, verbKey = verbInfo(v)
+				local verbText, verbKey, isShot = shotInfo(v)
 				local parts = {}
 				for i = 2, math.min(a.n, 12) do parts[#parts + 1] = wArg(a[i]) end
 				if a.n > 12 then parts[#parts + 1] = `…另有 {a.n - 12} 个参数` end
 				if type(v) ~= "string" then parts[#parts + 1] = `verbType={type(v)}/{typeof(v)}` end
 				wRec("发", verbText, table.concat(parts, " "))
 				local sw = LEARN_SW[verbKey]
-				local isShot = FIRE[verbKey] == true -- 未知/非开火事件仍完整录入, 但不冒充发射计数
 				if isShot then wShot(verbText, table.concat(parts, " ")) end -- 每次开火独立计时, 不受参数类型影响
 				if sw and F[sw] then pcall(learnWalk, sw) end
 				local ssw = sw or SHAPE_SW[verbKey]
