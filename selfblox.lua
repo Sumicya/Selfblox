@@ -1935,6 +1935,7 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 	local dumpNow = function(...) local fn = runtimeHooks.dumpNow; if fn then return fn(...) end end
 	local SLICE_KB = 24000 -- 24000 KiB = 24,576,000 B, 严格低于 25MB 上传上限
 	local count, written, sliceIdx, inited, lastCfg, lastPage, lastDump = 0, 0, 0, false, nil, nil, {}
+	local cleanupStatus, autoPrev = "旧日志尚未清理", nil
 	local function readLog()
 		if not (isfile and readfile) then return "" end
 		local okr, cur = pcall(function() return isfile(LOGFILE) and readfile(LOGFILE) or "" end)
@@ -1950,13 +1951,46 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 		return string.format("Selfblox_log_%03d.txt", n)
 	end
 	local function writeLog(txt, reset)
-		if not reset and appendfile and pcall(appendfile, LOGFILE, txt) then written += #txt; return true end
+		if not reset and appendfile then
+			local okAppend, result = pcall(appendfile, LOGFILE, txt)
+			if okAppend and result ~= false then written += #txt; return true end
+		end
 		if not writefile then return false end
 		local bodyTxt = reset and txt or (readLog() .. txt)
-		if pcall(writefile, LOGFILE, bodyTxt) then written = #bodyTxt; return true end
-		return false
+		local okWrite, result = pcall(writefile, LOGFILE, bodyTxt)
+		if not okWrite or result == false then return false end
+		if reset and isfile and readfile then
+			local okRead, savedText = pcall(function() return isfile(LOGFILE) and readfile(LOGFILE) or nil end)
+			if not okRead or savedText ~= bodyTxt then return false end
+		end
+		written = #bodyTxt
+		return true
 	end
-	local function archiveOversized(cur, cap) -- 把启动前已超限的旧日志按行切进多片, 每片 <= cap
+	local function cleanupOldLogs() -- 只清本模块的旧会话切片/失败备份; 主日志已由 writefile 重置, 当前会话切片尚未产生
+		if type(listfiles) ~= "function" or type(delfile) ~= "function" then return "旧日志未清理(listfiles/delfile 不可用)" end
+		local ok, paths = pcall(listfiles, "")
+		if not ok or type(paths) ~= "table" then ok, paths = pcall(listfiles, ".") end
+		if not ok or type(paths) ~= "table" then return "旧日志未清理(目录枚举失败)" end
+		local baseName = tostring(LOGFILE):gsub("\\\\", "/"):match("([^/]+)$") or tostring(LOGFILE)
+		local prevName = tostring(PREVLOG):gsub("\\\\", "/"):match("([^/]+)$") or tostring(PREVLOG)
+		local removed, failed, seen = 0, 0, {}
+		for _, path in ipairs(paths) do
+			if type(path) == "string" and not seen[path] then
+				local normalized = path:gsub("\\\\", "/")
+				local name = normalized:match("([^/]+)$") or normalized
+				local oldSession = name:match("^Selfblox_log_%d+%.txt$") ~= nil or name == prevName
+				if oldSession and name ~= baseName then
+					seen[path] = true
+					local okDelete, result = pcall(delfile, path)
+					local remains = false
+					if type(isfile) == "function" then local okCheck, exists = pcall(isfile, path); remains = not okCheck or exists == true end
+					if okDelete and result ~= false and not remains then removed += 1 else failed += 1 end
+				end
+			end
+		end
+		return `旧日志清理 {removed} 个{failed > 0 and ("，失败 " .. failed .. " 个") or ""}`
+	end
+	local function archiveOversized(cur, cap) -- 把当前会话日志按行切片, 每片 <= cap
 		if not writefile then return false end
 		local pos, len, made = 1, #cur, false
 		while pos <= len do
@@ -1981,11 +2015,16 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 	local function initLog()
 		if inited then return end
 		inited = true
-		local cur = readLog()
-		written = #cur
-		local cap = sliceCap()
-		if cap > 0 and #cur >= cap then archiveLog(cur, cap, "已满自动切片")
-		else writeLog(`---- Selfblox {VERSION} {os.date("%Y-%m-%d ")}{clock(true)} ----\n`, false) end
+		count, written, sliceIdx = 0, 0, 0
+		lastCfg, lastPage = nil, nil; table.clear(lastDump); autoPrev = nil
+		local header = `---- Selfblox {VERSION} {os.date("%Y-%m-%d ")}{clock(true)} ----\n`
+		if writeLog(header, true) then
+			cleanupStatus = cleanupOldLogs()
+			if logFns.newSession then pcall(logFns.newSession) end
+		else
+			cleanupStatus = "旧日志未清理(新主日志重置失败)"
+			writeLog(header, false) -- 保留原有降级录制能力, 但明确提示未清理
+		end
 	end
 	local function logTick() -- 每 S.logint 秒一轮 (loop 每轮 pcall: 某页的状态函数抛错, 记录也不会永久停)
 		initLog()
@@ -2027,7 +2066,7 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 		count += 1
 		local lim = if cap > 0 then `{math.floor(cap / 1024)}KB` else "不限"
 		local sl = if sliceIdx > 0 then `已切{sliceIdx}片 · ` else ""
-		say("log_status", `#{count} · {math.floor(written / 1024)}KB / {lim} · {sl}{(if F.logdetail then "明细" else "简略")}`)
+		say("log_status", `#{count} · {math.floor(written / 1024)}KB / {lim} · {sl}{(if F.logdetail then "明细" else "简略")} · {cleanupStatus}`)
 	end
 	feature{ kind = "page", id = "log", tab = "志" }
 	feature{ group = "录制",  kind = "text", key = "log_status", label = "开录制持续写日志 · 24MB自动切片" }
@@ -2077,10 +2116,10 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 		if n >= 4000 then out[#out + 1] = "…还有没列的 (行数上限 4000)" end
 		return out
 	end
-	local autoPrev -- 153: 上次自动抓到的参数 (path = 值), 跟这次做差
 	logFns.writeLog, logFns.initLog = writeLog, initLog -- 154: 飞测结果要写进日志
 	logFns.autoParams = function(d) -- 153 自动抓参数: 游戏每发一份设计 (动一下滑条) 自动记「改了哪几处」+ 全量 name = 值, 不用按按钮
 		if type(d) ~= "table" then return end
+		initLog()
 		local lines = fmtDesign(d)
 		local flat = {}
 		for _, l in ipairs(lines) do
@@ -2099,7 +2138,6 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 			table.sort(diff)
 		end
 		autoPrev = flat
-		initLog()
 		if not first and #diff == 0 then
 			writeLog(`页面参数(自动) {clock(true)}: 跟上次一样 (又发了一遍)\n`, false)
 			return
@@ -2115,7 +2153,7 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 	-- 157: 「抓参数」按钮去掉了 (153 起自动抓, 主人原话「不用按按钮」); 要全量+原始 JSON 就翻日志里的「页面参数(自动)」段
 	feature{ group = "录制",  kind = "btn", w = 1, label = "写报告", fn = function() if dumpNow then dumpNow() end end }
 	feature{ group = "录制",  kind = "num", key = "logint", def = 2, label = "间隔s" }
-	feature{ group = "录制",  key = "rec", save = "rec", label = "录制", loop = logTick, every = function() return math.max(0.2, nn(S.logint)) end,
+	feature{ group = "录制",  key = "rec", save = "rec", label = "录制", set = function(v) if v then inited = false; count, written, sliceIdx = 0, 0, 0; cleanupStatus = "新会话待启动" end end, loop = logTick, every = function() return math.max(0.2, nn(S.logint)) end,
 		onerr = function(err) say("log_status", `记录出错 (下一轮再试): {tostring(err)}`) end }
 	feature{ group = "录制",  key = "logdetail", save = "logdetail", label = "录明细", set = function(v) if v then table.clear(lastDump) end end }
 	feature{ group = "录制",  key = "logslice", save = "logslice", def = true, label = "25MB切片" }
@@ -2319,8 +2357,8 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		end
 		return out
 	end
-	local function uiAimSummary() -- 活动方向标志探针: 只采样可见的小型非文本 GuiObject, 不把相机中心当目标
-		if not F.pmaneuver then return {} end
+	local function uiAimSummary() -- 活动方向标志探针: 高机动或武器诊断时采样可见小型非文本 GuiObject, 不把相机中心当目标
+		if not (F.pmaneuver or F.wdiag) then return {} end
 		local pg = me:FindFirstChildOfClass("PlayerGui")
 		if not pg then return { "  [AIM] PlayerGui 不可用" } end
 		local out, count = {}, 0
@@ -3847,7 +3885,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			table.clear(notes)
 			sumNote = nil
 		end
-		if F.pmaneuver then
+		if F.pmaneuver or F.wdiag then
 			local aimL = uiAimSummary()
 			local aimS = table.concat(aimL, "\n")
 			if not forLog or aimS ~= lastAimS then
@@ -4059,18 +4097,23 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			return typeof(v)
 		end
 		local function wLine(dir, verb, body) return `{dir} {tostring(verb)} {body}` end
+		local function verbInfo(v) -- Remote 首参可能是字符串或带 __tostring 的枚举值; 以显示名末段归一化, 原始显示名仍保留在日志
+			local raw = tostring(v)
+			local key = (raw:match("([%w_]+)$") or raw):lower()
+			return raw, key
+		end
 		local function wShot(verb, body) -- 每次开火独立留时间戳, 同一武器连续发射也不合并
 			local stamp = clock(true)
 			wShotTotal += 1
 			wShots[#wShots + 1] = { at = stamp, verb = tostring(verb), body = body }
 			if #wShots > 256 then table.remove(wShots, 1) end
-			local line = `开火#{wShotTotal} {stamp} {tostring(verb)} {body}`
-			if #wPend < 512 then wPend[#wPend + 1] = line else wDropped += 1 end
 		end
 		local function wRec(dir, verb, body)
 			if dir == "发" then wSent += 1 else wGot += 1 end
 			local key = wLine(dir, verb, body)
 			local stamp = clock(true)
+			-- 逐条事件写入队列, 即使内容完全相同也保留时刻与顺序; 仅 dump 摘要做计数合并。
+			if #wPend < 512 then wPend[#wPend + 1] = `{stamp} {key}` else wDropped += 1 end
 			local e = wTrailOf[key]
 			if e then e.n += 1; e.t = os.clock(); e.at = stamp; return end
 			wCount += 1
@@ -4078,7 +4121,6 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			wTrailOf[key] = r
 			wTrail[#wTrail + 1] = r
 			if #wTrail > 160 then local old = table.remove(wTrail, 1); wTrailOf[wLine(old.dir, old.verb, old.body)] = nil end
-			if #wPend < 512 then wPend[#wPend + 1] = `{stamp} {key}` else wDropped += 1 end
 		end
 		local function wFlush() -- 日志写入节流: 0.5 秒一批, 录制 / 录明细都没开就只留在内存 (dump 里还看得到)
 			if #wPend == 0 then return end
@@ -4086,10 +4128,14 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			local now = os.clock()
 			if now - wLastFlush < 0.5 then return end
 			wLastFlush = now
-			local txt = table.concat(wPend, "\n") .. (wDropped > 0 and (`\n  （另有 {wDropped} 条重复太多没写）`) or "")
+			local txt = table.concat(wPend, "\n") .. (wDropped > 0 and (`\n  （另有 {wDropped} 条事件因队列上限未写）`) or "")
 			table.clear(wPend)
 			wDropped = 0
 			pcall(function() logFns.initLog(); logFns.writeLog("\n── 武器往来 ──\n" .. txt .. "\n", false) end)
+		end
+		logFns.newSession = function() -- 新日志会话从零计武器事件; 不把上一会话尚未刷盘的队列混进新文件
+			table.clear(wTrail); table.clear(wTrailOf); table.clear(wPend); table.clear(wShots)
+			wCount, wSent, wGot, wShotTotal, wDropped, wLastFlush = 0, 0, 0, 0, 0, -1e9
 		end
 		local wNoOn = false
 		local function wWire() -- 服务器 → 客户端: 挂上 Weapons 的 OnClientEvent, 收到什么记什么
@@ -4749,54 +4795,55 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			if n > 0 then fireFixN += n end
 		end
 		local function onCall(self, m, ...)
-				if self.Name == "Design" then
-					local ok, d = pcall(Http.JSONDecode, Http, (...))
-					if ok and type(d) == "table" then
-						local f = logFns.autoParams; if f then pcall(f, d) end -- 153: 每份设计发出去都自动记参数 + 跟上次的差 (不用按「抓参数」)
-						if type(rawget(d, "radials")) == "table" then own = d; ownTbl[d] = true; dirty = true; table.clear(lineMap) end
-					end
-				elseif self.Name == "Weapons" and m == "FireServer" then
-						local a = table.pack(...)
-						local v = a[1]
-						do -- 167: 先记进武器往来 (全录), 开关开没开都记 (首参是动词, 单独当 verb)
-							local parts = {}
-							for i = 2, math.min(a.n, 6) do parts[#parts + 1] = wArg(a[i]) end
-							wRec("发", v, table.concat(parts, " "))
-						end
-						local sw = type(v) == "string" and LEARN_SW[v]
-						local isShot = type(v) == "string" and (FIRE[v] or not NOFIRE[v])
-						if isShot then wShot(v, table.concat(parts, " ")) end -- 精确记录每次开火时刻, 不依赖无限武器开关/诊断开关
-						if sw and F[sw] then pcall(learnWalk, sw) end -- 开关开着: 这一炮学一次 (先学, 再管诊断)
-						local ssw = sw or SHAPE_SW[v] -- 142: trigger (按住 / 松开机炮) 也算开了一炮
-						if isShot and ((ssw and F[ssw]) or F.wdiag) then shotWin = { till = os.clock() + SHAPE_WIN, sw = ssw, verb = v }; shotAt = os.clock() end
-						if ssw and F[ssw] then -- 167: 开火即补 (当刻一次, 0.35 秒后再补一次: 有的表是开火之后才减的)
-							delay(0.03, function() pcall(fireFix, ssw) end)
-							delay(0.35, function() pcall(fireFix, ssw) end)
-						end
-						if type(v) == "string" and (FIRE[v] or not NOFIRE[v]) and not shotVerb then -- 诊断开着: 这一炮之后再拍一张 (没见过的首参也当开火, 免得导弹的动词猜错)
-								if snapA and not job then
-										shotVerb = v
-										local g = diagGen
-										delay(0.4, function()
-												if g ~= diagGen then return end -- 这期间开关被关过 / 重开过: 这一炮不算
-											local ok, err = pcall(beginB, v)
-											if not ok then warn(`[Selfblox] 武器诊断: {tostring(err)}`) end
-										end)
-									elseif job and job.kind == "A" and not job.warned then -- A 还在扫: 这一炮不算 (有些表是开火之后才扫到的, 差出来不可信)
-										job.warned = true
-										toast("武器诊断: 还在扫描, 扫完再开一炮")
-								end
-						end
-				elseif self.Name == "Rearm" then -- 游戏自己 (或 补弹 按钮 / 自动补弹) 调了一次: 参数记下来 (147: 每种调用只记一行 + 累计次数 + 末次时刻)
-					local a = table.pack(...)
-					sideNote(`Rearm 调用: {m} {a.n} 个参数 {fmt(a[1], 0, 60)} {fmt(a[2], 0, 60)}`)
-				elseif self.Name == "CargoRemote" then -- 游戏存飞行存档: 顺手记下 airborne (自动补弹不在地面才调; 飞行页的钩子要按了飞行按钮才装, 这里自己记)
-						local a, b, c = ...
-						if a == "flight" then
-								if b == "save" and type(c) == "table" and type(rawget(c, "state")) == "table" then air = rawget(rawget(c, "state"), "airborne")
-								elseif b == "clear" or b == "resume" then air = nil end
-						end
+			if self.Name == "Design" then
+				local ok, d = pcall(Http.JSONDecode, Http, (...))
+				if ok and type(d) == "table" then
+					local f = logFns.autoParams; if f then pcall(f, d) end -- 153: 每份设计发出去都自动记参数 + 跟上次的差
+					if type(rawget(d, "radials")) == "table" then own = d; ownTbl[d] = true; dirty = true; table.clear(lineMap) end
 				end
+			elseif self.Name == "Weapons" and m == "FireServer" then
+				local a = table.pack(...)
+				local v = a[1]
+				local verbText, verbKey = verbInfo(v)
+				local parts = {}
+				for i = 2, math.min(a.n, 12) do parts[#parts + 1] = wArg(a[i]) end
+				if a.n > 12 then parts[#parts + 1] = `…另有 {a.n - 12} 个参数` end
+				if type(v) ~= "string" then parts[#parts + 1] = `verbType={type(v)}/{typeof(v)}` end
+				wRec("发", verbText, table.concat(parts, " "))
+				local sw = LEARN_SW[verbKey]
+				local isShot = FIRE[verbKey] == true or (type(v) == "string" and not NOFIRE[verbKey])
+				if isShot then wShot(verbText, table.concat(parts, " ")) end -- 每次开火独立计时, 不受参数类型影响
+				if sw and F[sw] then pcall(learnWalk, sw) end
+				local ssw = sw or SHAPE_SW[verbKey]
+				if isShot and ((ssw and F[ssw]) or F.wdiag) then shotWin = { till = os.clock() + SHAPE_WIN, sw = ssw, verb = verbKey }; shotAt = os.clock() end
+				if ssw and F[ssw] then
+					delay(0.03, function() pcall(fireFix, ssw) end)
+					delay(0.35, function() pcall(fireFix, ssw) end)
+				end
+				if isShot and not shotVerb then -- 诊断开着: 这一炮之后再拍一张
+					if snapA and not job then
+						shotVerb = verbKey
+						local g = diagGen
+						delay(0.4, function()
+							if g ~= diagGen then return end
+							local ok, err = pcall(beginB, verbKey)
+							if not ok then warn(`[Selfblox] 武器诊断: {tostring(err)}`) end
+						end)
+					elseif job and job.kind == "A" and not job.warned then
+						job.warned = true
+						toast("武器诊断: 还在扫描, 扫完再开一炮")
+					end
+				end
+			elseif self.Name == "Rearm" then -- 游戏自己或补弹按钮调用: 参数记下来
+				local a = table.pack(...)
+				sideNote(`Rearm 调用: {m} {a.n} 个参数 {fmt(a[1], 0, 60)} {fmt(a[2], 0, 60)}`)
+			elseif self.Name == "CargoRemote" then -- 游戏存飞行存档: 顺手记下 airborne
+				local a, b, c = ...
+				if a == "flight" then
+					if b == "save" and type(c) == "table" and type(rawget(c, "state")) == "table" then air = rawget(rawget(c, "state"), "airborne")
+					elseif b == "clear" or b == "resume" then air = nil end
+				end
+			end
 		end
 		local function hook() -- 记下自己发出去的 Design (起飞那一刻): 之后靠它认 GC 里同一份的表
 				if hooked then return true end
@@ -4848,7 +4895,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				local d = not F.wdiag and "" or job and ` 诊断{job.kind} {job.ph == "collect" and "等 getgc" or job.i .. "/" .. (job.ph == "cheap" and (job.rawList and #job.rawList or 0) or job.ph == "scan" and #job.list or #job.list + #snapA.list)}` or snapA and " 诊断: 等开炮" or " 诊断: 等重拍"
 				local u = next(uiItems) and ` 界面 {uiText()}` or ""
 				local rp = replayN > 0 and ` 重放{replayN}{replayOK and "✓" or (replayOff and "×" or "?")}` or (replayOff and ` 重放×({replayWhy or "走不了"})` or "")
-				return `设计={own and "已认" or "未认(起飞一次)"} 表{#pinned} 写{wr} 扫{scanN} 补{rearmN}{rearmOff and "×" or ""}{air == true and " 跳(空)" or ""} 开火{fireN} 钉{#pins} 拉回{pinN}{pinFail > 0 and (" 写不进" .. pinFail) or ""}` .. ` 形{shapeN} 形钉{shapePin}/{shapePinEver} 形拉{shapePull}{shapeFail > 0 and (" 形写不进" .. shapeFail) or ""}` .. rp .. d .. u .. ` 往来{wSent}发{wGot}收`
+				return `设计={own and "已认" or "未认(起飞一次)"} 表{#pinned} 写{wr} 扫{scanN} 补{rearmN}{rearmOff and "×" or ""}{air == true and " 跳(空)" or ""} 学表{fireN} 事件开火{wShotTotal} 钉{#pins} 拉回{pinN}{pinFail > 0 and (" 写不进" .. pinFail) or ""}` .. ` 形{shapeN} 形钉{shapePin}/{shapePinEver} 形拉{shapePull}{shapeFail > 0 and (" 形写不进" .. shapeFail) or ""}` .. rp .. d .. u .. ` 往来{wSent}发{wGot}收`
 		end
 		local function rearmNow(manual) -- 144: 「补弹」这一步只有这一份: 调游戏自己的 PlaneNet.Rearm (0 个参数)。手动按钮和自动补弹共用 (原来是 autoRearm / rearm 两份一模一样的)
 			local pn = RS:FindFirstChild("PlaneNet")
@@ -5604,7 +5651,7 @@ local function dumpLines()
 	local L = { "==== Selfblox 诊断 " .. os.date("%Y-%m-%d ") .. clock(true) .. " ====",
 		`脚本={VERSION} 页签={tostring(saved.tab)} place={game.PlaceId} 地图={tostring(game.Name)}`,
 		`配置 {Http:JSONEncode(saved)}`,
-		`执行器 isfile={tostring(isfile ~= nil)} writefile={tostring(writefile ~= nil)} appendfile={tostring(appendfile ~= nil)} setclipboard={tostring(setclipboard ~= nil)} gethui={tostring(gethui ~= nil)} hookmetamethod={tostring(hookmetamethod ~= nil)} newcclosure={tostring(newcclosure ~= nil)} getnamecallmethod={tostring(getnamecallmethod ~= nil)}`,
+		`执行器 isfile={tostring(isfile ~= nil)} writefile={tostring(writefile ~= nil)} appendfile={tostring(appendfile ~= nil)} listfiles={tostring(listfiles ~= nil)} delfile={tostring(delfile ~= nil)} setclipboard={tostring(setclipboard ~= nil)} gethui={tostring(gethui ~= nil)} hookmetamethod={tostring(hookmetamethod ~= nil)} newcclosure={tostring(newcclosure ~= nil)} getnamecallmethod={tostring(getnamecallmethod ~= nil)}`,
 		"角色 " .. tostring(me.Name) .. " 队=" .. tostring(me.Team and me.Team.Name) .. " 坐=" .. tostring(hum() and hum().SeatPart and (hum().SeatPart:GetFullName())) .. " 根=" .. tostring(root() and root().Anchored) }
 	local r = root()
 	if r then L[#L + 1] = string.format("角色 位置=(%.0f,%.0f,%.0f) 速度=%.0f 血=%s", r.Position.X, r.Position.Y, r.Position.Z, r.AssemblyLinearVelocity.Magnitude, tostring(hum() and hum().Health)) end
