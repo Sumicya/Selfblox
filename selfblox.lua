@@ -3743,7 +3743,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		if flightOn() then -- 开着才打, 关着不给日志添字节
 			local c = snap
 			local roll = (F.prollR and "右" or "") .. (F.prollL and "左" or "")
-			local maneuver = F.pmaneuver and "高机动=开(原生角速度×3直接姿态)" or "高机动=关"
+			local maneuver = F.pmaneuver and "高机动=开" or "高机动=关"
 			local holdActive, holdFallback, holdBlocked = 0, 0, 0
 			if F.pfuelHold then
 				for _, e in ipairs(fuel) do
@@ -3899,7 +3899,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		toast("飞测开始 (8 秒): 期间做 加速/减速/转弯 动作, 到点自动把速度和转弯率写进日志")
 	end }
 	feature{ group = "飞行",  key = "presp", label = "响应", num = { "presp", 1.5 }, set = setFlight }
-	feature{ group = "飞行", layout = "important", key = "pmaneuver", label = "高机动（直接响应）", set = setFlight }
+	feature{ group = "飞行", layout = "important", key = "pmaneuver", label = "高机动", set = setFlight }
 	-- 167 去重: 「无限油」+「不扣油*」两个开关说同一件事 → 一个三档钮 (关 / 补满 / 不扣)。
 		-- 内部仍用 F.pfuel (补满) 和 F.pfuelHold (接管写入), 只是不再各占一个控件。
 		local function setOil(v)
@@ -5395,7 +5395,7 @@ local function show(name)
 end
 do
 	local page, pid, cur, used, curH, curKids
-	local curGroup, curGName -- 当前分组容器/名称; 分组只作标题, 不再折叠
+	local curGroup, curGName -- 当前分组容器/名称; 保留布局边界, 不显示独立标题
 	-- 收行: 三列/两列/重要单列由 feature.layout 明确决定; 不足一行的遗留控件均分, 不留空白。
 	local function closeRow()
 		if cur and curKids and #curKids > 0 and used < 0.999 then
@@ -5418,11 +5418,11 @@ do
 				tabBtns[e.id] = btn(tabs, e.tab, function() show(e.id) end, 1 / #ACTIVE)
 			end
 		elseif page then
-			-- 分组标题保留, 组内项目始终展开; 长页面统一由菜单滚动条浏览。
+			-- 分组只隔离排版, 不显示独立标题; 组内项目始终展开, 长页面统一由菜单滚动条浏览。
 			if e.group and e.group ~= curGName then
 				closeRow()
 				curGName, cur, used, curH = e.group, nil, 0, nil
-				local head = ui("TextLabel", page, nil, { TextSize = TS_HEAD, Text = e.group, TextXAlignment = Enum.TextXAlignment.Left, BackgroundTransparency = 1, TextColor3 = Color3.fromRGB(180, 190, 205) })
+
 				curGroup = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = ord() }, page)
 				mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 0) }, curGroup)
 			end
