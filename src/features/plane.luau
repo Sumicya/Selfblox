@@ -193,8 +193,8 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		end
 		return out
 	end
-	local function uiAimSummary() -- 活动方向标志探针: 只采样可见的小型非文本 GuiObject, 不把相机中心当目标
-		if not F.pmaneuver then return {} end
+	local function uiAimSummary() -- 活动方向标志探针: 高机动或武器诊断时采样可见小型非文本 GuiObject, 不把相机中心当目标
+		if not (F.pmaneuver or F.wdiag) then return {} end
 		local pg = me:FindFirstChildOfClass("PlayerGui")
 		if not pg then return { "  [AIM] PlayerGui 不可用" } end
 		local out, count = {}, 0
@@ -1721,7 +1721,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			table.clear(notes)
 			sumNote = nil
 		end
-		if F.pmaneuver then
+		if F.pmaneuver or F.wdiag then
 			local aimL = uiAimSummary()
 			local aimS = table.concat(aimL, "\n")
 			if not forLog or aimS ~= lastAimS then
@@ -1933,18 +1933,23 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			return typeof(v)
 		end
 		local function wLine(dir, verb, body) return `{dir} {tostring(verb)} {body}` end
+		local function verbInfo(v) -- Remote 首参可能是字符串或带 __tostring 的枚举值; 以显示名末段归一化, 原始显示名仍保留在日志
+			local raw = tostring(v)
+			local key = (raw:match("([%w_]+)$") or raw):lower()
+			return raw, key
+		end
 		local function wShot(verb, body) -- 每次开火独立留时间戳, 同一武器连续发射也不合并
 			local stamp = clock(true)
 			wShotTotal += 1
 			wShots[#wShots + 1] = { at = stamp, verb = tostring(verb), body = body }
 			if #wShots > 256 then table.remove(wShots, 1) end
-			local line = `开火#{wShotTotal} {stamp} {tostring(verb)} {body}`
-			if #wPend < 512 then wPend[#wPend + 1] = line else wDropped += 1 end
 		end
 		local function wRec(dir, verb, body)
 			if dir == "发" then wSent += 1 else wGot += 1 end
 			local key = wLine(dir, verb, body)
 			local stamp = clock(true)
+			-- 逐条事件写入队列, 即使内容完全相同也保留时刻与顺序; 仅 dump 摘要做计数合并。
+			if #wPend < 512 then wPend[#wPend + 1] = `{stamp} {key}` else wDropped += 1 end
 			local e = wTrailOf[key]
 			if e then e.n += 1; e.t = os.clock(); e.at = stamp; return end
 			wCount += 1
@@ -1952,7 +1957,6 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			wTrailOf[key] = r
 			wTrail[#wTrail + 1] = r
 			if #wTrail > 160 then local old = table.remove(wTrail, 1); wTrailOf[wLine(old.dir, old.verb, old.body)] = nil end
-			if #wPend < 512 then wPend[#wPend + 1] = `{stamp} {key}` else wDropped += 1 end
 		end
 		local function wFlush() -- 日志写入节流: 0.5 秒一批, 录制 / 录明细都没开就只留在内存 (dump 里还看得到)
 			if #wPend == 0 then return end
@@ -1960,10 +1964,14 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			local now = os.clock()
 			if now - wLastFlush < 0.5 then return end
 			wLastFlush = now
-			local txt = table.concat(wPend, "\n") .. (wDropped > 0 and (`\n  （另有 {wDropped} 条重复太多没写）`) or "")
+			local txt = table.concat(wPend, "\n") .. (wDropped > 0 and (`\n  （另有 {wDropped} 条事件因队列上限未写）`) or "")
 			table.clear(wPend)
 			wDropped = 0
 			pcall(function() logFns.initLog(); logFns.writeLog("\n── 武器往来 ──\n" .. txt .. "\n", false) end)
+		end
+		logFns.newSession = function() -- 新日志会话从零计武器事件; 不把上一会话尚未刷盘的队列混进新文件
+			table.clear(wTrail); table.clear(wTrailOf); table.clear(wPend); table.clear(wShots)
+			wCount, wSent, wGot, wShotTotal, wDropped, wLastFlush = 0, 0, 0, 0, 0, -1e9
 		end
 		local wNoOn = false
 		local function wWire() -- 服务器 → 客户端: 挂上 Weapons 的 OnClientEvent, 收到什么记什么
@@ -2632,28 +2640,32 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				elseif self.Name == "Weapons" and m == "FireServer" then
 						local a = table.pack(...)
 						local v = a[1]
-						do -- 167: 先记进武器往来 (全录), 开关开没开都记 (首参是动词, 单独当 verb)
+						local verbText, verbKey = verbInfo(v)
+						do -- 逐条记入全录; 保留最多 12 个参数, 非字符串首参附真实类型供核查
 							local parts = {}
-							for i = 2, math.min(a.n, 6) do parts[#parts + 1] = wArg(a[i]) end
-							wRec("发", v, table.concat(parts, " "))
+							for i = 2, math.min(a.n, 12) do parts[#parts + 1] = wArg(a[i]) end
+							if a.n > 12 then parts[#parts + 1] = `…另有 {a.n - 12} 个参数` end
+							if type(v) ~= "string" then parts[#parts + 1] = `verbType={type(v)}/{typeof(v)}` end
+							wRec("发", verbText, table.concat(parts, " "))
 						end
-						local sw = type(v) == "string" and LEARN_SW[v]
-						local isShot = type(v) == "string" and (FIRE[v] or not NOFIRE[v])
+						local sw = LEARN_SW[verbKey]
+						local isShot = FIRE[verbKey] == true or (type(v) == "string" and not NOFIRE[verbKey])
 						if isShot then wShot(v, table.concat(parts, " ")) end -- 精确记录每次开火时刻, 不依赖无限武器开关/诊断开关
 						if sw and F[sw] then pcall(learnWalk, sw) end -- 开关开着: 这一炮学一次 (先学, 再管诊断)
-						local ssw = sw or SHAPE_SW[v] -- 142: trigger (按住 / 松开机炮) 也算开了一炮
-						if isShot and ((ssw and F[ssw]) or F.wdiag) then shotWin = { till = os.clock() + SHAPE_WIN, sw = ssw, verb = v }; shotAt = os.clock() end
+						local ssw = sw or SHAPE_SW[verbKey] -- 142: trigger (按住 / 松开机炮) 也算开了一炮
+						if isShot and ((ssw and F[ssw]) or F.wdiag) then shotWin = { till = os.clock() + SHAPE_WIN, sw = ssw, verb = verbKey }; shotAt = os.clock() end
 						if ssw and F[ssw] then -- 167: 开火即补 (当刻一次, 0.35 秒后再补一次: 有的表是开火之后才减的)
 							delay(0.03, function() pcall(fireFix, ssw) end)
 							delay(0.35, function() pcall(fireFix, ssw) end)
 						end
-						if type(v) == "string" and (FIRE[v] or not NOFIRE[v]) and not shotVerb then -- 诊断开着: 这一炮之后再拍一张 (没见过的首参也当开火, 免得导弹的动词猜错)
+										if snapA and not job then
+											shotVerb = v -- 诊断开着: 这一炮之后再拍一张 (没见过的首参也当开火, 免得导弹的动词猜错)
 								if snapA and not job then
 										shotVerb = v
 										local g = diagGen
 										delay(0.4, function()
 												if g ~= diagGen then return end -- 这期间开关被关过 / 重开过: 这一炮不算
-											local ok, err = pcall(beginB, v)
+											local ok, err = pcall(beginB, verbKey)
 											if not ok then warn(`[Selfblox] 武器诊断: {tostring(err)}`) end
 										end)
 									elseif job and job.kind == "A" and not job.warned then -- A 还在扫: 这一炮不算 (有些表是开火之后才扫到的, 差出来不可信)
@@ -2722,7 +2734,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				local d = not F.wdiag and "" or job and ` 诊断{job.kind} {job.ph == "collect" and "等 getgc" or job.i .. "/" .. (job.ph == "cheap" and (job.rawList and #job.rawList or 0) or job.ph == "scan" and #job.list or #job.list + #snapA.list)}` or snapA and " 诊断: 等开炮" or " 诊断: 等重拍"
 				local u = next(uiItems) and ` 界面 {uiText()}` or ""
 				local rp = replayN > 0 and ` 重放{replayN}{replayOK and "✓" or (replayOff and "×" or "?")}` or (replayOff and ` 重放×({replayWhy or "走不了"})` or "")
-				return `设计={own and "已认" or "未认(起飞一次)"} 表{#pinned} 写{wr} 扫{scanN} 补{rearmN}{rearmOff and "×" or ""}{air == true and " 跳(空)" or ""} 开火{fireN} 钉{#pins} 拉回{pinN}{pinFail > 0 and (" 写不进" .. pinFail) or ""}` .. ` 形{shapeN} 形钉{shapePin}/{shapePinEver} 形拉{shapePull}{shapeFail > 0 and (" 形写不进" .. shapeFail) or ""}` .. rp .. d .. u .. ` 往来{wSent}发{wGot}收`
+				return `设计={own and "已认" or "未认(起飞一次)"} 表{#pinned} 写{wr} 扫{scanN} 补{rearmN}{rearmOff and "×" or ""}{air == true and " 跳(空)" or ""} 学表{fireN} 事件开火{wShotTotal} 钉{#pins} 拉回{pinN}{pinFail > 0 and (" 写不进" .. pinFail) or ""}` .. ` 形{shapeN} 形钉{shapePin}/{shapePinEver} 形拉{shapePull}{shapeFail > 0 and (" 形写不进" .. shapeFail) or ""}` .. rp .. d .. u .. ` 往来{wSent}发{wGot}收`
 		end
 		local function rearmNow(manual) -- 144: 「补弹」这一步只有这一份: 调游戏自己的 PlaneNet.Rearm (0 个参数)。手动按钮和自动补弹共用 (原来是 autoRearm / rearm 两份一模一样的)
 			local pn = RS:FindFirstChild("PlaneNet")
