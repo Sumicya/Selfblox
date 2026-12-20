@@ -120,3 +120,9 @@
 
 - 发现 tools/luau_runner.py 原版本正则要求 VERSION 行在引号后立即结束，但实际 selfblox.lua 的唯一声明带行尾注释，会导致所有调用 verify_runtime_version 的测试在执行 Luau 前误报找不到版本。现允许可选行尾注释和空白；VERSION 文件与唯一声明的值仍需完全相同。
 - 此修正未在本地 Python 环境运行验证；需要后续在完整仓库中运行 Python 单测和 Luau runner。
+
+
+### 最终源文件与 bundle 同步状态
+
+- 在武器事件 helper 与行为测试新增后，再次按 src/manifest.json 的 11 个源文件顺序重建 selfblox.lua；当前 bundle 与该次源文件拼接结果一致，VERSION 仍为 26.12.20.3.179。此前记录的 325,761 B 是更早一次拼接的 UTF-8 计数，不代表最终 bundle 大小；由于没有本地仓库文件，最终产物尚未执行 wc -c 复核。
+- 最终 bundle 提交为 1cd2ed02e7b58753d9380de89a44a075fcc324b5；后续提交只改了测试运行器、测试资产和文档，没有再改 manifest 中的运行时源文件。
