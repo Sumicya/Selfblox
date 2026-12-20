@@ -1597,9 +1597,6 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 						end
 					end
 				end)
-			elseif next(gParts) then
-				restorePatches(gParts)
-			end
 		end }
 		guardLines = function(L)
 			if not F.pguard and #gNotes == 0 then return end
