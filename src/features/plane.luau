@@ -193,6 +193,58 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		end
 		return out
 	end
+	local function uiAimSummary() -- 活动方向标志探针: 只采样可见的小型非文本 GuiObject, 不把相机中心当目标
+		if not F.pmaneuver then return {} end
+		local pg = me:FindFirstChildOfClass("PlayerGui")
+		if not pg then return { "  [AIM] PlayerGui 不可用" } end
+		local out, count = {}, 0
+		local camera = workspace and workspace.CurrentCamera
+		local viewport = camera and camera.ViewportSize
+		if camera and viewport then
+			local cf = camera.CFrame
+			local l, r, u = cf.LookVector, cf.RightVector, cf.UpVector
+			out[#out + 1] = string.format("  [AIM-CAM] viewport=%.0fx%.0f fov=%.2f look=(%.3f,%.3f,%.3f) right=(%.3f,%.3f,%.3f) up=(%.3f,%.3f,%.3f)",
+				viewport.X, viewport.Y, camera.FieldOfView, l.X, l.Y, l.Z, r.X, r.Y, r.Z, u.X, u.Y, u.Z)
+		else
+			out[#out + 1] = "  [AIM-CAM] CurrentCamera 不可用"
+		end
+		for _, rootGui in ipairs(pg:GetChildren()) do
+			local own = rootGui.Name == "Selfblox"
+			if not own and rootGui.Name ~= "KeyStore" and rootGui.Name ~= "PhoneGame" and rootGui.Name ~= "LoadingScreen"
+				and (not rootGui:IsA("ScreenGui") or rootGui.Enabled) then
+				local inset = rootGui:IsA("ScreenGui") and tostring(rootGui.IgnoreGuiInset) or "n/a"
+				for _, d in ipairs(rootGui:GetDescendants()) do
+					if count >= 80 then break end
+					if d:IsA("GuiObject") and d.Visible and not d:IsA("TextLabel") and not d:IsA("TextButton") and not d:IsA("TextBox") then
+						local pos, size = d.AbsolutePosition, d.AbsoluteSize
+						local ratio = size.X / math.max(size.Y, 1)
+						local image = d:IsA("ImageLabel") or d:IsA("ImageButton")
+						local stroke = d:FindFirstChildOfClass("UIStroke")
+						local corner = d:FindFirstChildOfClass("UICorner")
+						local shape = image or (d:IsA("Frame") and (stroke or corner or d.BackgroundTransparency < 1))
+						local cx, cy = pos.X + size.X * 0.5, pos.Y + size.Y * 0.5
+						local onscreen = not viewport or (cx >= -80 and cy >= -80 and cx <= viewport.X + 80 and cy <= viewport.Y + 80)
+						if shape and size.X >= 4 and size.Y >= 4 and size.X <= 220 and size.Y <= 220 and ratio >= 0.5 and ratio <= 2 and onscreen then
+							local bg = d.BackgroundColor3
+							local bgHex = string.format("%02X%02X%02X", math.floor(bg.R * 255 + 0.5), math.floor(bg.G * 255 + 0.5), math.floor(bg.B * 255 + 0.5))
+							local imageInfo = image and (" image=" .. tostring(d.Image) .. " it=" .. string.format("%.2f", d.ImageTransparency)) or ""
+							local strokeInfo = stroke and string.format(" stroke=%.1f/%.2f", stroke.Thickness, stroke.Transparency) or ""
+							local cornerInfo = corner and string.format(" corner=%.2f/%.1f", corner.CornerRadius.Scale, corner.CornerRadius.Offset) or ""
+							local anchor = d.AnchorPoint
+							local path = d:GetFullName():gsub("^.*PlayerGui%.", "")
+							out[#out + 1] = string.format("  [AIM] %s:%s @%.0f,%.0f %.0fx%.0f center=%.1f,%.1f anchor=%.2f,%.2f rot=%.1f z=%d inset=%s bg=%s/%.2f%s%s%s",
+								path, d.ClassName, pos.X, pos.Y, size.X, size.Y, cx, cy, anchor.X, anchor.Y, d.Rotation, d.ZIndex, inset, bgHex, d.BackgroundTransparency, imageInfo, strokeInfo, cornerInfo)
+							count += 1
+						end
+					end
+				end
+			end
+		end
+		if count == 0 then out[#out + 1] = "  [AIM] 没有匹配到可见的小型 GuiObject" end
+		if count >= 80 then out[#out + 1] = "  [AIM] 候选达到 80 条上限, 本次已截断" end
+		table.sort(out)
+		return out
+	end
 	local function gcProbe(skipSeen)
 		if type(getgc) ~= "function" then return { "  getgc 不可用" } end
 		local ok, gc = pcall(getgc, false)
@@ -303,7 +355,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		return b
 	end
 	local function flightOn() return F.paccel or F.pdecel or F.pshiftL or F.pshiftR or F.presp or F.prollL or F.prollR or F.pmaneuver or F.pfuel end
-	local function needLive() return F.paccel or F.pdecel or F.pshiftL or F.pshiftR or F.presp or F.prollL or F.prollR or F.pmaneuver end
+	local function needLive() return F.paccel or F.pdecel or F.pshiftL or F.pshiftR or F.presp or F.prollL or F.prollR end
 	local function isState(o) -- 存档里那张表的形状: 油量/油箱/姿态是表, 位置/线速度/角速度/时钟是数字
 		if type(o) ~= "table" or type(rawget(o, "levels")) ~= "table" or type(rawget(o, "tanks")) ~= "table" or type(rawget(o, "r")) ~= "table" then return false end
 		for _, k in ipairs(STATE_NUM) do if type(rawget(o, k)) ~= "number" then return false end end
@@ -1166,15 +1218,6 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		local str = math.clamp(nn(S.pthrust), 0, THRUST_MAX) -- 力度: 每秒多走 (加速) / 少走 (减速) / 横着走 (左右移) 多少格
 		local rate = math.clamp(nn(S.proll), 5, 720) * math.pi / 180 * dt -- 翻滚: 这一帧转多少弧度
 		local resp = F.presp and math.clamp(nn(S.presp), 1, 1.9) - 1 or 0
-		local aimX, aimY, aimZ
-		if F.pmaneuver then -- 圆圈准星固定在屏幕中心: 相机 LookVector 就是准星射线
-			local camera = workspace and workspace.CurrentCamera
-			local cf = camera and camera.CFrame
-			if cf and typeof(cf) == "CFrame" then
-				local look = cf.LookVector
-				aimX, aimY, aimZ = unit3(look.X, look.Y, look.Z)
-			end
-		end
 		local air = not snap or snap.airborne ~= false -- 气动表没有 airborne, 拿存档的
 		local gb, gp -- 先拿一张带姿态的镜像把坡度算出来给 bank 校准: 优先位置表
 		for i = 1, #liveT do
@@ -1230,7 +1273,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 						if type(v) == "number" then s[b.bank] = v - dir * rate * b.bankK; wrB += 1 end
 					end
 				end
-				if resp > 0 and not F.pmaneuver and b.pqr then
+				if resp > 0 and b.pqr then
 					local p, q, r = rawget(s, b.pqr[1]), rawget(s, b.pqr[2]), rawget(s, b.pqr[3])
 					if type(p) == "number" and type(q) == "number" and type(r) == "number" then
 						local pw = e.pw
@@ -1260,36 +1303,14 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 					if b.ang then
 						local x, y, z = get3(s, b.ang)
 						local ox, oy, oz = x, y, z
-						if resp > 0 and not F.pmaneuver then -- 高机动接管准星方向, 不叠加角速度增量放大
+						if resp > 0 then
 							local pw = e.pw
 							x, y, z = x + (x - (pw and pw[1] or x)) * resp, y + (y - (pw and pw[2] or y)) * resp, z + (z - (pw and pw[3] or z)) * resp
 						end
 						if x ~= ox or y ~= oy or z ~= oz then set3(s, b.ang, x, y, z); wrA += 1 end
 						e.pw = { x, y, z }
 					end
-					if F.pmaneuver and b.rot and aimX then -- 以准星射线为目标, 只修正机头俯仰/偏航, 不把角速度噪声转成滚转
-						local rx, ry, rz, ux, uy, uz, fx, fy, fz
-						if b.rot.vk then
-							local cf = s[b.rot.vk]
-							local r, u, l = cf.RightVector, cf.UpVector, cf.LookVector
-							rx, ry, rz, ux, uy, uz, fx, fy, fz = r.X, r.Y, r.Z, u.X, u.Y, u.Z, l.X, l.Y, l.Z
-						else
-							local m = s[b.rot.rk]
-							rx, ry, rz, ux, uy, uz, fx, fy, fz = m[1], m[4], m[7], m[2], m[5], m[8], -m[3], -m[6], -m[9]
-						end
-						local right = aimX * rx + aimY * ry + aimZ * rz
-						local up = aimX * ux + aimY * uy + aimZ * uz
-						local forward = aimX * fx + aimY * fy + aimZ * fz
-						local yaw = math.atan2(right, forward)
-						local pitch = math.atan2(up, math.sqrt(right * right + forward * forward))
-						local error = math.sqrt(yaw * yaw + pitch * pitch)
-						if error > 1e-4 then
-							local alpha = 1 - math.exp(-8 * dt)
-							local scale = math.min(alpha, math.rad(240) * dt / error)
-							turn(s, b.rot, 0, pitch * scale, yaw * scale)
-							wrR += 1
-						end
-					end
+
 					if b.rot and dir ~= 0 then turn(s, b.rot, dir * rate, 0, 0); wrR += 1 end
 					if pmove and (sgn ~= 0 or side ~= 0) then -- 156: 挪位置回归 (通道1/3; 155 拆掉过 —— 主人实测「135 是可以的」)
 						local ox, oy, oz = 0, 0, 0
@@ -1575,6 +1596,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		return setGuard
 	end
 	local setGuard = installGuard()
+	local lastAimS = ""
 	local function planeLines(forLog)
 		local pg = me:FindFirstChildOfClass("PlayerGui")
 		local loadingGone = hadLoading and not (pg and pg:FindFirstChild("LoadingScreen"))
@@ -1636,7 +1658,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		if flightOn() then -- 开着才打, 关着不给日志添字节
 			local c = snap
 			local roll = (F.prollR and "右" or "") .. (F.prollL and "左" or "")
-			local maneuver = F.pmaneuver and "高机动=开" or "高机动=关"
+			local maneuver = F.pmaneuver and "高机动=待识别方向标志" or "高机动=关"
 			local holdActive, holdFallback, holdBlocked = 0, 0, 0
 			if F.pfuelHold then
 				for _, e in ipairs(fuel) do
@@ -1686,6 +1708,15 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			table.clear(notes)
 			sumNote = nil
 		end
+		if F.pmaneuver then
+			local aimL = uiAimSummary()
+			local aimS = table.concat(aimL, "\n")
+			if not forLog or aimS ~= lastAimS then
+				L[#L + 1] = `-- 活动方向标志候选 ({#aimL})`
+				for _, line in ipairs(aimL) do L[#L + 1] = line end
+				lastAimS = aimS
+			end
+		else lastAimS = "" end
 		guardLines(L)
 		return L
 	end
