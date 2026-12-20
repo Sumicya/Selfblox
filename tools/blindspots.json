@@ -49,23 +49,33 @@
     },
     {
       "path": "src/core.luau",
-      "why": "26.12.17.2.174 在功能注册控制流修复后，增加初始化/回调/tick 失败终态，防止已关闭作用域被 UI 再次触发；同时修正 cycle tick 失败时状态回退到枚举首值。",
-      "limit": "该路径仍未在 Luau runner 执行；需运行 tools/run_layout_test.py、各模块 runner 与 compilecheck.py 的 -O0/-O1/-O2，再做 Delta 重复加载、功能异常与卸载真机验收。"
+      "why": "26.12.17.2.174 在功能注册控制流修复后，增加初始化/回调/tick 失败终态，防止已关闭作用域被 UI 再次触发；同时修正 cycle tick 失败时状态回退到枚举首值。 2026-12-20 顶栏改为整个标题栏可点击折叠/展开，移除加减标识并居中标题。",
+      "limit": "该路径仍未在 Luau runner 执行；需运行 tools/run_layout_test.py、各模块 runner 与 compilecheck.py 的 -O0/-O1/-O2，再做 Delta 重复加载、功能异常与卸载真机验收。 仍需 Delta 真机验证标题栏点击与 UIDragDetector 拖动不会互相抢事件，窄屏/旋转时居中与折叠状态正常。"
     },
     {
       "path": "src/features/plane.luau",
       "why": "飞机保护按真机日志补全 Damage.lose 损坏入口，并对首参机架表做有界递归所有权识别。；2026-12-19 按新日志补充油箱登记 n/t 身份认领、同名旧 pin 替换，以及机身段 bombs/rockets/torpedoes 计数回拉。；2026-12-20 高机动改为读取 暂停错误的相机中心自动修正；高机动开关只触发活动方向标志 UI 探针，采集 PlayerGui 内可见小型非文本 GuiObject 的路径、位置、尺寸、图像与描边，并同步记录相机视口、FOV 和轴向，油箱认领建立登记正反索引并限制 GC 扫描预算并保留逐帧回填。 2026-12-19 按日志采样修正 UI 诊断：纳入 TextBox，分开标记 [SB]/[GAME]，采集绝对坐标、尺寸与 TextBounds，并提高自家界面在截断时的优先级。 2026-12-20 用户确认圆圈准星是活动方向指示标志，并非屏幕中心固定准星；CurrentCamera.CFrame.LookVector 作为圆圈目标方向的前提不成立。",
-      "limit": "新增 lose(table,table,table) 的静态回归用例尚未执行；需要 Luau -O0/-O1/-O2 与 Delta 真机挨打验证，确认自机不再出现 SHOT OFF/DESTROYED、外机仍正常损坏，且撞地/坠毁流程不被阻断。 新增 U6/N3d 回归用例尚未执行，服务端权威状态与真实游戏数据结构仍需真机确认。 新增 D10/D11 测试确认未识别活动标志时不写姿态；UI 探针仅覆盖 PlayerGui 可见、4–220px 的近方形 GuiObject，最多 80 项，可能漏掉 CoreGui、BillboardGui、非方形或隐藏对象。仍需 Delta 真机移动圆圈并录明细，识别对象路径、坐标变化与相机投射关系；识别前不得实现自动转向。 UI 几何读数仍是采样时刻的 Roblox AbsolutePosition/AbsoluteSize/TextBounds；尚未在不同 DPI、旋转、窄屏和展开页面下执行真机验收，日志中的游戏 UI 仍不能替代 Selfblox 自身布局实测。 当前实现把相机 LookVector 当作活动圆圈方向，属于已知机制不匹配，不得视为已验收闭环。现有 uiSummary 只采集可见 TextLabel/TextButton/TextBox 的位置、尺寸和 TextBounds，不记录非文本 GuiObject 的路径、图像及几何，也未识别圆圈标志对应的世界方向。需先通过 Delta 真机采样识别标志对象、活动位置与相机投射关系，再修改控制器并测量延迟、过冲和稳定性。"
+      "limit": "新增 lose(table,table,table) 的静态回归用例尚未执行；需要 Luau -O0/-O1/-O2 与 Delta 真机挨打验证，确认自机不再出现 SHOT OFF/DESTROYED、外机仍正常损坏，且撞地/坠毁流程不被阻断。 新增 U6/N3d 回归用例尚未执行，服务端权威状态与真实游戏数据结构仍需真机确认。 新增 D10/D11 测试确认未识别活动标志时不写姿态；UI 探针仅覆盖 PlayerGui 可见、4–220px 的近方形 GuiObject，最多 80 项，可能漏掉 CoreGui、BillboardGui、非方形或隐藏对象。仍需 Delta 真机移动圆圈并录明细，识别对象路径、坐标变化与相机投射关系；识别前不得实现自动转向。 UI 几何读数仍是采样时刻的 Roblox AbsolutePosition/AbsoluteSize/TextBounds；尚未在不同 DPI、旋转、窄屏和展开页面下执行真机验收，日志中的游戏 UI 仍不能替代 Selfblox 自身布局实测。 现有 uiSummary 只采集可见 TextLabel/TextButton/TextBox 的位置、尺寸和 TextBounds，不记录非文本 GuiObject 的路径、图像及几何，也未识别圆圈标志对应的世界方向。需先通过 Delta 真机采样识别标志对象、活动位置与相机投射关系，再修改控制器并测量延迟、过冲和稳定性。 2026-12-20 已改为仅明确识别自机归属时才拦截；归属未知/扫描不完整时放行；Damage 钩子与 CanQuery 补丁只在 PlaneFlightHud 存在且存档未判落地时运行，离开飞行恢复原函数与零件属性。静态安全策略不等于保护效果已验证。"
     },
     {
       "path": "src/features/recorder.luau",
-      "why": "26.12.17.4.176 为设计参数日志遍历增加循环/重复引用检测、32 层深度和 4000 项上限，并新增 tools/log_test.lua 循环表回归用例。",
-      "limit": "回归用例尚未执行；需运行 tools/run_log_test.py、Python unittest 与 Luau -O0/-O1/-O2 编译，再验证真实 Design payload 的结构、体积和日志切片行为。"
+      "why": "26.12.17.4.176 为设计参数日志遍历增加循环/重复引用检测、32 层深度和 4000 项上限，并新增 tools/log_test.lua 循环表回归用例。 2026-12-20 新日志审查发现 pageInfos 每轮重复写、plane dump 绕过签名强制写；现加入页面状态快照去重，并对飞机 dump 按内容/签名去重。",
+      "limit": "回归用例尚未执行；需运行 tools/run_log_test.py、Python unittest 与 Luau -O0/-O1/-O2 编译，再验证真实 Design payload 的结构、体积和日志切片行为。 新增 log_test.lua C9-C11 回归覆盖页面状态重复、飞机 dump 相同签名与变化签名；尚未运行 Luau runner。"
     },
     {
       "path": "VERSION",
       "why": "2026-12-17 版本号纠正：26.12.17.1.173 至 26.12.17.4.176 曾在未成功执行 tools/build.py 的情况下写入，现撤回为未发行编号；VERSION 与运行时常量恢复到既有 26.12.16.5.172。",
       "limit": "容器无法克隆仓库；当前源码与 selfblox.lua 不是经本地唯一构建入口成功产生的正式产物。Python 测试、Luau 编译与真机验收仍未运行。"
+    },
+    {
+      "path": "src/features/movement.luau",
+      "why": "2026-12-20 用户反馈其他页面有多余空白。建页循环按 group 创建独立容器；原实现离开 group 后未清空 curGroup，后续无分组控件会继续挂在旧容器中。UI 探针日志曾输出 25700 个界面物件，自动去重签名却只使用 PlaceId+滑块是否存在，漏掉界面树增删。 2026-12-20 日志精化：自动日志使用 UI 结构签名，避免同一界面树重复记录，树增删时重新记录。",
+      "limit": "本轮 UI dump 自动去重键改为 PlaceId+UI 结构签名，保留手动完整清单。仍需 Delta 真机逐页检查实际空白、不同分辨率和触控布局；结构签名不包含位置变化，动态位置继续由活动方向标志探针与滑块采样记录。"
+    },
+    {
+      "path": "src/startup/finalize.luau",
+      "why": "2026-12-20 修复分组容器状态：group 从有值切换为 nil 时原实现未清空 curGroup，未分组控件会错误嵌入旧分组。 2026-12-20 修复分组容器状态：group 从有值切换为 nil 时原实现未清空 curGroup，未分组控件会错误嵌入旧分组。",
+      "limit": "需通过 tools/run_layout_test.py 和 Delta 各页面实机检查确认无额外留白、控件宽度/行序未回归。 需通过 tools/run_layout_test.py 和 Delta 各页面实机检查确认无额外留白、控件宽度/行序未回归。"
     }
   ],
   "open_questions": [
