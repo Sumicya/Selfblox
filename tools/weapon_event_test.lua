@@ -54,6 +54,7 @@ do
 	check("B1 重复事件两次入队且时间戳不同", #state.wPend == 2 and state.wPend[1] ~= state.wPend[2] and state.wPend[1]:sub(1, 3) == "T01" and state.wPend[2]:sub(1, 3) == "T02")
 	check("B2 dump 摘要仍聚合次数", summary ~= nil and summary.n == 2 and state.wCount == 1 and state.wGot == 2)
 	W.wRec("发", "rockets", "1 1 4:1")
+	state = W.state()
 	check("B3 收发计数和事件顺序", state.wSent == 1 and state.wGot == 2 and #state.wPend == 3 and state.wPend[3]:find("发 rockets", 1, true) ~= nil)
 end
 
