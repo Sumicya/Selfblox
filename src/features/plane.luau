@@ -1230,7 +1230,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 						if type(v) == "number" then s[b.bank] = v - dir * rate * b.bankK; wrB += 1 end
 					end
 				end
-				if resp > 0 and not F.pmaneuver and b.pqr
+				if resp > 0 and not F.pmaneuver and b.pqr then
 					local p, q, r = rawget(s, b.pqr[1]), rawget(s, b.pqr[2]), rawget(s, b.pqr[3])
 					if type(p) == "number" and type(q) == "number" and type(r) == "number" then
 						local pw = e.pw
