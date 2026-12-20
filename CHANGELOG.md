@@ -1,5 +1,7 @@
 ## 2026-12-20
 
+- **页面/滚动条/飞机保护/顶栏手势修复**：页签切换后在下一帧再次重置滚动位置并刷新视口，避免旧页 AutomaticCanvasSize 状态将新页内容挤出视口；ScrollingFrame 保留 4px 可见滚动条，VerticalScrollBarInset= None 不再为滚动条额外缩窄内容区；Damage 所有权恢复初版保守策略，只有明确证明属于敌机才放行，未知归属按自机拦截；标题栏按输入位移 10px 阈值识别拖动，鼠标/触屏超过阈值不触发折叠。新增位移阈值行为测试和布局断言。项目测试与 Delta 真机仍待执行。
+
 ## 2026-12-20
 
 - **顶栏整体折叠修复**：移除依赖 TextButton.Activated 的折叠路径。标题栏整条短按由同一输入的 InputBegan/InputEnded 识别；UIDragDetector.DragStart 将本次手势标记为拖动，拖动只移动并保存位置，不切换折叠状态；失焦清空手势。保留居中标题、原 fold 配置键和无加减号设计。
