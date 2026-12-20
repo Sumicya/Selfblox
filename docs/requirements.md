@@ -221,3 +221,12 @@
 - Damage 行为测试：明确自机拦截、明确敌机放行、未知归属拦截；真机日志拦截计数不再长期为 0 且自机受损停止，敌机仍可受损。
 - 手势行为测试：移动低于阈值短按切换；移动超过阈值只拖动不折叠；松开不同输入不结束原输入；失焦清理；Delta 触屏实测。
 - 构建产物与 manifest 字节拼接完全一致；项目测试、编译、死代码扫描和 Delta 真机结果分别报告。
+
+
+### 本轮实施状态与证据
+
+- `src/core.luau`：新增按 10px 位移阈值识别拖动；触屏移动仅由同一触摸输入更新，鼠标移动由 MouseMovement 更新；触屏结束严格匹配原输入，避免第二根手指释放误结束；保留 UIDragDetector.DragStart 作为额外取消信号。滚动条仍为 4px 且可见，设置 VerticalScrollBarInset=None 取消内容区额外留位。
+- `src/startup/finalize.luau`：切换页签后立即重置滚动位置，并在下一次 Heartbeat 后再次重置/刷新视口，处理 AutomaticCanvasSize 与 UIListLayout 在可见性切换后的延迟更新。该修改针对旧页滚动范围影响新页视口的风险；所有页面逐项真机显示仍未验证，不能宣称页面空白已彻底消失。
+- `src/features/plane.luau`：未知归属/扫描不完整恢复为初版保守拦截；只有明确证据证明属于敌机才放行。对比当前旧策略（仅 owner==true 拦截）与初版策略（明确敌机放行，其余拦截），确认这是日志中拦截 0、放行 7964 的直接策略原因。该恢复尚未在 Delta 验证自机与敌机行为。
+- `tools/fold_gesture_test.lua` 增加小于阈值抖动、触屏越阈值、鼠标越阈值、UIDragDetector 拖动、多指隔离用例；`tools/run_layout_test.py` 增加滚动条可见/无 inset 与位移阈值接线断言。当前容器无 luau/luau-compile，项目 Luau 测试、编译、deadscan 均未运行。
+- `selfblox.lua` 已按 manifest 的 11 个源文件重新拼接；从 GitHub 重新读取后与拼接结果完全相同，VERSION 仍为 26.12.20.3.179。尚未执行 Actions 构建或 Delta 真机验收。
