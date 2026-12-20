@@ -279,6 +279,25 @@ local function mk(cls, props, parent)
 	return instance
 end
 local function tap(i) return i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 end
+local function newFoldGesture(onTap) -- 整条标题栏: 短按折叠, UIDragDetector 真正起拖后不折叠
+	local active, dragged = nil, false
+	return {
+		begin = function(input)
+			if active == nil and tap(input) then active, dragged = input, false end
+		end,
+		drag = function()
+			if active ~= nil then dragged = true end
+		end,
+		finish = function(input)
+			if active ~= input then return false end
+			local clicked = not dragged
+			active, dragged = nil, false
+			if clicked then onTap() end
+			return clicked
+		end,
+		cancel = function() active, dragged = nil, false end,
+	}
+end
 local function hum() local c = me.Character; return c and c:FindFirstChildOfClass("Humanoid") end
 local function mine(d) local c = me.Character; return c ~= nil and (d == c or d:IsDescendantOf(c)) end -- 零件是不是我人物的: 重生那几秒 Character 是 nil, IsDescendantOf(nil) 在真引擎里会抛错
 local function isChar(p) local m = p and p:FindFirstAncestorOfClass("Model"); return m ~= nil and m:FindFirstChildOfClass("Humanoid") ~= nil end
@@ -509,7 +528,10 @@ mk("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) },
 local bodyH = math.max(ROW * 2, math.min(BODY_MAX_H, vp.Y - ROW * 2 - 12))
 local folded = opt("fold", false)
 local body = mk("Frame", { Name = "SB_Body", Size = UDim2.fromOffset(PW, bodyH), Position = title.Position + UDim2.fromOffset(0, ROW), BackgroundColor3 = BG, BackgroundTransparency = CLEAR, BorderSizePixel = 0, Visible = not folded }, gui)
-on(title.Activated, function() folded = not folded; body.Visible = not folded; save("fold", folded) end)
+local gesture = newFoldGesture(function() folded = not folded; body.Visible = not folded; save("fold", folded) end)
+on(title.InputBegan, gesture.begin)
+on(UIS.InputEnded, gesture.finish) -- 用同一根输入结束事件判定短按, 不依赖与 UIDragDetector 冲突的 Activated
+on(UIS.WindowFocusReleased, gesture.cancel)
 on(title:GetPropertyChangedSignal("Position"), function() body.Position = title.Position + UDim2.fromOffset(0, ROW) end)
 local tabs = row(body)
 tabs.Size = UDim2.new(1, 0, 0, ROW)
@@ -527,6 +549,7 @@ fitActivePage = function()
 	if x ~= p.X.Offset or y ~= p.Y.Offset then title.Position = UDim2.fromOffset(x, y); save("pos", { x, y }) end
 end
 local drag = mk("UIDragDetector", { BoundingUI = gui }, title)
+on(drag.DragStart, gesture.drag) -- 只有实际进入拖动状态才取消本次点击
 on(drag.DragEnd, function() save("pos", { title.Position.X.Offset, title.Position.Y.Offset }) end)
 if cam0 then on(cam0:GetPropertyChangedSignal("ViewportSize"), fitActivePage) end
 
