@@ -163,6 +163,11 @@
       "path": "src/features/recorder.luau",
       "why": "2026-12-20 用户要求新录日志自动清理旧日志。此前录制器只在主日志超限时切片，未清理上次会话切片；新会话会继续使用旧切片序号。",
       "limit": "已实现新主日志写入并读回核验后，枚举并删除 Selfblox_log_数字.txt 与 PREVLOG 指定备份；清理状态显示成功/失败，录制重新开启时重置会话与武器计数。实际是否清理取决于 Delta 是否提供可用的 listfiles/delfile；缺失或调用失败时会明确显示未清理，必须真机验证，不得把内存文件系统测试当作执行器证明。"
+    },
+    {
+      "path": "src/core.luau",
+      "why": "用户真机反馈顶栏无法折叠，功能区因此无法展开。旧实现把 TextButton.Activated 与 UIDragDetector 同时挂在标题栏上，静态布局测试只检查 Activated 存在，未验证实际触摸事件是否被拖动检测器竞争/吞掉。",
+      "limit": "现改为整条标题栏 InputBegan/InputEnded 短按识别，UIDragDetector.DragStart 抑制折叠，失焦清理状态；新增直接提取真实 helper 的手势行为测试和布局接线检查。尚未在 Luau 工具链执行，也未在 Delta 安卓验证 InputEnded 与 DragStart 的事件顺序、短按阈值及拖动体验。"
     }
   ]
 }
