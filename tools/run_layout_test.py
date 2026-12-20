@@ -26,6 +26,10 @@ if 'Name = "SB_Fold"' in src or 'Text = if folded then "+" else "−"' in src:
     raise SystemExit("顶栏不应保留加减折叠标识")
 if "if e.group ~= curGName then" not in src or "curGName, cur, used, curH, curGroup = e.group, nil, 0, nil, nil" not in src:
     raise SystemExit("控件离开分组时必须清空旧分组容器")
+if "VerticalScrollBarInset = Enum.ScrollBarInset.None" not in src or "ScrollBarThickness = 4" not in src:
+    raise SystemExit("滚动条必须保留可见且不得额外预留内容宽度")
+if "on(UIS.InputChanged, gesture.move)" not in src:
+    raise SystemExit("顶栏拖动必须按输入位移阈值取消点击")
 if "PaddingRight = UDim.new(0, 9)" in src:
     raise SystemExit("滚动条右侧不应保留避让区")
 if 'PaddingBottom = UDim.new(0, 4)' not in src:
