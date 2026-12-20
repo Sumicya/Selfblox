@@ -1438,7 +1438,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			local root, ok, ks = roots[1], false, nil
 			if root then ok, ks = pcall(keysOf, root) end
 			if ok and not gSeenK[ks] then gSeenK[ks] = true; gNote(`认不出参数表: {ks}{not complete and " (扫描到上限)" or ""}`) end
-			return nil -- 归属不明/扫描不完整一律放行, 绝不把未知调用当成自机损坏
+			return true -- 恢复初版保守策略: 未能证明属于敌机时按自机处理并拦截
 		end
 		local function wrap(t, depth, hk, names) -- 表里的函数换成带开关的壳 (子表 / 元表 __index 也换; 工厂返回的表由 call 接着换)
 			if gWrapped[t] then return end
