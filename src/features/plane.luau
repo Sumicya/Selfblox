@@ -1166,6 +1166,15 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		local str = math.clamp(nn(S.pthrust), 0, THRUST_MAX) -- 力度: 每秒多走 (加速) / 少走 (减速) / 横着走 (左右移) 多少格
 		local rate = math.clamp(nn(S.proll), 5, 720) * math.pi / 180 * dt -- 翻滚: 这一帧转多少弧度
 		local resp = F.presp and math.clamp(nn(S.presp), 1, 1.9) - 1 or 0
+		local aimX, aimY, aimZ
+		if F.pmaneuver then -- 圆圈准星固定在屏幕中心: 相机 LookVector 就是准星射线
+			local camera = workspace and workspace.CurrentCamera
+			local cf = camera and camera.CFrame
+			if cf and typeof(cf) == "CFrame" then
+				local look = cf.LookVector
+				aimX, aimY, aimZ = unit3(look.X, look.Y, look.Z)
+			end
+		end
 		local air = not snap or snap.airborne ~= false -- 气动表没有 airborne, 拿存档的
 		local gb, gp -- 先拿一张带姿态的镜像把坡度算出来给 bank 校准: 优先位置表
 		for i = 1, #liveT do
@@ -1221,7 +1230,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 						if type(v) == "number" then s[b.bank] = v - dir * rate * b.bankK; wrB += 1 end
 					end
 				end
-				if resp > 0 and b.pqr then
+				if resp > 0 and not F.pmaneuver and b.pqr
 					local p, q, r = rawget(s, b.pqr[1]), rawget(s, b.pqr[2]), rawget(s, b.pqr[3])
 					if type(p) == "number" and type(q) == "number" and type(r) == "number" then
 						local pw = e.pw
@@ -1251,28 +1260,34 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 					if b.ang then
 						local x, y, z = get3(s, b.ang)
 						local ox, oy, oz = x, y, z
-						if resp > 0 then
+						if resp > 0 and not F.pmaneuver then -- 高机动接管准星方向, 不叠加角速度增量放大
 							local pw = e.pw
 							x, y, z = x + (x - (pw and pw[1] or x)) * resp, y + (y - (pw and pw[2] or y)) * resp, z + (z - (pw and pw[3] or z)) * resp
 						end
 						if x ~= ox or y ~= oy or z ~= oz then set3(s, b.ang, x, y, z); wrA += 1 end
 						e.pw = { x, y, z }
-						-- 单一高机动开关: 使用游戏当前角速度作为输入, 投影到机体轴后直接改姿态。
-						if F.pmaneuver and b.rot then
-							local rx, ry, rz, ux, uy, uz, fx, fy, fz
-							if b.rot.vk then
-								local cf = s[b.rot.vk]
-								local r, u, l = cf.RightVector, cf.UpVector, cf.LookVector
-								rx, ry, rz, ux, uy, uz, fx, fy, fz = r.X, r.Y, r.Z, u.X, u.Y, u.Z, l.X, l.Y, l.Z
-							else
-								local m = s[b.rot.rk]
-								rx, ry, rz, ux, uy, uz, fx, fy, fz = m[1], m[4], m[7], m[2], m[5], m[8], -m[3], -m[6], -m[9]
-							end
-							local scale = 3 * dt
-							local roll = (x * fx + y * fy + z * fz) * scale
-							local pitch = (x * rx + y * ry + z * rz) * scale
-							local yaw = (x * ux + y * uy + z * uz) * scale
-							if roll ~= 0 or pitch ~= 0 or yaw ~= 0 then turn(s, b.rot, roll, pitch, yaw); wrR += 1 end
+					end
+					if F.pmaneuver and b.rot and aimX then -- 以准星射线为目标, 只修正机头俯仰/偏航, 不把角速度噪声转成滚转
+						local rx, ry, rz, ux, uy, uz, fx, fy, fz
+						if b.rot.vk then
+							local cf = s[b.rot.vk]
+							local r, u, l = cf.RightVector, cf.UpVector, cf.LookVector
+							rx, ry, rz, ux, uy, uz, fx, fy, fz = r.X, r.Y, r.Z, u.X, u.Y, u.Z, l.X, l.Y, l.Z
+						else
+							local m = s[b.rot.rk]
+							rx, ry, rz, ux, uy, uz, fx, fy, fz = m[1], m[4], m[7], m[2], m[5], m[8], -m[3], -m[6], -m[9]
+						end
+						local right = aimX * rx + aimY * ry + aimZ * rz
+						local up = aimX * ux + aimY * uy + aimZ * uz
+						local forward = aimX * fx + aimY * fy + aimZ * fz
+						local yaw = math.atan2(right, forward)
+						local pitch = math.atan2(up, math.sqrt(right * right + forward * forward))
+						local error = math.sqrt(yaw * yaw + pitch * pitch)
+						if error > 1e-4 then
+							local alpha = 1 - math.exp(-8 * dt)
+							local scale = math.min(alpha, math.rad(240) * dt / error)
+							turn(s, b.rot, 0, pitch * scale, yaw * scale)
+							wrR += 1
 						end
 					end
 					if b.rot and dir ~= 0 then turn(s, b.rot, dir * rate, 0, 0); wrR += 1 end
