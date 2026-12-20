@@ -38,7 +38,7 @@ def verify_damage_guard_policy(source):
         "confirmed foreign ownership is distinguished": "if foreignRef and evidence and complete then return false end" in source,
         "unknown ownership fails open": "return nil -- 归属不明/扫描不完整一律放行" in source,
         "only confirmed self ownership is blocked": "if not hit or owner ~= true then" in source,
-        "damage hooks are gated by flight state": "if not flying() then" in source,
+        "damage hooks are gated by explicit airborne state": "snap ~= nil and snap.airborne == true" in source and "if not flying() then" in source,
         "damage hooks are restored outside flight": "离开飞行状态，已恢复 Damage 原函数" in source,
     }
     missing = [name for name, ok in required.items() if not ok]
