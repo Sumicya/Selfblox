@@ -1541,18 +1541,18 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			end
 			return false
 		end
-		-- Damage 拦截只在真实飞行 HUD 存在且存档未判定落地时启用；机库/建造界面绝不挂钩。
+		-- Damage 拦截要求飞行 HUD 存在且最新存档明确 airborne=true；没有存档/状态未知时不挂钩，优先保护 GUI。
 		local function flying()
 			local pg = me and me:FindFirstChildOfClass("PlayerGui")
 			if not (pg and pg:FindFirstChild("PlaneFlightHud")) then return false end
-			return not snap or snap.airborne ~= false
+			return snap ~= nil and snap.airborne == true
 		end
 		local function setGuard(v)
 			if v then
 				if not flying() then
 					if #gHooks > 0 then clearHooks() end
 					restorePatches(gParts)
-					toast("已启用；起飞后才安装保护钩子")
+					toast("已启用；收到 airborne=true 飞行存档后才安装保护钩子")
 					return true
 				end
 				if scanVer == 0 then pcall(scan) end
