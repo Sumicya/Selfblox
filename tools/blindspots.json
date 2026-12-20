@@ -151,8 +151,8 @@
     },
     {
       "path": "src/features/plane.luau",
-      "why": "真机设计日志显示部分弹药型号/数量位于 fuselage.sections（例如 bomb/bombs、missile/missiles），并非全部挂在 radials；另外 GC 可能同时包含同 key 的多张油箱表。",
-      "limit": "已改为逐条保留收发事件、对首参显示名做归一化，并只将 FIRE 白名单中的明确动词计入开火；未知事件仍保留在日志。新增 tools/run_weapon_event_test.py / tools/weapon_event_test.lua，直接提取并执行 plane.luau 的真实分类与 wRec 函数，覆盖字符串/枚举动词、非开火事件、重复推送时间戳和聚合计数。该行为测试尚未运行；Delta 真机仍需验证首参类型、逐发完整性、弹药 UI 变化与方向标志识别。上传视频与日志是否逐帧同一场测试也未证明。"
+      "why": "真机设计日志显示部分弹药型号/数量位于 fuselage.sections（例如 bomb/bombs、missile/missiles），并非全部挂在 radials；另外 GC 可能同时包含同 key 的多张油箱表。 新增交叉证据：自动设计快照有前掠主翼（sweep -30°）、鸭翼、后掠尾翼、Raptor×2；机身舱段声明 AIM-120×40。武器 UI 曾显示 B109 10→7、AIM-120 26、S13 80；Remote 发出 bomb 序号 1–10、rockets 75 条，接收侧有 launch/seeker/hostileLaunch/chaff/flares/burst/kill。",
+      "limit": "已改为逐条保留收发事件、对首参显示名做归一化，并只将 FIRE 白名单中的明确动词计入开火；未知事件仍保留在日志。新增 tools/run_weapon_event_test.py / tools/weapon_event_test.lua，直接提取并执行 plane.luau 的真实分类与 wRec 函数，覆盖字符串/枚举动词、非开火事件、重复推送时间戳和聚合计数。该行为测试尚未运行；Delta 真机仍需验证首参类型、逐发完整性、弹药 UI 变化与方向标志识别。上传视频与日志是否逐帧同一场测试也未证明。 当前证据还不能证明 AIM-120 40 与 UI 26 的差值含义，也不能证明 S13 80 是否扣减；B109 10→7 与十条 bomb 请求相邻但最终数未采到。视频文件名时间与日志内部时间不一致，尚未建立逐秒同步。"
     },
     {
       "path": "src/features/plane.luau",
