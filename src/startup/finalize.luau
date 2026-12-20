@@ -16,7 +16,8 @@ local function show(name)
 	scroll.CanvasPosition = Vector2.zero
 	fitActivePage()
 	-- Visible 切换后 UIListLayout/AutomaticCanvasSize 在本帧末更新; 下一帧再夹一次滚动位置, 防止旧页 Canvas 尺寸把新页顶出视口。
-	task.defer(function()
+	task.spawn(function()
+		RunService.Heartbeat:Wait()
 		if activePage == name and selected.Parent and scroll.Parent then
 			scroll.CanvasPosition = Vector2.zero
 			fitActivePage()
