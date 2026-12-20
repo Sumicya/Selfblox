@@ -35,29 +35,52 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 		written = #bodyTxt
 		return true
 	end
-	local function cleanupOldLogs() -- 只清本模块的旧会话切片/失败备份; 主日志已由 writefile 重置, 当前会话切片尚未产生
-		if type(listfiles) ~= "function" or type(delfile) ~= "function" then return "旧日志未清理(listfiles/delfile 不可用)" end
-		local ok, paths = pcall(listfiles, "")
-		if not ok or type(paths) ~= "table" then ok, paths = pcall(listfiles, ".") end
-		if not ok or type(paths) ~= "table" then return "旧日志未清理(目录枚举失败)" end
-		local baseName = tostring(LOGFILE):gsub("\\\\", "/"):match("([^/]+)$") or tostring(LOGFILE)
-		local prevName = tostring(PREVLOG):gsub("\\\\", "/"):match("([^/]+)$") or tostring(PREVLOG)
-		local removed, failed, seen = 0, 0, {}
-		for _, path in ipairs(paths) do
-			if type(path) == "string" and not seen[path] then
-				local normalized = path:gsub("\\\\", "/")
-				local name = normalized:match("([^/]+)$") or normalized
-				local oldSession = name:match("^Selfblox_log_%d+%.txt$") ~= nil or name == prevName
-				if oldSession and name ~= baseName then
-					seen[path] = true
-					local okDelete, result = pcall(delfile, path)
-					local remains = false
-					if type(isfile) == "function" then local okCheck, exists = pcall(isfile, path); remains = not okCheck or exists == true end
-					if okDelete and result ~= false and not remains then removed += 1 else failed += 1 end
+	local function cleanupOldLogs() -- 仅清理本模块命名空间中的旧日志副本/切片/失败备份, 保留当前主日志
+		if type(listfiles) ~= "function" or type(delfile) ~= "function" or type(isfile) ~= "function" then
+			return "旧日志未清理(缺 listfiles/delfile/isfile, 无法枚举并复核)"
+		end
+		local paths, seenPath = {}, {}
+		for _, directory in ipairs({ "", "." }) do
+			local ok, found = pcall(listfiles, directory)
+			if ok and type(found) == "table" then
+				for _, path in ipairs(found) do
+					if type(path) == "string" and not seenPath[path] then
+						seenPath[path] = true
+						paths[#paths + 1] = path
+					end
 				end
 			end
 		end
-		return `旧日志清理 {removed} 个{failed > 0 and ("，失败 " .. failed .. " 个") or ""}`
+		if #paths == 0 then return "旧日志清理未确认(目录枚举为空或失败)" end
+		local baseName = tostring(LOGFILE):gsub("\\\\", "/"):match("([^/]+)$") or tostring(LOGFILE)
+		local prevName = tostring(PREVLOG):gsub("\\\\", "/"):match("([^/]+)$") or tostring(PREVLOG)
+		local candidates, removed, failed, remaining = 0, 0, 0, 0
+		for _, path in ipairs(paths) do
+			local normalized = path:gsub("\\\\", "/")
+			local name = normalized:match("([^/]+)$") or normalized
+			local oldSession = name == prevName
+				or name:match("^Selfblox_log_%d+%.txt$") ~= nil
+				or name:match("^Selfblox_log_%d+%(%d+%)%.txt$") ~= nil
+				or name:match("^Selfblox_log%(%d+%)%.txt$") ~= nil
+			if oldSession and name ~= baseName then
+				candidates += 1
+				local existsBeforeOk, existsBefore = pcall(isfile, path)
+				if existsBeforeOk and existsBefore then
+					local okDelete, result = pcall(delfile, path)
+					local okCheck, existsAfter = pcall(isfile, path)
+					if okDelete and result ~= false and okCheck and not existsAfter then
+						removed += 1
+					else
+						failed += 1
+						if not okCheck or existsAfter then remaining += 1 end
+					end
+				elseif not existsBeforeOk then
+					failed += 1
+					remaining += 1
+				end
+			end
+		end
+		return "旧日志清理: 候选 " .. candidates .. " / 删除确认 " .. removed .. " / 失败 " .. failed .. " / 残留 " .. remaining
 	end
 	local function archiveOversized(cur, cap) -- 把当前会话日志按行切片, 每片 <= cap
 		if not writefile then return false end
@@ -89,6 +112,7 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 		local header = `---- Selfblox {VERSION} {os.date("%Y-%m-%d ")}{clock(true)} ----\n`
 		if writeLog(header, true) then
 			cleanupStatus = cleanupOldLogs()
+			writeLog(cleanupStatus .. "\n", false) -- 清理结果进入新会话主日志, 可离线复核
 			if logFns.newSession then pcall(logFns.newSession) end
 		else
 			cleanupStatus = "旧日志未清理(新主日志重置失败)"
