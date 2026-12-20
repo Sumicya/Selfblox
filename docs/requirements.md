@@ -180,3 +180,9 @@
 - 旧代码把折叠绑定在 title.Activated，同时在同一 TextButton 上挂 UIDragDetector；用户实机反馈无法折叠。当前实现不再依赖 Activated，整条标题栏通过同一输入对象的 InputBegan/InputEnded 判定短按，UIDragDetector.DragStart 标记真实拖动并取消本次折叠；失焦时清空按压状态。原有 fold 配置保存、居中标题、标题栏拖动和加减号移除状态均保留。
 - 新增 tools/fold_gesture_test.lua 与 tools/run_fold_gesture_test.py，直接提取 core.luau 中 tap/newFoldGesture 真实 helper，覆盖触屏/鼠标短按、拖动抑制、错误输入释放隔离、失焦取消和下一次手势恢复。tools/run_layout_test.py 改为检查新的事件接线。
 - 本次提交后需要重新构建 selfblox.lua；测试和真机验收结果尚未取得。目标真机验收：短按整条顶栏切换主体显示，拖动只移动不折叠，折叠后仍能点顶栏展开。
+
+
+### Bundle 同步更正
+
+- 已在顶栏运行时代码修改后，按 src/manifest.json 顺序重新拼接 11 个源文件并更新 selfblox.lua；VERSION 保持 26.12.20.3.179。随后仅更新 CHANGELOG 与盲区/需求记录，不再改 manifest 中的运行时源文件。
+- Bundle 与 manifest 拼接结果已做文本一致性比较；本轮未在本地取得仓库工作树，未执行 wc -c、Python 项目测试、Luau 编译或 Delta 真机测试。不得把 bundle 一致性等同于可运行验收。
