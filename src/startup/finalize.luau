@@ -6,11 +6,24 @@ local pages, tabBtns, BUILT, FAILED = {}, {}, {}, {}
 local activePage
 -- 菜单视口固定高度; 内容高度由 ScrollingFrame.AutomaticCanvasSize 管理。
 local function show(name)
-	for n, pg in pairs(pages) do pg.Visible = n == name; lit(tabBtns[n], n == name) end
+	local selected = pages[name]
+	if not selected then return false end
+	for n, pg in pairs(pages) do
+		pg.Visible = n == name
+		lit(tabBtns[n], n == name)
+	end
 	activePage = name
 	scroll.CanvasPosition = Vector2.zero
 	fitActivePage()
+	-- Visible 切换后 UIListLayout/AutomaticCanvasSize 在本帧末更新; 下一帧再夹一次滚动位置, 防止旧页 Canvas 尺寸把新页顶出视口。
+	task.defer(function()
+		if activePage == name and selected.Parent and scroll.Parent then
+			scroll.CanvasPosition = Vector2.zero
+			fitActivePage()
+		end
+	end)
 	save("tab", name)
+	return true
 end
 do
 	local page, pid, cur, used, curH, curKids
