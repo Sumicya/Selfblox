@@ -58,6 +58,7 @@ local own = gnode("TextLabel", "自家", "别抓我")
 local btn1 = gnode("TextButton", "镜像", "开启")
 panel._kids = { t1, t2, t3, own }; screen._kids = { panel }; pg._kids = { screen, btn1 }
 local S = { logint = 0.05, logmax = 0 }
+local dumpSig = "sig1"
 local F = { rec = true, logdetail = false, logslice = true }
 loadstring(WRAP)()({
 	feature = function(definition)
@@ -81,7 +82,7 @@ loadstring(WRAP)()({
 	saved = { rec = true },
 	pageInfos = function() return { "moc 速度=false", "plane 飞机=1" } end,
 	dumpKeys = function() return { "plane" } end,
-	DUMP = { plane = function() return { "飞机=1", "钉 1" }, "sig1" end },
+	DUMP = { plane = function() return { "飞机=1", "钉 1" }, dumpSig end },
 	isfile = function(p) return files[p] ~= nil end,
 	readfile = function(p) return files[p] or "" end,
 	appendfile = function(p, s) files[p] = (files[p] or "") .. s end,
@@ -104,6 +105,7 @@ local function feat(label, key)
 	end
 end
 local function has(s, sub) return s:find(sub, 1, true) ~= nil end
+local function countOf(s, sub) local _, n = s:gsub(sub, ""); return n end
 
 print("── A 清单: 录制相关的控件都在志页")
 do
@@ -148,9 +150,18 @@ do
 	txt = files["Selfblox_log.txt"] or ""
 	check("C7 录明细开: 第二轮把 plane dump 记进去", has(txt, "[12:00:00] #1") and has(txt, "-- plane dump") and has(txt, "  飞机=1") and has(txt, "  钉 1"), txt:sub(-200))
 	check("C8 第二轮: 状态行 #2 · 明细", has(said.log_status or "", "#2 · ") and has(said.log_status or "", "明细"), said.log_status)
+	check("C9 页面状态不变: 第二轮不重复写页面快照", countOf(txt, "moc 速度=false") == 1 and countOf(txt, "plane 飞机=1") == 1)
+	take()
+	rec.loop()
+	txt = files["Selfblox_log.txt"] or ""
+	check("C10 飞机 dump 不变: 不重复写同一签名", countOf(txt, "-- plane dump") == 1)
+	dumpSig = "sig2"
+	rec.loop()
+	txt = files["Selfblox_log.txt"] or ""
+	check("C11 飞机 dump 签名变化: 写入新快照", countOf(txt, "-- plane dump") == 2)
 	take()
 	rec.onerr("炸了")
-	check("C9 录制出错: onerr 把原因写进状态行", has(said.log_status or "", "记录出错") and has(said.log_status or "", "炸了") and take() == "say|log_status", said.log_status)
+	check("C12 录制出错: onerr 把原因写进状态行", has(said.log_status or "", "记录出错") and has(said.log_status or "", "炸了") and take() == "say|log_status", said.log_status)
 end
 
 print(string.format("log self-test: %d ok, %d FAIL", NOK, NFAIL))
