@@ -18,10 +18,14 @@ if 'Name = "SB_MenuScroll"' not in src or "ScrollingDirection = Enum.ScrollingDi
     raise SystemExit("菜单必须使用可交互的纵向 ScrollingFrame")
 if "foldHooks" in src or "groupFrame.Visible" in src:
     raise SystemExit("旧分组折叠逻辑未清除")
-if 'Name = "SB_Fold"' not in src or 'save("fold", folded)' not in src or "Visible = not folded" not in src:
-    raise SystemExit("顶栏折叠/展开按钮或状态保存缺失")
-if "Size = UDim2.fromOffset(32, ROW)" not in src:
-    raise SystemExit("顶栏折叠按钮点击区域过小")
+if 'local title = mk("TextButton", { Name = "SB_Title"' not in src or "on(title.Activated" not in src or 'save("fold", folded)' not in src or "Visible = not folded" not in src:
+    raise SystemExit("顶栏整体点击折叠/展开或状态保存缺失")
+if 'Text = VERSION, TextXAlignment = Enum.TextXAlignment.Center' not in src:
+    raise SystemExit("顶栏标题必须居中")
+if 'Name = "SB_Fold"' in src or 'Text = if folded then "+" else "−"' in src:
+    raise SystemExit("顶栏不应保留加减折叠标识")
+if "if e.group ~= curGName then" not in src or "curGroup = nil" not in src:
+    raise SystemExit("控件离开分组时必须清空旧分组容器")
 if "PaddingRight = UDim.new(0, 9)" in src:
     raise SystemExit("滚动条右侧不应保留避让区")
 if 'PaddingBottom = UDim.new(0, 4)' not in src:
@@ -169,7 +173,7 @@ for _,pg in pairs(pages) do
   if child.ClassName=="TextButton" and type(child.Text)=="string" and child.Text:sub(1,1)=="▾" then sawFold=true end
  end
 end
-assert(sawGroup and not sawFold,"groups must remain expanded text headings, not fold buttons")
+assert(sawGroup and not sawFold,"ordinary page labels remain; group fold buttons are absent")
 assert(not found["pierce:num"] and not found["logmax:num"] and not found["dbrake:hold"])
 print("layout: rows/order/width OK")
 '''
