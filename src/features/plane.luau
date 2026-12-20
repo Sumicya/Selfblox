@@ -1621,7 +1621,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		if flightOn() then -- 开着才打, 关着不给日志添字节
 			local c = snap
 			local roll = (F.prollR and "右" or "") .. (F.prollL and "左" or "")
-			local maneuver = F.pmaneuver and "高机动=开(原生角速度×3直接姿态)" or "高机动=关"
+			local maneuver = F.pmaneuver and "高机动=开" or "高机动=关"
 			local holdActive, holdFallback, holdBlocked = 0, 0, 0
 			if F.pfuelHold then
 				for _, e in ipairs(fuel) do
@@ -1777,7 +1777,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		toast("飞测开始 (8 秒): 期间做 加速/减速/转弯 动作, 到点自动把速度和转弯率写进日志")
 	end }
 	feature{ group = "飞行",  key = "presp", label = "响应", num = { "presp", 1.5 }, set = setFlight }
-	feature{ group = "飞行", layout = "important", key = "pmaneuver", label = "高机动（直接响应）", set = setFlight }
+	feature{ group = "飞行", layout = "important", key = "pmaneuver", label = "高机动", set = setFlight }
 	-- 167 去重: 「无限油」+「不扣油*」两个开关说同一件事 → 一个三档钮 (关 / 补满 / 不扣)。
 		-- 内部仍用 F.pfuel (补满) 和 F.pfuelHold (接管写入), 只是不再各占一个控件。
 		local function setOil(v)
