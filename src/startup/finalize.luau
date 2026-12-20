@@ -148,20 +148,32 @@ do -- 旧版本留在 Selfblox.json 里本版不读不写的键: 清一次, 有�
 	if stale > 0 or needsConfigMigration then persistConfig() end
 end
 
-runtimeHooks.pageInfos = function() -- 各页状态, 一页一行 (给日志 / 诊断快照用): 清单行按 开关=值 生成, info() 追加
+runtimeHooks.pageInfos = function() -- 各页运行态: 注册/成功/失败/控件/布局高度, 用于定位空白页
 	local o = {}
 	for _, p in ipairs(ACTIVE) do
 		local ok, v = pcall(function()
+			local registered, built, failed, controls = 0, 0, 0, 0
 			local t = {}
-			for _, e in ipairs(BUILT) do
+			for _, e in ipairs(FEATURES) do
 				local runtime = FEATURE_RUNTIME[e]
 				if runtime and runtime.page == p.id then
+					registered += 1
+					if runtime.failed then failed += 1 else built += 1 end
 					local k = e.kind or "toggle"
-					if k == "toggle" then t[#t + 1] = `{e.label}={tostring(F[e.key])}`
-					elseif k == "num" then t[#t + 1] = `{e.key}={tostring(S[e.key])}`
-					elseif k == "cycle" then t[#t + 1] = `{e.key}={tostring(F[e.key])}`end
+					if not runtime.failed and not NOUI[k] then controls += 1 end
+					if not runtime.failed then
+						if k == "toggle" then t[#t + 1] = `{e.label}={tostring(F[e.key])}`
+						elseif k == "num" then t[#t + 1] = `{e.key}={tostring(S[e.key])}`
+						elseif k == "cycle" then t[#t + 1] = `{e.key}={tostring(F[e.key])}` end
+					end
 				end
 			end
+			local pg = pages[p.id]
+			local layout = pg and pg:FindFirstChildOfClass("UIListLayout")
+			local layoutHeight = layout and layout.AbsoluteContentSize.Y or -1
+			local pageHeight = pg and pg.AbsoluteSize.Y or -1
+			local visible = pg and pg.Visible or false
+			t[#t + 1] = string.format("页诊断[注册%d 成功%d 失败%d 控件%d 可见%s 内容高%.1f 页高%.1f]", registered, built, failed, controls, tostring(visible), layoutHeight, pageHeight)
 			if p.info then t[#t + 1] = p.info() end
 			return table.concat(t, " ")
 		end)
