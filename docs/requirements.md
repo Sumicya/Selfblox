@@ -173,3 +173,10 @@
 ### 实施边界
 
 仅修复顶栏整条点击折叠与拖动互不冲突的问题；保留居中标题、现有 fold 配置键和面板位置保存。不得引入独立加减号按钮，不得隐藏标题栏，不改页签/功能控件布局，不扩大到无关模块。
+
+
+### 实施结果（2026-12-20）
+
+- 旧代码把折叠绑定在 title.Activated，同时在同一 TextButton 上挂 UIDragDetector；用户实机反馈无法折叠。当前实现不再依赖 Activated，整条标题栏通过同一输入对象的 InputBegan/InputEnded 判定短按，UIDragDetector.DragStart 标记真实拖动并取消本次折叠；失焦时清空按压状态。原有 fold 配置保存、居中标题、标题栏拖动和加减号移除状态均保留。
+- 新增 tools/fold_gesture_test.lua 与 tools/run_fold_gesture_test.py，直接提取 core.luau 中 tap/newFoldGesture 真实 helper，覆盖触屏/鼠标短按、拖动抑制、错误输入释放隔离、失焦取消和下一次手势恢复。tools/run_layout_test.py 改为检查新的事件接线。
+- 本次提交后需要重新构建 selfblox.lua；测试和真机验收结果尚未取得。目标真机验收：短按整条顶栏切换主体显示，拖动只移动不折叠，折叠后仍能点顶栏展开。
