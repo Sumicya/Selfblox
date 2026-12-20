@@ -2631,57 +2631,55 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			if n > 0 then fireFixN += n end
 		end
 		local function onCall(self, m, ...)
-				if self.Name == "Design" then
-					local ok, d = pcall(Http.JSONDecode, Http, (...))
-					if ok and type(d) == "table" then
-						local f = logFns.autoParams; if f then pcall(f, d) end -- 153: 每份设计发出去都自动记参数 + 跟上次的差 (不用按「抓参数」)
-						if type(rawget(d, "radials")) == "table" then own = d; ownTbl[d] = true; dirty = true; table.clear(lineMap) end
-					end
-				elseif self.Name == "Weapons" and m == "FireServer" then
-						local a = table.pack(...)
-						local v = a[1]
-						local verbText, verbKey = verbInfo(v)
-						do -- 逐条记入全录; 保留最多 12 个参数, 非字符串首参附真实类型供核查
-							local parts = {}
-							for i = 2, math.min(a.n, 12) do parts[#parts + 1] = wArg(a[i]) end
-							if a.n > 12 then parts[#parts + 1] = `…另有 {a.n - 12} 个参数` end
-							if type(v) ~= "string" then parts[#parts + 1] = `verbType={type(v)}/{typeof(v)}` end
-							wRec("发", verbText, table.concat(parts, " "))
-						end
-						local sw = LEARN_SW[verbKey]
-						local isShot = FIRE[verbKey] == true or (type(v) == "string" and not NOFIRE[verbKey])
-						if isShot then wShot(v, table.concat(parts, " ")) end -- 精确记录每次开火时刻, 不依赖无限武器开关/诊断开关
-						if sw and F[sw] then pcall(learnWalk, sw) end -- 开关开着: 这一炮学一次 (先学, 再管诊断)
-						local ssw = sw or SHAPE_SW[verbKey] -- 142: trigger (按住 / 松开机炮) 也算开了一炮
-						if isShot and ((ssw and F[ssw]) or F.wdiag) then shotWin = { till = os.clock() + SHAPE_WIN, sw = ssw, verb = verbKey }; shotAt = os.clock() end
-						if ssw and F[ssw] then -- 167: 开火即补 (当刻一次, 0.35 秒后再补一次: 有的表是开火之后才减的)
-							delay(0.03, function() pcall(fireFix, ssw) end)
-							delay(0.35, function() pcall(fireFix, ssw) end)
-						end
-										if isShot and not shotVerb then -- 诊断开着: 这一炮之后再拍一张
-							if snapA and not job then
-								shotVerb = verbKey
-								local g = diagGen
-								delay(0.4, function()
-									if g ~= diagGen then return end
-									local ok, err = pcall(beginB, verbKey)
-									if not ok then warn(`[Selfblox] 武器诊断: {tostring(err)}`) end
-								end)
-							elseif job and job.kind == "A" and not job.warned then
-								job.warned = true
-								toast("武器诊断: 还在扫描, 扫完再开一炮")
-							end
-						end
-				elseif self.Name == "Rearm" then -- 游戏自己 (或 补弹 按钮 / 自动补弹) 调了一次: 参数记下来 (147: 每种调用只记一行 + 累计次数 + 末次时刻)
-					local a = table.pack(...)
-					sideNote(`Rearm 调用: {m} {a.n} 个参数 {fmt(a[1], 0, 60)} {fmt(a[2], 0, 60)}`)
-				elseif self.Name == "CargoRemote" then -- 游戏存飞行存档: 顺手记下 airborne (自动补弹不在地面才调; 飞行页的钩子要按了飞行按钮才装, 这里自己记)
-						local a, b, c = ...
-						if a == "flight" then
-								if b == "save" and type(c) == "table" and type(rawget(c, "state")) == "table" then air = rawget(rawget(c, "state"), "airborne")
-								elseif b == "clear" or b == "resume" then air = nil end
-						end
+			if self.Name == "Design" then
+				local ok, d = pcall(Http.JSONDecode, Http, (...))
+				if ok and type(d) == "table" then
+					local f = logFns.autoParams; if f then pcall(f, d) end -- 153: 每份设计发出去都自动记参数 + 跟上次的差
+					if type(rawget(d, "radials")) == "table" then own = d; ownTbl[d] = true; dirty = true; table.clear(lineMap) end
 				end
+			elseif self.Name == "Weapons" and m == "FireServer" then
+				local a = table.pack(...)
+				local v = a[1]
+				local verbText, verbKey = verbInfo(v)
+				local parts = {}
+				for i = 2, math.min(a.n, 12) do parts[#parts + 1] = wArg(a[i]) end
+				if a.n > 12 then parts[#parts + 1] = `…另有 {a.n - 12} 个参数` end
+				if type(v) ~= "string" then parts[#parts + 1] = `verbType={type(v)}/{typeof(v)}` end
+				wRec("发", verbText, table.concat(parts, " "))
+				local sw = LEARN_SW[verbKey]
+				local isShot = FIRE[verbKey] == true or (type(v) == "string" and not NOFIRE[verbKey])
+				if isShot then wShot(verbText, table.concat(parts, " ")) end -- 每次开火独立计时, 不受参数类型影响
+				if sw and F[sw] then pcall(learnWalk, sw) end
+				local ssw = sw or SHAPE_SW[verbKey]
+				if isShot and ((ssw and F[ssw]) or F.wdiag) then shotWin = { till = os.clock() + SHAPE_WIN, sw = ssw, verb = verbKey }; shotAt = os.clock() end
+				if ssw and F[ssw] then
+					delay(0.03, function() pcall(fireFix, ssw) end)
+					delay(0.35, function() pcall(fireFix, ssw) end)
+				end
+				if isShot and not shotVerb then -- 诊断开着: 这一炮之后再拍一张
+					if snapA and not job then
+						shotVerb = verbKey
+						local g = diagGen
+						delay(0.4, function()
+							if g ~= diagGen then return end
+							local ok, err = pcall(beginB, verbKey)
+							if not ok then warn(`[Selfblox] 武器诊断: {tostring(err)}`) end
+						end)
+					elseif job and job.kind == "A" and not job.warned then
+						job.warned = true
+						toast("武器诊断: 还在扫描, 扫完再开一炮")
+					end
+				end
+			elseif self.Name == "Rearm" then -- 游戏自己或补弹按钮调用: 参数记下来
+				local a = table.pack(...)
+				sideNote(`Rearm 调用: {m} {a.n} 个参数 {fmt(a[1], 0, 60)} {fmt(a[2], 0, 60)}`)
+			elseif self.Name == "CargoRemote" then -- 游戏存飞行存档: 顺手记下 airborne
+				local a, b, c = ...
+				if a == "flight" then
+					if b == "save" and type(c) == "table" and type(rawget(c, "state")) == "table" then air = rawget(rawget(c, "state"), "airborne")
+					elseif b == "clear" or b == "resume" then air = nil end
+				end
+			end
 		end
 		local function hook() -- 记下自己发出去的 Design (起飞那一刻): 之后靠它认 GC 里同一份的表
 				if hooked then return true end
