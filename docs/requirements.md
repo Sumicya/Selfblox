@@ -114,3 +114,9 @@
 - 开火时刻为 0 与 85 条明确发射动词（rockets + bomb）不相称。现在抽出 shotInfo，使用 FIRE 明确白名单分类；未知动词仍录制，但不计作开火。非字符串首参附带 type/typeof 诊断字段。
 - 新增 tools/run_weapon_event_test.py 与 tools/weapon_event_test.lua：运行时提取并执行 plane.luau 中真实的 verbInfo、shotInfo、wLine、wRec 函数，验证字符串与枚举显示名、明确开火动词、非开火/未知动词、重复事件逐条入队和摘要聚合。
 - 此测试尚未运行（无 Luau 工具链）；以上修改仍需 Delta 真机新录制确认，特别是武器 Remote 首参类型、开火计数与服务器回传对应关系。
+
+
+### 测试运行器前置校验修正
+
+- 发现 tools/luau_runner.py 原版本正则要求 VERSION 行在引号后立即结束，但实际 selfblox.lua 的唯一声明带行尾注释，会导致所有调用 verify_runtime_version 的测试在执行 Luau 前误报找不到版本。现允许可选行尾注释和空白；VERSION 文件与唯一声明的值仍需完全相同。
+- 此修正未在本地 Python 环境运行验证；需要后续在完整仓库中运行 Python 单测和 Luau runner。
