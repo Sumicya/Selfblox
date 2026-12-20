@@ -9,24 +9,33 @@ local ok, failed = 0, 0
 local function check(name, value)
  if value then ok += 1; print("  ok   "..name) else failed += 1; print("  FAIL "..name) end
 end
-local function input(kind, id) return { UserInputType = kind, id = id } end
+local function vec(x, y) return setmetatable({ X = x, Y = y }, { __sub = function(a,b) return vec(a.X-b.X,a.Y-b.Y) end, __index = function(v,k) if k == "Magnitude" then return math.sqrt(v.X*v.X+v.Y*v.Y) end end }) end
+local function input(kind, id, x, y) return { UserInputType = kind, id = id, Position = vec(x or 0, y or 0) } end
 local count = 0
 local g = newFoldGesture(function() count += 1 end)
 local touch = input(Enum.UserInputType.Touch, 1)
 local mouse = input(Enum.UserInputType.MouseButton1, 2)
+local mouseMove = input(Enum.UserInputType.MouseMovement, 3, 12, 0)
 local move = input(Enum.UserInputType.MouseMovement, 3)
 
 print("── 顶栏整条短按折叠")
 g.begin(touch)
-check("短按释放触发一次折叠", g.finish(touch) == true and count == 1)
+g.move(input(Enum.UserInputType.Touch, 1, 4, 0))
+check("阈值内轻微抖动仍算短按", g.finish(touch) == true and count == 1)
 check("重复释放不重复触发", g.finish(touch) == false and count == 1)
 g.begin(mouse)
 check("鼠标短按触发展开", g.finish(mouse) == true and count == 2)
 
 print("── 拖动与点击互斥")
 g.begin(touch)
+g.move(input(Enum.UserInputType.Touch, 1, 12, 0))
+check("触屏位移越阈值不折叠", g.finish(touch) == false and count == 2)
+g.begin(mouse)
+g.move(mouseMove)
+check("鼠标拖动位移越阈值不折叠", g.finish(mouse) == false and count == 2)
+g.begin(touch)
 g.drag()
-check("真实拖动释放不折叠", g.finish(touch) == false and count == 2)
+check("UIDragDetector 拖动事件也取消点击", g.finish(touch) == false and count == 2)
 check("拖动后状态已清理", g.finish(touch) == false and count == 2)
 g.begin(touch)
 check("新一轮短按仍可折叠", g.finish(touch) == true and count == 3)
