@@ -1,5 +1,10 @@
 ## 2026-12-20
 
+## 2026-12-20
+
+- **顶栏整体折叠修复**：移除依赖 TextButton.Activated 的折叠路径。标题栏整条短按由同一输入的 InputBegan/InputEnded 识别；UIDragDetector.DragStart 将本次手势标记为拖动，拖动只移动并保存位置，不切换折叠状态；失焦清空手势。保留居中标题、原 fold 配置键和无加减号设计。
+- **行为回归**：新增 tools/run_fold_gesture_test.py / tools/fold_gesture_test.lua，从 core.luau 提取真实手势状态机，覆盖触屏/鼠标短按、拖动互斥、输入隔离、失焦取消；tools/run_layout_test.py 同步检查事件接线。测试尚未运行，Delta 安卓真机短按/拖动仍待复验。
+
 - 测试基础设施补强：修复 tools/luau_runner.py 的版本校验正则，使其接受 selfblox.lua 中带行尾注释的唯一 VERSION 声明；否则现有测试运行器会在启动 Luau 测试前误报版本声明缺失。
 - 后续补强：开火统计改为 FIRE 明确动词白名单（包括 rockets / bomb 等），未知事件继续逐条录制但不计为发射；新增可执行的武器事件纯逻辑回归，直接提取 plane.luau 的分类与重复事件记录函数，覆盖字符串/枚举、非开火事件、重复推送时间戳和聚合计数。
 - 更正（本轮后续构建）：随后已按 src/manifest.json 的 11 个源文件重新拼装 selfblox.lua，单文件 bundle 已同步；VERSION 保持 26.12.20.3.179，未执行 Luau 编译或 Delta 真机验证。
