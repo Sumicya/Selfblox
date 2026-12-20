@@ -47,7 +47,40 @@ def verify_runtime_version(root):
     root = Path(root)
     declared = (root / "VERSION").read_text(encoding="utf-8").strip()
     source = (root / "selfblox.lua").read_text(encoding="utf-8")
-    values = re.findall(r'^local VERSION = "([^"]*)"$', source, re.MULTILINE)
+    values = re.findall(r'^local VERSION = "([^"]*)"(?:\\s*--[^\\n]*)?\\s*
+    if not declared:
+        raise ValueError("VERSION file is empty")
+    if len(values) != 1:
+        raise ValueError(f"runtime must contain exactly one VERSION declaration; found {len(values)}")
+    if not values[0] or values[0] != declared:
+        raise ValueError(f"VERSION mismatch: file {declared!r}, runtime {values[0]!r}")
+
+
+def run_luau_test(source, *, executable, cwd, timeout=180, prefix="luau_test_",
+                  label="Luau", success_marker=None, keep=False):
+    """Write and run a temporary Luau test, enforce its success marker, and always clean up."""
+    import tempfile
+
+    fd, path = tempfile.mkstemp(prefix=prefix, suffix=".luau")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
+            stream.write(source)
+        print(f"{label} {source.count(chr(10)) + 1} 行 → {path}")
+        result = run_tool(executable, [path], cwd=cwd, timeout=timeout)
+        print(result.stdout, end="")
+        if result.returncode:
+            print(f"luau 退出码 {result.returncode}")
+            return result.returncode
+        if success_marker and success_marker not in result.stdout:
+            print(f"自测未输出成功标记 {success_marker}")
+            return 1
+        return 0
+    finally:
+        if keep:
+            print("保留: " + path)
+        elif os.path.exists(path):
+            os.unlink(path)
+, source, re.MULTILINE)
     if not declared:
         raise ValueError("VERSION file is empty")
     if len(values) != 1:
