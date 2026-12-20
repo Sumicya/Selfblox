@@ -279,23 +279,35 @@ local function mk(cls, props, parent)
 	return instance
 end
 local function tap(i) return i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 end
-local function newFoldGesture(onTap) -- 整条标题栏: 短按折叠, UIDragDetector 真正起拖后不折叠
-	local active, dragged = nil, false
+local function newFoldGesture(onTap, threshold) -- 位移阈值优先于 DragStart, 避免事件时序导致拖动被算作点击
+	local active, kind, origin, dragged = nil, nil, nil, false
+	threshold = threshold or 10
 	return {
 		begin = function(input)
-			if active == nil and tap(input) then active, dragged = input, false end
+			if active == nil and tap(input) then
+				active, kind, origin, dragged = input, input.UserInputType, input.Position, false
+			end
+		end,
+		move = function(input)
+			if active == nil or dragged then return end
+			local movement = input.UserInputType == Enum.UserInputType.MouseMovement
+				or (kind == Enum.UserInputType.Touch and input.UserInputType == Enum.UserInputType.Touch and input == active)
+			if movement and origin then
+				local delta = input.Position - origin
+				if delta.Magnitude >= threshold then dragged = true end
+			end
 		end,
 		drag = function()
 			if active ~= nil then dragged = true end
 		end,
 		finish = function(input)
-			if active ~= input then return false end
+			if active == nil or (input ~= active and input.UserInputType ~= kind) then return false end
 			local clicked = not dragged
-			active, dragged = nil, false
+			active, kind, origin, dragged = nil, nil, nil, false
 			if clicked then onTap() end
 			return clicked
 		end,
-		cancel = function() active, dragged = nil, false end,
+		cancel = function() active, kind, origin, dragged = nil, nil, nil, false end,
 	}
 end
 local function hum() local c = me.Character; return c and c:FindFirstChildOfClass("Humanoid") end
@@ -530,12 +542,13 @@ local folded = opt("fold", false)
 local body = mk("Frame", { Name = "SB_Body", Size = UDim2.fromOffset(PW, bodyH), Position = title.Position + UDim2.fromOffset(0, ROW), BackgroundColor3 = BG, BackgroundTransparency = CLEAR, BorderSizePixel = 0, Visible = not folded }, gui)
 local gesture = newFoldGesture(function() folded = not folded; body.Visible = not folded; save("fold", folded) end)
 on(title.InputBegan, gesture.begin)
-on(UIS.InputEnded, gesture.finish) -- 用同一根输入结束事件判定短按, 不依赖与 UIDragDetector 冲突的 Activated
+on(UIS.InputChanged, gesture.move) -- 触屏/鼠标移动达到阈值立即取消点击
+on(UIS.InputEnded, gesture.finish) -- 全局松开兜底
 on(UIS.WindowFocusReleased, gesture.cancel)
 on(title:GetPropertyChangedSignal("Position"), function() body.Position = title.Position + UDim2.fromOffset(0, ROW) end)
 local tabs = row(body)
 tabs.Size = UDim2.new(1, 0, 0, ROW)
-local scroll = mk("ScrollingFrame", { Name = "SB_MenuScroll", Position = UDim2.fromOffset(0, ROW), Size = UDim2.new(1, 0, 1, -ROW), Active = true, BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4, ScrollBarImageTransparency = 0.25, ScrollingDirection = Enum.ScrollingDirection.Y, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0, 0, 0, 0), ElasticBehavior = Enum.ElasticBehavior.WhenScrollable }, body)
+local scroll = mk("ScrollingFrame", { Name = "SB_MenuScroll", Position = UDim2.fromOffset(0, ROW), Size = UDim2.new(1, 0, 1, -ROW), Active = true, BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4, ScrollBarImageTransparency = 0.25, VerticalScrollBarInset = Enum.ScrollBarInset.None, ScrollingDirection = Enum.ScrollingDirection.Y, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0, 0, 0, 0), ElasticBehavior = Enum.ElasticBehavior.WhenScrollable }, body)
 mk("UIPadding", { PaddingBottom = UDim.new(0, 4) }, scroll)
 local fitActivePage -- 视口变化时夹住标题栏, 菜单内容固定高度并独立滚动
 fitActivePage = function()
