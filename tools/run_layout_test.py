@@ -18,8 +18,8 @@ if 'Name = "SB_MenuScroll"' not in src or "ScrollingDirection = Enum.ScrollingDi
     raise SystemExit("菜单必须使用可交互的纵向 ScrollingFrame")
 if "foldHooks" in src or "groupFrame.Visible" in src:
     raise SystemExit("旧分组折叠逻辑未清除")
-if 'local title = mk("TextButton", { Name = "SB_Title"' not in src or "on(title.Activated" not in src or 'save("fold", folded)' not in src or "Visible = not folded" not in src:
-    raise SystemExit("顶栏整体点击折叠/展开或状态保存缺失")
+if 'local title = mk("TextButton", { Name = "SB_Title"' not in src or "on(title.InputBegan, gesture.begin)" not in src or "on(UIS.InputEnded, gesture.finish)" not in src or "on(drag.DragStart, gesture.drag)" not in src or 'save("fold", folded)' not in src or "Visible = not folded" not in src:
+    raise SystemExit("顶栏整条短按折叠/展开、拖动互斥或状态保存缺失")
 if 'Text = VERSION, TextXAlignment = Enum.TextXAlignment.Center' not in src:
     raise SystemExit("顶栏标题必须居中")
 if 'Name = "SB_Fold"' in src or 'Text = if folded then "+" else "−"' in src:
