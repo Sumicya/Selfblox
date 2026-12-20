@@ -2658,20 +2658,19 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 							delay(0.03, function() pcall(fireFix, ssw) end)
 							delay(0.35, function() pcall(fireFix, ssw) end)
 						end
-										if snapA and not job then
-											shotVerb = v -- 诊断开着: 这一炮之后再拍一张 (没见过的首参也当开火, 免得导弹的动词猜错)
-								if snapA and not job then
-										shotVerb = v
-										local g = diagGen
-										delay(0.4, function()
-												if g ~= diagGen then return end -- 这期间开关被关过 / 重开过: 这一炮不算
-											local ok, err = pcall(beginB, verbKey)
-											if not ok then warn(`[Selfblox] 武器诊断: {tostring(err)}`) end
-										end)
-									elseif job and job.kind == "A" and not job.warned then -- A 还在扫: 这一炮不算 (有些表是开火之后才扫到的, 差出来不可信)
-										job.warned = true
-										toast("武器诊断: 还在扫描, 扫完再开一炮")
-								end
+										if isShot and not shotVerb then -- 诊断开着: 这一炮之后再拍一张
+							if snapA and not job then
+								shotVerb = verbKey
+								local g = diagGen
+								delay(0.4, function()
+									if g ~= diagGen then return end
+									local ok, err = pcall(beginB, verbKey)
+									if not ok then warn(`[Selfblox] 武器诊断: {tostring(err)}`) end
+								end)
+							elseif job and job.kind == "A" and not job.warned then
+								job.warned = true
+								toast("武器诊断: 还在扫描, 扫完再开一炮")
+							end
 						end
 				elseif self.Name == "Rearm" then -- 游戏自己 (或 补弹 按钮 / 自动补弹) 调了一次: 参数记下来 (147: 每种调用只记一行 + 累计次数 + 末次时刻)
 					local a = table.pack(...)
