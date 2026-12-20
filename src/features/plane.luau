@@ -1361,7 +1361,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			local okRestore = pcall(hookfunction, a, o)
 			return okCall and result == 1 and okRestore
 		end
-		local HIT = { "hit", "damage", "hurt", "lose", "break", "destroy", "burn", "blast", "explode", "strike", "ignite", "detach", "cut", "crack", "tear", "rip", "sever", "overheat", "scorch", "smash", "shatter", "rupture", "inflict", "collide", "impact", "detonate" } -- 名字里带这些就算「让零件坏掉」
+		local HIT = { "hit", "damage", "hurt", "lose", "break", "destroy", "burn", "blast", "explode", "strike", "ignite", "detach", "sever", "overheat", "scorch", "smash", "shatter", "rupture", "inflict", "collide", "impact", "detonate" } -- 名字里带这些就算「让零件坏掉」
 		local SAFE = { "report", "summary", "card", "callout", "feed", "percent", "ratio", "share", "text", "label", "format", "color", "icon", "sound", "hud", "log", "count", "total", "info" } -- 带这些的是给界面看的, 拦了界面会炸
 		local function has(list, n, from) for _, p in ipairs(list) do if n:find(p, from or 1, true) then return true end end end
 		local function starts(list, n) for _, p in ipairs(list) do if n:sub(1, #p) == p then return true end end end
@@ -1397,20 +1397,12 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			table.sort(out)
 			return table.concat(out, ",")
 		end
-		local function mine(...) -- 全参数所有权: lose 的机架/弹出/分组/损坏表可能分列传入; 共享预算有界递归
-			local stack, seen, roots = {}, {}, {}
-			local n, localRef, foreignRef, evidence, complete, budget = select("#", ...), false, false, false, true, 256
-			for i = 1, n do
-				local a = select(i, ...)
-				if typeof(a) == "Instance" then
-					local w = which(a)
-					if w == 1 then localRef = true elseif w == 0 then foreignRef, evidence = true, true end
-				elseif type(a) == "table" then
-					stack[#stack + 1] = { t = a, d = 0 }
-					roots[#roots + 1] = a
-				end
-			end
-			while #stack > 0 and budget > 0 and not localRef do
+		local function mine(a) -- 首参所有权: 有界递归追踪机架表里的零件与 owner; 不完整时保守拦截
+			if typeof(a) == "Instance" then return which(a) ~= 0 end
+			if type(a) ~= "table" then return true end
+			local stack, seen = { { t = a, d = 0 } }, {}
+			local other, complete, budget = false, true, 256
+			while #stack > 0 and budget > 0 do
 				local e = table.remove(stack)
 				if not seen[e.t] then
 					seen[e.t] = true
@@ -1420,25 +1412,23 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 						local ty = typeof(v)
 						if ty == "Instance" then
 							local w = which(v)
-							if w == 1 then localRef = true; break elseif w == 0 then foreignRef, evidence = true, true end
+							if w == 1 then return true elseif w == 0 then other = true end
 						elseif type(v) == "table" then
 							if e.d < 4 then stack[#stack + 1] = { t = v, d = e.d + 1 }
 							else complete = false end
 						end
 						if k == "owner" or k == "userId" or k == "ownerId" or k == "player" then
-							if v == me then localRef = true; break end
-							if (ty == "number" and v ~= me.UserId) or (ty == "string" and v ~= me.Name) or (ty == "Instance" and v ~= me) then foreignRef, evidence = true, true end
+							if v == me then return true end
+							if (ty == "number" and v ~= me.UserId) or (ty == "string" and v ~= me.Name) or (ty == "Instance" and v ~= me) then other = true end
 						end
 					end
 				end
 			end
 			if #stack > 0 then complete = false end
-			if localRef then return true end
-			if foreignRef and evidence and complete then return false end
-			local root, ok, ks = roots[1], false, nil
-			if root then ok, ks = pcall(keysOf, root) end
-			if ok and not gSeenK[ks] then gSeenK[ks] = true; gNote(`认不出参数表: {ks}{not complete and " (扫描到上限)" or ""}`) end
-			return true -- 恢复初版保守策略: 未能证明属于敌机时按自机处理并拦截
+			if other and complete then return false end
+			local ok, ks = pcall(keysOf, a)
+			if ok and not gSeenK[ks] then gSeenK[ks] = true; gNote(`认不出首参(表): {ks}{not complete and " (扫描到上限)" or ""}`) end
+			return true
 		end
 		local function wrap(t, depth, hk, names) -- 表里的函数换成带开关的壳 (子表 / 元表 __index 也换; 工厂返回的表由 call 接着换)
 			if gWrapped[t] then return end
@@ -1460,7 +1450,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 					end
 					local h = clo(function(...)
 						if F.pguard then
-							local owner = if hit then mine(...) else false
+							local owner = if hit then mine((...)) else false
 							if not hit or owner ~= true then
 								gPassed += 1
 								if not gSeenP[n] then gSeenP[n] = true; gNote(`放行 {n}({args(...)})`) end
