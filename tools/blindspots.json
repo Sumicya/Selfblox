@@ -152,7 +152,7 @@
     {
       "path": "src/features/plane.luau",
       "why": "真机设计日志显示部分弹药型号/数量位于 fuselage.sections（例如 bomb/bombs、missile/missiles），并非全部挂在 radials；另外 GC 可能同时包含同 key 的多张油箱表。",
-      "limit": "现已把舱段挂载型号纳入本机武器映射，并将油箱认领改为名称优先、数值回退双向唯一；歧义候选会跳过而非误写。仍需 Delta 真机验证油箱补满/不扣、舱段炸弹/导弹/机炮实际扣数后回拉，以及服务端是否接受客户端状态。"
+      "limit": "已改为逐条保留收发事件、对首参显示名做归一化，并只将 FIRE 白名单中的明确动词计入开火；未知事件仍保留在日志。新增 tools/run_weapon_event_test.py / tools/weapon_event_test.lua，直接提取并执行 plane.luau 的真实分类与 wRec 函数，覆盖字符串/枚举动词、非开火事件、重复推送时间戳和聚合计数。该行为测试尚未运行；Delta 真机仍需验证首参类型、逐发完整性、弹药 UI 变化与方向标志识别。上传视频与日志是否逐帧同一场测试也未证明。"
     },
     {
       "path": "src/features/plane.luau",
