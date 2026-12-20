@@ -2002,29 +2002,52 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 		written = #bodyTxt
 		return true
 	end
-	local function cleanupOldLogs() -- 只清本模块的旧会话切片/失败备份; 主日志已由 writefile 重置, 当前会话切片尚未产生
-		if type(listfiles) ~= "function" or type(delfile) ~= "function" then return "旧日志未清理(listfiles/delfile 不可用)" end
-		local ok, paths = pcall(listfiles, "")
-		if not ok or type(paths) ~= "table" then ok, paths = pcall(listfiles, ".") end
-		if not ok or type(paths) ~= "table" then return "旧日志未清理(目录枚举失败)" end
-		local baseName = tostring(LOGFILE):gsub("\\\\", "/"):match("([^/]+)$") or tostring(LOGFILE)
-		local prevName = tostring(PREVLOG):gsub("\\\\", "/"):match("([^/]+)$") or tostring(PREVLOG)
-		local removed, failed, seen = 0, 0, {}
-		for _, path in ipairs(paths) do
-			if type(path) == "string" and not seen[path] then
-				local normalized = path:gsub("\\\\", "/")
-				local name = normalized:match("([^/]+)$") or normalized
-				local oldSession = name:match("^Selfblox_log_%d+%.txt$") ~= nil or name == prevName
-				if oldSession and name ~= baseName then
-					seen[path] = true
-					local okDelete, result = pcall(delfile, path)
-					local remains = false
-					if type(isfile) == "function" then local okCheck, exists = pcall(isfile, path); remains = not okCheck or exists == true end
-					if okDelete and result ~= false and not remains then removed += 1 else failed += 1 end
+	local function cleanupOldLogs() -- 仅清理本模块命名空间中的旧日志副本/切片/失败备份, 保留当前主日志
+		if type(listfiles) ~= "function" or type(delfile) ~= "function" or type(isfile) ~= "function" then
+			return "旧日志未清理(缺 listfiles/delfile/isfile, 无法枚举并复核)"
+		end
+		local paths, seenPath = {}, {}
+		for _, directory in ipairs({ "", "." }) do
+			local ok, found = pcall(listfiles, directory)
+			if ok and type(found) == "table" then
+				for _, path in ipairs(found) do
+					if type(path) == "string" and not seenPath[path] then
+						seenPath[path] = true
+						paths[#paths + 1] = path
+					end
 				end
 			end
 		end
-		return `旧日志清理 {removed} 个{failed > 0 and ("，失败 " .. failed .. " 个") or ""}`
+		if #paths == 0 then return "旧日志清理未确认(目录枚举为空或失败)" end
+		local baseName = tostring(LOGFILE):gsub("\\\\", "/"):match("([^/]+)$") or tostring(LOGFILE)
+		local prevName = tostring(PREVLOG):gsub("\\\\", "/"):match("([^/]+)$") or tostring(PREVLOG)
+		local candidates, removed, failed, remaining = 0, 0, 0, 0
+		for _, path in ipairs(paths) do
+			local normalized = path:gsub("\\\\", "/")
+			local name = normalized:match("([^/]+)$") or normalized
+			local oldSession = name == prevName
+				or name:match("^Selfblox_log_%d+%.txt$") ~= nil
+				or name:match("^Selfblox_log_%d+%(%d+%)%.txt$") ~= nil
+				or name:match("^Selfblox_log%(%d+%)%.txt$") ~= nil
+			if oldSession and name ~= baseName then
+				candidates += 1
+				local existsBeforeOk, existsBefore = pcall(isfile, path)
+				if existsBeforeOk and existsBefore then
+					local okDelete, result = pcall(delfile, path)
+					local okCheck, existsAfter = pcall(isfile, path)
+					if okDelete and result ~= false and okCheck and not existsAfter then
+						removed += 1
+					else
+						failed += 1
+						if not okCheck or existsAfter then remaining += 1 end
+					end
+				elseif not existsBeforeOk then
+					failed += 1
+					remaining += 1
+				end
+			end
+		end
+		return "旧日志清理: 候选 " .. candidates .. " / 删除确认 " .. removed .. " / 失败 " .. failed .. " / 残留 " .. remaining
 	end
 	local function archiveOversized(cur, cap) -- 把当前会话日志按行切片, 每片 <= cap
 		if not writefile then return false end
@@ -2056,6 +2079,7 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 		local header = `---- Selfblox {VERSION} {os.date("%Y-%m-%d ")}{clock(true)} ----\n`
 		if writeLog(header, true) then
 			cleanupStatus = cleanupOldLogs()
+			writeLog(cleanupStatus .. "\n", false) -- 清理结果进入新会话主日志, 可离线复核
 			if logFns.newSession then pcall(logFns.newSession) end
 		else
 			cleanupStatus = "旧日志未清理(新主日志重置失败)"
@@ -3561,7 +3585,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			local okRestore = pcall(hookfunction, a, o)
 			return okCall and result == 1 and okRestore
 		end
-		local HIT = { "hit", "damage", "hurt", "lose", "break", "destroy", "burn", "blast", "explode", "strike", "ignite", "detach", "cut", "crack", "tear", "rip", "sever", "overheat", "scorch", "smash", "shatter", "rupture", "inflict", "collide", "impact", "detonate" } -- 名字里带这些就算「让零件坏掉」
+		local HIT = { "hit", "damage", "hurt", "lose", "break", "destroy", "burn", "blast", "explode", "strike", "ignite", "detach", "sever", "overheat", "scorch", "smash", "shatter", "rupture", "inflict", "collide", "impact", "detonate" } -- 名字里带这些就算「让零件坏掉」
 		local SAFE = { "report", "summary", "card", "callout", "feed", "percent", "ratio", "share", "text", "label", "format", "color", "icon", "sound", "hud", "log", "count", "total", "info" } -- 带这些的是给界面看的, 拦了界面会炸
 		local function has(list, n, from) for _, p in ipairs(list) do if n:find(p, from or 1, true) then return true end end end
 		local function starts(list, n) for _, p in ipairs(list) do if n:sub(1, #p) == p then return true end end end
@@ -3597,20 +3621,12 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			table.sort(out)
 			return table.concat(out, ",")
 		end
-		local function mine(...) -- 全参数所有权: lose 的机架/弹出/分组/损坏表可能分列传入; 共享预算有界递归
-			local stack, seen, roots = {}, {}, {}
-			local n, localRef, foreignRef, evidence, complete, budget = select("#", ...), false, false, false, true, 256
-			for i = 1, n do
-				local a = select(i, ...)
-				if typeof(a) == "Instance" then
-					local w = which(a)
-					if w == 1 then localRef = true elseif w == 0 then foreignRef, evidence = true, true end
-				elseif type(a) == "table" then
-					stack[#stack + 1] = { t = a, d = 0 }
-					roots[#roots + 1] = a
-				end
-			end
-			while #stack > 0 and budget > 0 and not localRef do
+		local function mine(a) -- 首参所有权: 有界递归追踪机架表里的零件与 owner; 不完整时保守拦截
+			if typeof(a) == "Instance" then return which(a) ~= 0 end
+			if type(a) ~= "table" then return true end
+			local stack, seen = { { t = a, d = 0 } }, {}
+			local other, complete, budget = false, true, 256
+			while #stack > 0 and budget > 0 do
 				local e = table.remove(stack)
 				if not seen[e.t] then
 					seen[e.t] = true
@@ -3620,25 +3636,23 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 						local ty = typeof(v)
 						if ty == "Instance" then
 							local w = which(v)
-							if w == 1 then localRef = true; break elseif w == 0 then foreignRef, evidence = true, true end
+							if w == 1 then return true elseif w == 0 then other = true end
 						elseif type(v) == "table" then
 							if e.d < 4 then stack[#stack + 1] = { t = v, d = e.d + 1 }
 							else complete = false end
 						end
 						if k == "owner" or k == "userId" or k == "ownerId" or k == "player" then
-							if v == me then localRef = true; break end
-							if (ty == "number" and v ~= me.UserId) or (ty == "string" and v ~= me.Name) or (ty == "Instance" and v ~= me) then foreignRef, evidence = true, true end
+							if v == me then return true end
+							if (ty == "number" and v ~= me.UserId) or (ty == "string" and v ~= me.Name) or (ty == "Instance" and v ~= me) then other = true end
 						end
 					end
 				end
 			end
 			if #stack > 0 then complete = false end
-			if localRef then return true end
-			if foreignRef and evidence and complete then return false end
-			local root, ok, ks = roots[1], false, nil
-			if root then ok, ks = pcall(keysOf, root) end
-			if ok and not gSeenK[ks] then gSeenK[ks] = true; gNote(`认不出参数表: {ks}{not complete and " (扫描到上限)" or ""}`) end
-			return true -- 恢复初版保守策略: 未能证明属于敌机时按自机处理并拦截
+			if other and complete then return false end
+			local ok, ks = pcall(keysOf, a)
+			if ok and not gSeenK[ks] then gSeenK[ks] = true; gNote(`认不出首参(表): {ks}{not complete and " (扫描到上限)" or ""}`) end
+			return true
 		end
 		local function wrap(t, depth, hk, names) -- 表里的函数换成带开关的壳 (子表 / 元表 __index 也换; 工厂返回的表由 call 接着换)
 			if gWrapped[t] then return end
@@ -3660,7 +3674,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 					end
 					local h = clo(function(...)
 						if F.pguard then
-							local owner = if hit then mine(...) else false
+							local owner = if hit then mine((...)) else false
 							if not hit or owner ~= true then
 								gPassed += 1
 								if not gSeenP[n] then gSeenP[n] = true; gNote(`放行 {n}({args(...)})`) end
@@ -5677,20 +5691,32 @@ do -- 旧版本留在 Selfblox.json 里本版不读不写的键: 清一次, 有�
 	if stale > 0 or needsConfigMigration then persistConfig() end
 end
 
-runtimeHooks.pageInfos = function() -- 各页状态, 一页一行 (给日志 / 诊断快照用): 清单行按 开关=值 生成, info() 追加
+runtimeHooks.pageInfos = function() -- 各页运行态: 注册/成功/失败/控件/布局高度, 用于定位空白页
 	local o = {}
 	for _, p in ipairs(ACTIVE) do
 		local ok, v = pcall(function()
+			local registered, built, failed, controls = 0, 0, 0, 0
 			local t = {}
-			for _, e in ipairs(BUILT) do
+			for _, e in ipairs(FEATURES) do
 				local runtime = FEATURE_RUNTIME[e]
 				if runtime and runtime.page == p.id then
+					registered += 1
+					if runtime.failed then failed += 1 else built += 1 end
 					local k = e.kind or "toggle"
-					if k == "toggle" then t[#t + 1] = `{e.label}={tostring(F[e.key])}`
-					elseif k == "num" then t[#t + 1] = `{e.key}={tostring(S[e.key])}`
-					elseif k == "cycle" then t[#t + 1] = `{e.key}={tostring(F[e.key])}`end
+					if not runtime.failed and not NOUI[k] then controls += 1 end
+					if not runtime.failed then
+						if k == "toggle" then t[#t + 1] = `{e.label}={tostring(F[e.key])}`
+						elseif k == "num" then t[#t + 1] = `{e.key}={tostring(S[e.key])}`
+						elseif k == "cycle" then t[#t + 1] = `{e.key}={tostring(F[e.key])}` end
+					end
 				end
 			end
+			local pg = pages[p.id]
+			local layout = pg and pg:FindFirstChildOfClass("UIListLayout")
+			local layoutHeight = layout and layout.AbsoluteContentSize.Y or -1
+			local pageHeight = pg and pg.AbsoluteSize.Y or -1
+			local visible = pg and pg.Visible or false
+			t[#t + 1] = string.format("页诊断[注册%d 成功%d 失败%d 控件%d 可见%s 内容高%.1f 页高%.1f]", registered, built, failed, controls, tostring(visible), layoutHeight, pageHeight)
 			if p.info then t[#t + 1] = p.info() end
 			return table.concat(t, " ")
 		end)
