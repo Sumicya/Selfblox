@@ -24,7 +24,7 @@ if 'Text = VERSION, TextXAlignment = Enum.TextXAlignment.Center' not in src:
     raise SystemExit("顶栏标题必须居中")
 if 'Name = "SB_Fold"' in src or 'Text = if folded then "+" else "−"' in src:
     raise SystemExit("顶栏不应保留加减折叠标识")
-if "if e.group ~= curGName then" not in src or "curGroup = nil" not in src:
+if "if e.group ~= curGName then" not in src or "curGName, cur, used, curH, curGroup = e.group, nil, 0, nil, nil" not in src:
     raise SystemExit("控件离开分组时必须清空旧分组容器")
 if "PaddingRight = UDim.new(0, 9)" in src:
     raise SystemExit("滚动条右侧不应保留避让区")
