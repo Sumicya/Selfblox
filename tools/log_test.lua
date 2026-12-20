@@ -105,7 +105,14 @@ local function feat(label, key)
 	end
 end
 local function has(s, sub) return s:find(sub, 1, true) ~= nil end
-local function countOf(s, sub) local _, n = s:gsub(sub, ""); return n end
+local function countOf(s, sub)
+	local n, at = 0, 1
+	while true do
+		local a, b = s:find(sub, at, true)
+		if not a then return n end
+		n += 1; at = b + 1
+	end
+end
 
 print("── A 清单: 录制相关的控件都在志页")
 do
