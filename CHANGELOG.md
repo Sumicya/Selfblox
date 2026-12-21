@@ -1,3 +1,11 @@
+## 2026-12-21
+
+- **切页空白根因修复**：页面与分组 Frame 不再依赖 `AutomaticSize = Enum.AutomaticSize.Y`，ScrollingFrame 不再依赖 `AutomaticCanvasSize`。`src/startup/finalize.luau` 建页时按实际排入的行高显式累加页面与分组高度（`measure`），页面/分组关闭时写死 `Size`，`show()` 按 `pageHeights` 显式写 `CanvasSize` 与页面高度后复位滚动。隐藏页上的 AutomaticSize 在可见性切换后不重算的引擎行为不再参与布局。
+- **布局验收**：`tools/run_layout_test.py` 增加断言——页面与分组不带 AutomaticSize、页面高度等于直接子控件高度之和、分组高度等于组内行高之和、`pageHeights` 与结构一致；分组标题断言与新界面一致（无分组标题、无折叠按钮）。
+- **测试运行器修复**：`tools/luau_runner.py` 在提交 `176c5f7` 中版本正则为未闭合字符串并重复了四份 `run_luau_test`，`python3 -m py_compile` 直接 SyntaxError，所有 `tools/run_*_test.py` 无法启动。现恢复单份实现，版本正则允许行尾注释。
+- **验证**：本地从 luau 0.751 源码编译 `luau` / `luau-compile`；`python3 tools/build.py --check` 输出 `BUILD_OK sha256=a91afc96... bytes=329001 sources=11`；`tools/compilecheck.py` 三档编过；`tools/run_layout_test.py` 输出 `layout: rows/order/width OK`；`tools/run_moc_test.py` 输出 `MOC_OK`；`tools/deadscan.py` 问题 0。`tools/run_steer_test.py`、`run_weap_test.py`、`run_weapon_event_test.py`、`run_flight_test.py`、`run_log_test.py`、`run_fold_gesture_test.py` 仍失败，均为本轮之前已有失败；`test_apiscan.py` 两例旧失败与本轮无关。Delta 真机逐页切换标「未验证」。
+- **README 规范结构**：首行 `# Selfblox` 后空一行直接 `## 是什么`，原首行下那句「单文件、单面板……」移入该节；末行改为 `规范：https://github.com/Sumicya/selfs/blob/main/GLOBAL.md`。
+
 ## 2026-12-20
 
 - **历史行为纠正（飞机保护/日志清理/页面诊断）**：飞机 Damage 过滤恢复到首版 `2c842f9` 的 HIT 词表与首参数归属判定，撤销后来扩大的 `cut/crack/tear/rip` 命中词，避免 `tearOf` 等非损坏接口被误判；只有命中首版损坏函数分类后才进入所有权拦截。日志清理同时枚举 `""` 与 `"."`，删除并复核旧切片、prev 备份及下载器重复命名的日志副本，清理统计写入新主日志；扩展对应测试。页面日志增加每页注册/成功/失败/控件数和布局/页面高度，先用运行时证据定位仍存在的空白页，不把诊断补充说成空白已修复。

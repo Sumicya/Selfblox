@@ -2,9 +2,8 @@ local function installFinalize(C)
 	local opt, persistConfig, save, clock, withinScope, withScope, spawn, dumpKeys, on, mk, hum, root, lit, ord, ui, row, text, btn, toggle, num, toast, VERSION, RunService, Http, me, saved, needsConfigMigration, KNOWN, LOGFILE, DUMPFILE, alive, DUMP, rootScope, ownTbl, ROW, gui, TS_HEAD, heldReleases, cam0, vp, pos, title, body, scroll, fitActivePage, tabs, runtimeHooks, F, S, W, FEATURES, ACTIVE, FEATURE_RUNTIME, KIND, NOUI = C.opt, C.persistConfig, C.save, C.clock, C.withinScope, C.withScope, C.spawn, C.dumpKeys, C.on, C.mk, C.hum, C.root, C.lit, C.ord, C.ui, C.row, C.text, C.btn, C.toggle, C.num, C.toast, C.VERSION, C.RunService, C.Http, C.me, C.saved, C.needsConfigMigration, C.KNOWN, C.LOGFILE, C.DUMPFILE, C.alive, C.DUMP, C.rootScope, C.ownTbl, C.ROW, C.gui, C.TS_HEAD, C.heldReleases, C.cam0, C.vp, C.pos, C.title, C.body, C.scroll, C.fitActivePage, C.tabs, C.runtimeHooks, C.F, C.S, C.W, C.FEATURES, C.ACTIVE, C.FEATURE_RUNTIME, C.KIND, C.NOUI
 	local wanted = C.wanted
 for _, e in ipairs(FEATURES) do if e.kind == "page" and wanted(e.id) then ACTIVE[#ACTIVE + 1] = e end end
-local pages, tabBtns, BUILT, FAILED = {}, {}, {}, {}
-local activePage
--- 菜单视口固定高度; 内容高度由 ScrollingFrame.AutomaticCanvasSize 管理。
+local pages, pageHeights, tabBtns, BUILT, FAILED = {}, {}, {}, {}, {}
+-- 页面高度在构建时按实际排入的行高显式算好并写进 Frame.Size; 切页直接写 CanvasSize, 不依赖隐藏容器上的 AutomaticSize 重算。
 local function show(name)
 	local selected = pages[name]
 	if not selected then return false end
@@ -12,17 +11,11 @@ local function show(name)
 		pg.Visible = n == name
 		lit(tabBtns[n], n == name)
 	end
-	activePage = name
+	local height = pageHeights[name] or 0
+	selected.Size = UDim2.new(1, 0, 0, height)
+	scroll.CanvasSize = UDim2.new(0, 0, 0, height)
 	scroll.CanvasPosition = Vector2.zero
 	fitActivePage()
-	-- Visible 切换后 UIListLayout/AutomaticCanvasSize 在本帧末更新; 下一帧再夹一次滚动位置, 防止旧页 Canvas 尺寸把新页顶出视口。
-	task.spawn(function()
-		RunService.Heartbeat:Wait()
-		if activePage == name and selected.Parent and scroll.Parent then
-			scroll.CanvasPosition = Vector2.zero
-			fitActivePage()
-		end
-	end)
 	save("tab", name)
 	return true
 end
@@ -39,24 +32,45 @@ do
 		end
 		cur, curKids, used, curH = nil, nil, 0, nil
 	end
+	-- 显式记账: 行创建时就把自身高度累加到所属分组与当前页面, 页面/分组结束时写死 Size, 不再让引擎对隐藏容器做 AutomaticSize 重算。
+	local pageH, groupH = 0, 0
+	local function measure(container, h)
+		local height = h or ROW
+		if page == nil then return height end
+		if curGroup ~= nil and container == curGroup then groupH += height end
+		pageH += height
+		return height
+	end
+	local function closeGroup()
+		if curGroup and curGroup.Parent then curGroup.Size = UDim2.new(1, 0, 0, groupH) end
+		groupH = 0
+	end
+	local function closePage()
+		if page then page.Size = UDim2.new(1, 0, 0, pageH); pageHeights[pid] = pageH end
+		pageH, groupH = 0, 0
+	end
 	for _, e in ipairs(FEATURES) do
 		local k = if e.hidden then "tick" else e.kind or "toggle"
 		if k == "page" then
 			closeRow()
+			closeGroup()
+			closePage()
 			page, pid, cur, curGroup, curGName = nil, e.id, nil, nil, nil
 			if wanted(e.id) then
-				page = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Visible = false, LayoutOrder = ord() }, scroll)
+				page = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), BackgroundTransparency = 1, Visible = false, LayoutOrder = ord() }, scroll)
 				mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 0) }, page)
 				pages[e.id] = page
+				pageHeights[e.id] = 0
 				tabBtns[e.id] = btn(tabs, e.tab, function() show(e.id) end, 1 / #ACTIVE)
 			end
 		elseif page then
 			-- 分组只隔离排版, 不显示独立标题; 组内项目始终展开, 长页面统一由菜单滚动条浏览。
 			if e.group ~= curGName then
 				closeRow()
+				closeGroup()
 				curGName, cur, used, curH, curGroup = e.group, nil, 0, nil, nil
 				if e.group then
-					curGroup = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = ord() }, page)
+					curGroup = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), BackgroundTransparency = 1, LayoutOrder = ord() }, page)
 					mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 0) }, curGroup)
 				end
 			end
@@ -64,12 +78,12 @@ do
 			if NOUI[k] then -- 无控件，不消耗行宽
 			elseif w < 1 then
 				local h = e.h or ROW
-				if not cur or used + (e.unitW or w) > 1.001 or curH ~= h then closeRow(); cur, curKids, used, curH = row(curGroup or page, e.h), {}, 0, h end
+				if not cur or used + (e.unitW or w) > 1.001 or curH ~= h then closeRow(); cur, curKids, used, curH = row(curGroup or page, measure(curGroup or page, h)), {}, 0, h end
 				used, parent, controlW = used + w, cur, w
 			else
 				closeRow() -- 全宽控件自己一行; 后面的半行另起
-				if e.h then cur, curKids, used, curH = row(curGroup or page, e.h), {}, 0, nil; parent, controlW = cur, 1; full = true
-				else parent, controlW, full = row(curGroup or page, ROW), 1, true end
+				if e.h then cur, curKids, used, curH = row(curGroup or page, measure(curGroup or page, e.h)), {}, 0, nil; parent, controlW = cur, 1; full = true
+				else parent, controlW, full = row(curGroup or page, measure(curGroup or page, ROW)), 1, true end
 			end
 			local ctl
 			local featureScope = rootScope:child()
@@ -135,11 +149,14 @@ do
 				local what = e.label or e.key or k
 				FAILED[#FAILED + 1] = `{pid} {what}: {tostring(err)}`
 				warn(`[Selfblox] {FAILED[#FAILED]}`)
+				measure(page, ROW)
 				text(page, `✗ {what}`)
 			end
 		end
 	end
 	closeRow() -- 最后一页最后一行也要摊平
+	closeGroup()
+	closePage()
 end
 if #ACTIVE > 0 then show(pages[opt("tab", "moc")] and opt("tab", "moc") or ACTIVE[1].id) end
 do -- 旧版本留在 Selfblox.json 里本版不读不写的键: 清一次, 有删才写盘

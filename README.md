@@ -1,8 +1,8 @@
 # Selfblox
 
-单文件、单面板、六个模块的 Roblox 执行器脚本，面向安卓 Delta 纯触屏操作。
-
 ## 是什么
+
+单文件、单面板、六个模块的 Roblox 执行器脚本，面向安卓 Delta 纯触屏操作。
 
 独立运行的单文件脚本提供六个模块页签，全部配置支持执行前通过 `_G.SB` 覆盖（优先级：`_G.SB` > `Selfblox.json` > 默认值）。
 
@@ -113,4 +113,4 @@ rm -f "/storage/emulated/0/Download/selfblox.lua"
 rm -f "/storage/emulated/0/Delta/workspace/selfblox.lua" "/storage/emulated/0/Delta/workspace/Selfblox.json" "/storage/emulated/0/Delta/workspace/Selfblox_log.txt" "/storage/emulated/0/Delta/workspace/Selfblox_log.prev.txt" "/storage/emulated/0/Delta/workspace/Selfblox_log_"*.txt "/storage/emulated/0/Delta/workspace/selfblox_dump.txt"
 ```
 
-规范指针：[Sumicya/selfs GLOBAL.md](https://github.com/Sumicya/selfs/blob/main/GLOBAL.md)
+规范：https://github.com/Sumicya/selfs/blob/main/GLOBAL.md

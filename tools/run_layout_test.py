@@ -16,6 +16,12 @@ verify_runtime_version(ROOT)
 src = (ROOT / "selfblox.lua").read_text(encoding="utf-8")
 if 'Name = "SB_MenuScroll"' not in src or "ScrollingDirection = Enum.ScrollingDirection.Y" not in src or "Active = true" not in src:
     raise SystemExit("菜单必须使用可交互的纵向 ScrollingFrame")
+if "AutomaticCanvasSize" in src:
+    raise SystemExit("ScrollingFrame 不应依赖 AutomaticCanvasSize 重算隐藏页高度")
+if "scroll.CanvasSize = UDim2.new(0, 0, 0, height)" not in src or "pageHeights[name]" not in src:
+    raise SystemExit("切页必须按构建时算好的页面高度显式写 CanvasSize")
+if "AutomaticSize = Enum.AutomaticSize.Y" in src:
+    raise SystemExit("页面与分组 Frame 不应依赖 AutomaticSize 重算隐藏容器高度")
 if "foldHooks" in src or "groupFrame.Visible" in src:
     raise SystemExit("旧分组折叠逻辑未清除")
 if 'local title = mk("TextButton", { Name = "SB_Title"' not in src or "on(title.InputBegan, gesture.begin)" not in src or "on(UIS.InputEnded, gesture.finish)" not in src or "on(drag.DragStart, gesture.drag)" not in src or 'save("fold", folded)' not in src or "Visible = not folded" not in src:
@@ -66,7 +72,7 @@ local CONFIG_SCHEMA={}
 local function opt(k,d) return d end
 local function save() end
 local function wanted() return true end
-local ROW,ACTIVE,BUILT,FAILED,pages,tabBtns,DUMP=26,{},{},{},{},{},{}
+local ROW,ACTIVE,BUILT,FAILED,pages,pageHeights,tabBtns,DUMP=26,{},{},{},{},{},{},{}
 local n=0
 local function ord() n+=1 return n end
 local Enum={AutomaticSize={Y="Y"},SortOrder={LayoutOrder="LayoutOrder"},TextXAlignment={Left="Left"}}
@@ -116,7 +122,7 @@ local cam0={ViewportSize={X=800,Y=600}}
 local vp=cam0.ViewportSize
 local title={Position=UDim2.fromOffset(10,10)}
 local body=instance("Frame",{},nil)
-local scroll=instance("ScrollingFrame",{AutomaticCanvasSize=Enum.AutomaticSize.Y,CanvasPosition=Vector2.zero},body)
+local scroll=instance("ScrollingFrame",{CanvasSize=UDim2.new(0,0,0,0),CanvasPosition=Vector2.zero},body)
 local tabs=instance("Frame",{},body)
 local ownTbl=setmetatable({}, {__mode="k"})
 local NOUI={tick=true,dump=true}
@@ -169,7 +175,35 @@ assert(found["pmYawL:hold"]==nil and found["pmPitchUp:hold"]==nil and found["pma
 assert(found["carmode:cycle"] and found["oil:cycle"])
 assert(not found["clipmode:cycle"] and not found["carclip:toggle"])
 assert(pages.gun and not pages.aim and not pages.grab and not pages.hud and #FAILED==0)
-assert(pages.gun.Parent==scroll and scroll.AutomaticCanvasSize==Enum.AutomaticSize.Y)
+assert(pages.gun.Parent==scroll)
+local pageCount=0
+for _ in pairs(pages) do pageCount+=1 end
+assert(pageCount>=5 and pageHeights.moc and pageHeights.gun and pageHeights.sibs and pageHeights.drift and pageHeights.log and pageHeights.plane)
+-- 每页高度写死为直接子控件高度之和, 分组高度写死为组内行高之和
+for id,pg in pairs(pages) do
+ local sum=0
+ for _,child in ipairs(pg:GetChildren()) do
+  if child.ClassName~="UIListLayout" then
+   assert(child.Size and child.Size.Y, id.." child size")
+   sum += child.Size.Y.Offset
+   if child.ClassName=="Frame" then
+    local isGroup=false
+    for _,gc in ipairs(child:GetChildren()) do if gc.ClassName=="UIListLayout" then isGroup=true end end
+    if isGroup then
+     assert(child.AutomaticSize==nil, id.." group AutomaticSize")
+     local gsum=0
+     for _,gc in ipairs(child:GetChildren()) do
+      if gc.ClassName~="UIListLayout" then gsum += gc.Size.Y.Offset end
+     end
+     assert(child.Size.Y.Offset==gsum, id.." group height")
+    end
+   end
+  end
+ end
+ assert(pg.AutomaticSize==nil, id.." page AutomaticSize")
+ assert(pg.Size.Y.Offset==sum, id.." page height "..tostring(pg.Size.Y.Offset).." vs "..tostring(sum))
+ assert(pageHeights[id]==sum, id.." pageHeights "..tostring(pageHeights[id]).." vs "..tostring(sum))
+end
 local sawGroup, sawFold=false,false
 for _,pg in pairs(pages) do
  for _,child in ipairs(pg:GetChildren()) do
@@ -177,7 +211,8 @@ for _,pg in pairs(pages) do
   if child.ClassName=="TextButton" and type(child.Text)=="string" and child.Text:sub(1,1)=="▾" then sawFold=true end
  end
 end
-assert(sawGroup and not sawFold,"ordinary page labels remain; group fold buttons are absent")
+assert(not sawFold,"group fold buttons are absent")
+assert(not sawGroup,"group title labels are absent")
 assert(not found["pierce:num"] and not found["logmax:num"] and not found["dbrake:hold"])
 print("layout: rows/order/width OK")
 '''

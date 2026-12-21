@@ -267,3 +267,37 @@
 - README 末行规范指针更新为 `[Sumicya/selfs GLOBAL.md](https://github.com/Sumicya/selfs/blob/main/GLOBAL.md)`，不固定规范提交 SHA。
 - 本次不改 VERSION；用户已划除版本号任务。
 - 以 GitHub 远端读取结果作为复核依据；本轮不创建分支、不发 PR，直接更新 main。
+
+## 2026-12-21：README 规范结构与切页空白根因
+
+### 问题边界与四问（实现前登记）
+
+本轮两项：一是 README 按 GLOBAL.md §8 调整，首行 `# Selfblox` 与 `## 是什么` 之间那句「单文件、单面板……」移进「## 是什么」，末行原样写 `规范：https://github.com/Sumicya/selfs/blob/main/GLOBAL.md`；二是修切页后页面空白或没有内容的根因（docs/requirements.md 第 194、217 行）。页面空白的静态根因：`src/startup/finalize.luau` 把每个页面 Frame 设为 `Size = UDim2.new(1, 0, 0, 0)` 加 `AutomaticSize = Enum.AutomaticSize.Y`，分组 Frame 也设 `AutomaticSize = Enum.AutomaticSize.Y`；`src/core.luau` 的菜单 ScrollingFrame 设 `AutomaticCanvasSize = Enum.AutomaticSize.Y` 且子页没有 UIListLayout。隐藏页在 `Visible = false` 下建完控件，切页只在下一次 Heartbeat 重设 `CanvasPosition`，页面高度与画布高度全靠引擎在可见性切换后重算，上一轮只补了诊断读数，没有消除这条依赖。第二处验证链路缺陷：`tools/luau_runner.py` 在提交 `176c5f7` 中被写成未闭合字符串并复制了四份 `run_luau_test`，`python3 -m py_compile` 报 `SyntaxError: unterminated string literal`，所有 `tools/run_*_test.py` 无法启动。
+
+**一、顶尖实践还会补什么？**
+
+- 页面与分组高度在构建时按实际排入的行高显式计算并写死到 `Frame.Size`；ScrollingFrame 关闭 `AutomaticCanvasSize`，`show()` 按当前页高度显式写 `CanvasSize`。不依赖隐藏容器上的 AutomaticSize 重算，也不靠下一帧补写。
+- 布局验收直接跑真实 `installFinalize` 建页代码，断言每页高度等于其直接子控件高度之和，页面与分组不带 AutomaticSize，ScrollingFrame 不带 AutomaticCanvasSize。
+- 检查工具能修就修并真跑：修好 `tools/luau_runner.py` 后，用本地编译的 Luau 0.751 运行三档编译与各测试 runner，替代「无工具链未运行」。
+
+**二、应从哪份原始材料入手？**
+
+- `Sumicya/selfs` 生效提交 `9f58b1cc643bd60db09539e1b4f18e3e59b681ca` 的 `GLOBAL.md`（19099 B，153 行）；当前 `README.md`；`docs/requirements.md` 第 194、217 行；`src/startup/finalize.luau`、`src/core.luau`；`tools/run_layout_test.py`、`tools/luau_runner.py`；`git show 176c5f7 -- tools/luau_runner.py`。
+
+**三、用什么方法和工具？**
+
+- 建页循环里给每张行记账：`hero` 同级的 `newRow(container, h)` 累加 `h or ROW` 到容器与所属页面；失败提示 `text(page, ...)` 再记 `ROW`；分组与页面结束时写 `Size = UDim2.new(1, 0, 0, 高度)`；`show()` 写 `scroll.CanvasSize = UDim2.new(0, 0, 0, heights[selected] or 0)`；删除依赖 AutomaticCanvasSize 的下一帧重设。
+- 修复 `tools/luau_runner.py` 为单份 `verify_runtime_version` 与 `run_luau_test`，版本正则允许行尾注释；更新 `tools/run_layout_test.py` 的桩与断言到新契约。
+- 从 GitHub `luau-lang/luau` 0.751 源码本地编译 `luau` 与 `luau-compile`，运行 `tools/compilecheck.py`（-O0/-O1/-O2）、各 `tools/run_*_test.py`、`python3 -m unittest discover -s tools/tests -v` 与 `python3 tools/build.py --check`。
+
+**四、用什么外部指标证明结果正确？**
+
+- 六个页面 Frame 的 `Size.Y.Offset` 等于其直接子控件（行、分组）高度之和；页面和分组 Frame 不带 AutomaticSize；ScrollingFrame 不带 AutomaticCanvasSize；`show()` 写入的 CanvasSize 等于目标页高度。
+- `python3 tools/build.py --check` 输出 `BUILD_OK`；`tools/compilecheck.py` 三档编译通过；各 `run_*_test.py` 输出成功标记；`python3 -m unittest discover -s tools/tests -v` 全部通过。
+- Delta 真机逐页切换验收：本轮未做，标「未验证」。
+
+### 实施结果（2026-12-21）
+
+- 根因与改动：页面与分组 Frame 去掉 `AutomaticSize = Enum.AutomaticSize.Y`，菜单 ScrollingFrame 去掉 `AutomaticCanvasSize = Enum.AutomaticSize.Y`；建页时用 `measure` 把每行高度累加到当前分组与页面，`closeGroup`/`closePage` 写死高度到 `Frame.Size` 并记入 `pageHeights`；`show()` 按 `pageHeights` 写页面 `Size` 与 `scroll.CanvasSize`，去掉依赖下一帧重设滚动位置的 `task.spawn` 片段。改前 `src/startup/finalize.luau` 225 行、`src/core.luau` 824 行、`selfblox.lua` 328,388 B；改后 242 行、824 行、`selfblox.lua` 329,001 B（`wc -c`）。
+- 验证：本地编译 luau 0.751 得到 `luau` 与 `luau-compile`；`python3 tools/build.py --check` 输出 `BUILD_OK sha256=a91afc96613931b1d16660e5c9c97b66b2a7e651167875077fa94d7000498b99 bytes=329001 sources=11`；`tools/compilecheck.py` 的 -O0/-O1/-O2 三档均 `ok`；`tools/run_layout_test.py` 输出 `layout: rows/order/width OK`；`tools/run_moc_test.py` 输出 `MOC_OK`；`tools/deadscan.py` 输出 `问题 0`；`python3 -m unittest discover -s tools/tests` 47 项中 2 项失败（`test_apiscan` 的循环变量/具名函数遮蔽用例），在 `50f5183` 同样的 2 项也失败。其余 Luau runner（steer / weap / weapon_event / flight / log / fold_gesture）在改前改后均失败，本轮未改它们。
+- 未验证：Delta 真机逐页切换与滚动显示；本环境无设备。
