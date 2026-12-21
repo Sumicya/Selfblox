@@ -301,3 +301,45 @@
 - 根因与改动：页面与分组 Frame 去掉 `AutomaticSize = Enum.AutomaticSize.Y`，菜单 ScrollingFrame 去掉 `AutomaticCanvasSize = Enum.AutomaticSize.Y`；建页时用 `measure` 把每行高度累加到当前分组与页面，`closeGroup`/`closePage` 写死高度到 `Frame.Size` 并记入 `pageHeights`；`show()` 按 `pageHeights` 写页面 `Size` 与 `scroll.CanvasSize`，去掉依赖下一帧重设滚动位置的 `task.spawn` 片段。改前 `src/startup/finalize.luau` 225 行、`src/core.luau` 824 行、`selfblox.lua` 328,388 B；改后 242 行、824 行、`selfblox.lua` 329,001 B（`wc -c`）。
 - 验证：本地编译 luau 0.751 得到 `luau` 与 `luau-compile`；`python3 tools/build.py --check` 输出 `BUILD_OK sha256=a91afc96613931b1d16660e5c9c97b66b2a7e651167875077fa94d7000498b99 bytes=329001 sources=11`；`tools/compilecheck.py` 的 -O0/-O1/-O2 三档均 `ok`；`tools/run_layout_test.py` 输出 `layout: rows/order/width OK`；`tools/run_moc_test.py` 输出 `MOC_OK`；`tools/deadscan.py` 输出 `问题 0`；`python3 -m unittest discover -s tools/tests` 47 项中 2 项失败（`test_apiscan` 的循环变量/具名函数遮蔽用例），在 `50f5183` 同样的 2 项也失败。其余 Luau runner（steer / weap / weapon_event / flight / log / fold_gesture）在改前改后均失败，本轮未改它们。
 - 未验证：Delta 真机逐页切换与滚动显示；本环境无设备。
+
+
+## 2026-12-21：core 源码结构重构（七文件拆分）
+
+状态：四问在实施前登记；实施后补充实际结果，验证范围以实际运行的命令为准。
+
+### 问题边界与事实
+
+1. `src/core.luau` 为 824 行单文件，同时承载服务、配置、作用域与属性补丁、namecall HookManager、UI 控件、功能注册表与上下文组装，定位和审阅不便。
+2. 所有源文件由 `tools/build.py` 按 `src/manifest.json` 顺序字节拼接为单个 chunk。顶层 `local` 数量限制按整个 chunk 计算，因此直接拆文件不会改变变量作用域，也不会改变 bundle 字节；真正改变语义需要函数级重构与更强的执行验证。
+3. `tools/run_fold_gesture_test.py` 直接读取 `src/core.luau` 并提取 `tap` 到 `hum` 之间的手势 helper；`tools/blindspots.json` 有三条 `path` 指向 `src/core.luau`，`deadscan.py` 会校验路径存在。
+
+### 四问
+
+**一、顶尖实践还会补什么？**
+
+- 按职责拆分，一个文件只负责一个关注点，清单顺序即依赖顺序，文件内不再嵌套无关章节。
+- 拆分保持字节一致，用构建校验证明运行时零变化；测试和盲区清单同步指向新路径，不留死引用。
+
+**二、应从哪份原始材料入手？**
+
+- `src/core.luau` 的六个现有分节注释；`src/manifest.json`、`tools/build.py`、`tools/run_fold_gesture_test.py`、`tools/blindspots.json`、`docs/architecture-refactor.md`。
+
+**三、用什么方法和工具？**
+
+- 按现有分节边界切分为七个文件，逐个核对与旧文件拼接后逐字节相等；
+- 更新 manifest、手势测试提取路径、盲区路径与架构文档；
+- 运行 `tools/build.py --check`、`tools/compilecheck.py`、`tools/deadscan.py`、Python 单元测试与可用 Luau 测试，与重构前基线对比。
+
+**四、用什么外部指标证明结果正确？**
+
+- 七个 core 文件按清单顺序拼接与旧 `src/core.luau` 字节相同；`BUILD_OK` 的 sha256 与重构前相同（`a91afc96…`，329001 B）。
+- `compilecheck.py` 三档编译通过；`deadscan.py` 问题 0；未使用工具链的旧失败与基线一致，不新增失败。
+
+### 实施结果
+
+- 已删除 `src/core.luau`，新增 `src/core/base.luau`、`config.luau`、`runtime.luau`、`hooks.luau`、`ui.luau`、`registry.luau`、`context.luau`，manifest 顺序与旧分节一致。
+- `tools/run_fold_gesture_test.py` 与 `tools/fold_gesture_test.lua` 注释改指 `src/core/runtime.luau`；盲区三条路径分别改指 `registry.luau`、`hooks.luau`、`ui.luau`。
+- `docs/architecture-refactor.md` 更新 core 文件职责清单。
+- 追加拆分武器子系统：`src/features/plane_weapons.luau` 定义 `installPlaneWeapons(P)`，`P` 显式传入武器段用到的 18 个外层依赖（F/W/Http/RS/clock/delay/feature/fmt/logFns/me/ncAdd/ncDel/on/ownTbl/planes/say/spawn/toast）；函数返回 `weapStatus`，由 `plane.luau` 在飞机页注册完成后赋值，注册顺序不变。武器段函数体原样保留，仅去掉 17 个不再使用的飞机页解包别名。飞行增强、燃油与 Damage 保护仍留在 `plane.luau`。
+- 工具同步：`tools/run_weap_test.py`、`tools/weapon_event_test.py` 改读 `plane_weapons.luau` 并把结构断言改为检查飞机页调用与 manifest 顺序。
+- 最终产物 `selfblox.lua` 329362 B，sha256 `6f576314…`；`compilecheck.py` 三档通过，`deadscan.py` 问题 0；`run_moc_test.py`、`run_layout_test.py` 通过，其余 Luau 测试输出与重构前基线一致（旧失败未修）。

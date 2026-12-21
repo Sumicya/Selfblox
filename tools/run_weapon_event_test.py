@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""从 plane.luau 提取真实武器事件 helper，运行纯逻辑回归。"""
+"""从 plane_weapons.luau 提取真实武器事件 helper，运行纯逻辑回归。"""
 import argparse
 import os
 import sys
@@ -12,7 +12,7 @@ except ImportError:
     from luau_runner import resolve_executable, run_luau_test, verify_runtime_version
 
 ROOT = Path(__file__).resolve().parents[1]
-SRC = ROOT / "src" / "features" / "plane.luau"
+SRC = ROOT / "src" / "features" / "plane_weapons.luau"
 TPL = ROOT / "tools" / "weapon_event_test.lua"
 MARK = "--@@WEAPON_EVENTS@@"
 
@@ -20,10 +20,10 @@ MARK = "--@@WEAPON_EVENTS@@"
 def between(source, start, end):
     a = source.find(start)
     if a < 0:
-        sys.exit(f"plane.luau 缺少起始标记: {start}")
+        sys.exit(f"plane_weapons.luau 缺少起始标记: {start}")
     b = source.find(end, a + len(start))
     if b < 0:
-        sys.exit(f"plane.luau 缺少结束标记: {end}")
+        sys.exit(f"plane_weapons.luau 缺少结束标记: {end}")
     return source[a:b].strip()
 
 
@@ -45,7 +45,7 @@ def main():
     fire = next((line.strip() for line in lines if line.strip().startswith("local FIRE =")), None)
     wline = next((line.strip() for line in lines if line.strip().startswith("local function wLine(")), None)
     if not fire or not wline:
-        sys.exit("plane.luau 缺少 FIRE / wLine 定义")
+        sys.exit("plane_weapons.luau 缺少 FIRE / wLine 定义")
     helpers = [
         fire,
         wline,

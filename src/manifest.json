@@ -3,17 +3,24 @@
   "output": "selfblox.lua",
   "assembly": "ordered-byte-concatenation",
   "sources": [
-    "src/core.luau",
+    "src/core/base.luau",
+    "src/core/config.luau",
+    "src/core/runtime.luau",
+    "src/core/hooks.luau",
+    "src/core/ui.luau",
+    "src/core/registry.luau",
+    "src/core/context.luau",
     "src/features/movement.luau",
     "src/features/gun.luau",
     "src/features/weapon_status.luau",
     "src/features/vehicles.luau",
     "src/features/drift.luau",
     "src/features/recorder.luau",
+    "src/features/plane_weapons.luau",
     "src/features/plane.luau",
     "src/startup/prelude.luau",
     "src/features/hud.luau",
     "src/startup/finalize.luau"
   ],
-  "note": "Phase B: feature and startup installers receive the explicit shared context C; feature definitions are copied at registration and runtime page/scope state lives in FEATURE_RUNTIME. The root delivery remains a deterministic single-file concatenation."
+  "note": "Phase C: core is split into ordered concern files (base, config, runtime, hooks, ui, registry, context) and the plane weapons subsystem is its own installer file; all sources still concatenate into the same single chunk with the explicit shared context C."
 }

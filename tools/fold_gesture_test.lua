@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
--- 从 core.luau 提取真实标题栏手势状态机，验证点击/拖动互斥。
+-- 从 core/runtime.luau 提取真实标题栏手势状态机，验证点击/拖动互斥。
 local ENUM = {
  UserInputType = { Touch = "Touch", MouseButton1 = "MouseButton1", MouseMovement = "MouseMovement" },
 }

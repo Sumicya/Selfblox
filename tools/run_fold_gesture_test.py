@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""从 core.luau 提取真实标题栏手势状态机并运行回归。"""
+"""从 core/runtime.luau 提取真实标题栏手势状态机并运行回归。"""
 import argparse
 import os
 import sys
@@ -12,7 +12,7 @@ except ImportError:
     from luau_runner import resolve_executable, run_luau_test, verify_runtime_version
 
 ROOT = Path(__file__).resolve().parents[1]
-SRC = ROOT / "src" / "core.luau"
+SRC = ROOT / "src" / "core" / "runtime.luau"
 TPL = ROOT / "tools" / "fold_gesture_test.lua"
 MARK = "--@@FOLD_GESTURE@@"
 
@@ -34,7 +34,7 @@ def main():
     start, end = "local function tap(i)", "local function hum()"
     a, b = source.find(start), source.find(end)
     if a < 0 or b < 0 or b <= a:
-        sys.exit("core.luau 缺少标题栏手势 helper")
+        sys.exit("core/runtime.luau 缺少标题栏手势 helper")
     helpers = source[a:b].strip()
     template = TPL.read_text(encoding="utf-8")
     if template.count(MARK) != 1:

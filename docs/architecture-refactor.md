@@ -1,13 +1,20 @@
 # Selfblox 架构与验收基线
 
-状态：核心重构已落地；静态/编译/目标执行器验收仍需在可用工具链与 Delta 环境完成。当前工作分支：`main`（按用户明确授权继续）。产品约束：单文件 `selfblox.lua`、一次 `loadstring`；不新增运行时依赖、workflow、发布或部署。
+状态：核心重构已落地；core 已按职责拆分（2026-12-21），拼接产物与拆分前字节一致；静态/编译/目标执行器验收仍需在可用工具链与 Delta 环境完成。当前工作分支：`main`（按用户明确授权继续）。产品约束：单文件 `selfblox.lua`、一次 `loadstring`；不新增运行时依赖、workflow、发布或部署。
 
 ## 1. 交付与源码结构
 
 `src/manifest.json` 是唯一拼接顺序，`tools/build.py` 只做确定性字节拼接。根目录 `selfblox.lua` 是生成产物，不直接编辑。运行时不读取 `src/`。
 
-- `src/core.luau`：服务、配置、属性补丁、作用域、namecall HookManager、控件与功能注册表。
-- `src/features/*.luau`：movement、gun、weapon_status、vehicles、drift、recorder、plane、hud 八个安装模块。
+- `src/core/`：按职责拆成七个按序拼接的源文件，拼接后仍是同一个顶层 chunk（共享同一批顶层局部变量，与拆分前字节一致）：
+  - `base.luau`：许可头、`VERSION`、重入卸载、服务与 `ROOT`；
+  - `config.luau`：`_G.SB` / JSON / 默认值的配置读取、校验、迁移与写盘；
+  - `runtime.luau`：`alive`、作用域、任务封装、属性补丁与恢复、触摸手势与角色/格式化 helper；
+  - `hooks.luau`：共享 `__namecall` HookManager；
+  - `ui.luau`：主题、面板、控件与提示；
+  - `registry.luau`：功能区表、`feature{}` 注册、运行态与失败回滚、控件种类 `KIND`；
+  - `context.luau`：显式上下文 `C` 的组装。
+- `src/features/*.luau`：movement、gun、weapon_status、vehicles、drift、recorder、plane、plane_weapons、hud 安装模块。`plane_weapons.luau` 提供 `installPlaneWeapons(P)`，由 `plane.luau` 在飞机页注册完成后以显式依赖表 `P` 调用并接收 `weapStatus` 回调；飞行增强、燃油与 Damage 保护仍在 `plane.luau`，它们与飞机状态共享闭包。
 - `src/startup/prelude.luau` / `finalize.luau`：模块选择、页面构建、调度、诊断、卸载。
 - 每个模块以 `installX(C)` 接收显式上下文；模块声明实际使用的依赖别名。上下文在 core 末尾组装，prelude 再写入 `C.wanted` 供 HUD 与 finalize 使用。没有强行把共享状态拆成大量小文件：plane 模块保留其紧密耦合的飞行状态、燃油和武器诊断逻辑。
 

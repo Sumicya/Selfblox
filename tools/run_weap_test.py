@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""跑飞机页武器段自测，并验证其仍位于 plane 页的预期位置。"""
+"""跑飞机页武器段自测，并验证武器段仍作为独立安装器由飞机页调用。"""
 import argparse
+import json
 import os
 import sys
 from pathlib import Path
@@ -12,39 +13,42 @@ except ImportError:
     from luau_runner import resolve_executable, run_luau_test, verify_runtime_version
 
 ROOT = Path(__file__).resolve().parents[1]
-SRC = ROOT / "src" / "features" / "plane.luau"
+SRC = ROOT / "src" / "features" / "plane_weapons.luau"
+PLANE = ROOT / "src" / "features" / "plane.luau"
+MANIFEST = ROOT / "src" / "manifest.json"
 TPL = ROOT / "tools" / "weap_test.lua"
 MARK = "--@@WEAP@@"
 START = "-- ═════════ 武:"
 END = "-- ═════════ 武 完"
-PAGE = 'feature{ kind = "page", id = "'
+BODY = "\t-- ── 武段主体 ──"
 
 
 def weap_section(text):
-    """武器段的函数体 (不含 do / end 两行), 并核对它在文件里的位置: 必须在飞机页里。"""
+    """武器段的函数体 (不含依赖表头与 return 两行), 并核对飞机页仍以显式上下文调用它。"""
     lines = text.split("\n")
     try:
-        a = next(i for i, l in enumerate(lines) if START in l and l.lstrip().startswith("local function installWeapons()"))
-        b = next(i for i in range(a + 1, len(lines)) if END in lines[i] and lines[i].lstrip().startswith("end"))
+        a = next(i for i, l in enumerate(lines) if START in l and l.startswith("local function installPlaneWeapons(P)"))
+        b = next(i for i in range(a + 1, len(lines)) if END in lines[i] and lines[i].startswith("end"))
+        m = next(i for i in range(a + 1, b) if lines[i] == BODY)
+        r = next(i for i in range(m + 1, b) if lines[i] == "\treturn weapStatus")
     except StopIteration:
-        sys.exit("selfblox.lua 里找不到武器段的起止行 (改了注释的话, 同步改本脚本的 START/END)")
-    if not lines[a].startswith("\t") or lines[a].startswith("\t\t") or not lines[b].startswith("\t") or lines[b].startswith("\t\t"):
-        sys.exit("武器段的起止行应该是飞机段里的一级语句 (一个制表符开头)")
-    if not lines[a + 1].startswith("\t\t"):
-        sys.exit("武器段的函数体应该缩进两级 (在飞机段里面)")
-    prev = next((l for l in reversed(lines[:a]) if PAGE in l), None)
-    nxt = next((l for l in lines[b + 1:] if PAGE in l), None)
-    if prev is None or '"plane"' not in prev:
-        sys.exit("武器段前面最近的页不是飞机页 (plane): 段里的控件会落到别的页上")
-    if nxt is not None:
-        sys.exit("机页应是最后一页")
-    if not any(lines[i].strip() == "installWeapons()" for i in range(b + 1, min(b + 4, len(lines)))):
-        sys.exit("武器段的 end 后面没有 installWeapons(): 段没有装上")
-    if not any("local weapStatus" in l for l in lines[:a]):
-        sys.exit("飞机段里没有 weapStatus 的前向声明 (飞机页状态行用)")
-    if "weapStatus = function" not in "\n".join(lines[a:b]):
+        sys.exit("plane_weapons.luau 里找不到武器段的起止行或主体标记 (改了注释的话, 同步改本脚本的 START/END/BODY)")
+    if r != b - 1:
+        sys.exit("武段主体应以 return weapStatus 结束")
+    body = lines[m + 1:r]
+    if not body or not all(l.startswith("\t\t") for l in body if l.strip()):
+        sys.exit("武器段的函数体应该缩进两级")
+    pressure = PLANE.read_text(encoding="utf-8")
+    if "local weapStatus" not in pressure or "weapStatus = installPlaneWeapons({" not in pressure:
+        sys.exit("plane.luau 里缺少 weapStatus 前向声明或 installPlaneWeapons 调用")
+    if "weapStatus = function" not in "\n".join(body):
         sys.exit("武器段里没有给 weapStatus 赋值")
-    return "\n".join(lines[a + 1:b])
+    sources = json.loads(MANIFEST.read_text(encoding="utf-8"))["sources"]
+    if "src/features/plane_weapons.luau" not in sources or "src/features/plane.luau" not in sources:
+        sys.exit("manifest 缺少 plane_weapons.luau 或 plane.luau")
+    if sources.index("src/features/plane_weapons.luau") > sources.index("src/features/plane.luau"):
+        sys.exit("plane_weapons.luau 必须排在 plane.luau 之前, 飞机页才能在安装时调用它")
+    return "\n".join(body)
 
 
 def main():

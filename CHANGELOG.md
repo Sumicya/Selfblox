@@ -1,5 +1,7 @@
 ## 2026-12-21
 
+- **源码结构重构**：`src/core.luau`（824 行）按职责拆为 `src/core/` 下 `base` / `config` / `runtime` / `hooks` / `ui` / `registry` / `context` 七个源文件，按原分节顺序拼接后与拆分前逐字节相同；`plane.luau`（3238 行）的武器子系统拆为 `src/features/plane_weapons.luau` 的 `installPlaneWeapons(P)`，用显式依赖表接收 18 个外层引用并返回 `weapStatus`，飞机页在注册完成后调用，注册顺序不变，武器段函数体原样保留。`src/manifest.json` 现列 18 个源文件，`selfblox.lua` 重建为 329362 B（sha256 `6f576314...`）。`tools/run_weap_test.py` / `run_weapon_event_test.py` / `run_fold_gesture_test.py` 与盲区清单路径同步指向新文件，`docs/architecture-refactor.md` 更新结构说明。飞行增强、燃油与 Damage 保护仍留在 `plane.luau`（与飞机状态共享闭包）。
+
 - **切页空白根因修复**：页面与分组 Frame 不再依赖 `AutomaticSize = Enum.AutomaticSize.Y`，ScrollingFrame 不再依赖 `AutomaticCanvasSize`。`src/startup/finalize.luau` 建页时按实际排入的行高显式累加页面与分组高度（`measure`），页面/分组关闭时写死 `Size`，`show()` 按 `pageHeights` 显式写 `CanvasSize` 与页面高度后复位滚动。隐藏页上的 AutomaticSize 在可见性切换后不重算的引擎行为不再参与布局。
 - **布局验收**：`tools/run_layout_test.py` 增加断言——页面与分组不带 AutomaticSize、页面高度等于直接子控件高度之和、分组高度等于组内行高之和、`pageHeights` 与结构一致；分组标题断言与新界面一致（无分组标题、无折叠按钮）。
 - **测试运行器修复**：`tools/luau_runner.py` 在提交 `176c5f7` 中版本正则为未闭合字符串并重复了四份 `run_luau_test`，`python3 -m py_compile` 直接 SyntaxError，所有 `tools/run_*_test.py` 无法启动。现恢复单份实现，版本正则允许行尾注释。
