@@ -343,3 +343,53 @@
 - 追加拆分武器子系统：`src/features/plane_weapons.luau` 定义 `installPlaneWeapons(P)`，`P` 显式传入武器段用到的 18 个外层依赖（F/W/Http/RS/clock/delay/feature/fmt/logFns/me/ncAdd/ncDel/on/ownTbl/planes/say/spawn/toast）；函数返回 `weapStatus`，由 `plane.luau` 在飞机页注册完成后赋值，注册顺序不变。武器段函数体原样保留，仅去掉 17 个不再使用的飞机页解包别名。飞行增强、燃油与 Damage 保护仍留在 `plane.luau`。
 - 工具同步：`tools/run_weap_test.py`、`tools/weapon_event_test.py` 改读 `plane_weapons.luau` 并把结构断言改为检查飞机页调用与 manifest 顺序。
 - 最终产物 `selfblox.lua` 329362 B，sha256 `6f576314…`；`compilecheck.py` 三档通过，`deadscan.py` 问题 0；`run_moc_test.py`、`run_layout_test.py` 通过，其余 Luau 测试输出与重构前基线一致（旧失败未修）。
+
+## 2026-12-22：日志界面清单去重与 README 规范结构
+
+状态：四问在改代码前登记；实施与验证结果在本节末尾补写，以实际命令输出为准。
+
+### 问题边界与事实
+
+1. 本轮上传 `Selfblox_log.txt.gz.zip` 实为 gzip（首字节 `1f 8b`），解压后 `Selfblox_log.txt` 13,475,629 B、269,279 行，版本 `26.12.20.3.179`，时间 01:20:39–01:21:13，共 34 秒。
+2. 其中 `-- ui dump` 段 15 份，合计 12,996,652 B，占全文 96.45%。每份是约 1.77 万行、约 0.8 MB 的全量界面清单。
+3. 相邻两份清单的结构差异只有几条到一百多条（击杀条 `KillFeed/Line`、`Line/Word`、`Flow/Word`、`Output/Content` 等增删），但旧实现每轮重写全量清单。原因是 `uiSig` 把整份清单拼成约 0.4 MB 字符串（17,714 个结构键共 385,988 B），任何瞬时 UI 增删都会让签名变化；`DUMP.ui` 只在签名变化时整份输出。
+4. 同一段 34 秒日志里，非 UI 部分共 478,977 B，说明问题集中在界面清单，不是状态行或武器往来。
+5. README 当前 116 行，含模块表、参数表、必要限制等设计说明，不符合规范 §8 的固定结构、30 行上限和「功能表、参数表、设计说明不进 README」。
+
+### 四问
+
+**一、顶尖实践还会补什么？**
+
+- 自动日志记「结构变化」而不是整棵 UI 树：保留首次摘要与逐轮增删，全量清单继续由「写报告」按需输出，证据不丢、体积可控。
+- 结构签名要便宜且稳定：只对排序后的「父/名:类」与重复次数做两个 31 位多项式哈希，避免每秒拼 1 MB 字符串。
+- 变化行数设上限并明写截断数量，不能静默丢证据。
+- README 只留定位与安装/卸载入口，详细模块与参数移到 `docs/usage.md`，保持用户可查。
+
+**二、应从哪份原始材料入手？**
+
+- 本轮上传的 `Selfblox_log.txt`（13,475,629 B）第 9、17788、36203 等 15 处 `-- ui dump` 段。
+- `src/features/movement.luau` 的 `uiProbe`、`uiTxt`、`DUMP.ui`；`src/features/recorder.luau` 的 `logTick` 去重分支。
+- `README.md` 与规范 §8；现有 `docs/architecture-refactor.md`、`tools/moc_test.lua`。
+
+**三、用什么方法和工具？**
+
+- `uiProbe` 扫描后按结构键计数并计算 62 位哈希；`DUMP.ui(true)` 与上次已输出计数比较，只写新增/删除键，最多 120 行，超出写「还有 N 项未列」；`DUMP.ui(false)` 保持全量。
+- 在 `tools/moc_test.lua` 的假游戏里增加可选 PlayerGui 树，覆盖首次摘要、结构不变返回空、增项、减项、写报告全量五条行为。
+- 用 `tools/build.py` 重建 `selfblox.lua`，跑 `tools/compilecheck.py`、`tools/run_moc_test.py`、`tools/deadscan.py`、Python 单元测试，并与改前基线对比。
+- 用同一份日志的 15 份清单按新算法复算输出行数与字节数，作为体积对照；不把复算当 Delta 真机结果。
+
+**四、用什么外部指标证明结果正确？**
+
+- `tools/build.py --check` 输出 `BUILD_OK`；`tools/compilecheck.py` 三档通过；`tools/run_moc_test.py` 输出 `MOC_OK` 且新增 U1–U6 全过；`tools/deadscan.py` 问题 0。
+- 复算 15 份清单：新算法输出约 71 行、约 3.3 KB，旧实现 12,996,652 B；同一 34 秒日志的 UI 段体积下降到千分之一量级。
+- README 行数 ≤30、只有 `# Selfblox` 与四个固定二级标题、末行是规范地址。
+- Delta 真机 34 秒日志体积与新去重行为：本轮无设备，标「未验证」。
+
+### 实施结果（2026-12-22）
+
+- `src/features/movement.luau`：`uiProbe` 扫描后按结构键计数并算 62 位哈希，不再拼整份清单字符串；`DUMP.ui(true)` 输出「摘要 + 相对上次的增删」，上限 120 行，超出明写剩余项数；`DUMP.ui(false)` 保留全量。文件 373 → 423 行。
+- `tools/moc_test.lua`：假游戏增加可选 PlayerGui 树与 `game.PlaceId`，新增 U1–U6；`tools/run_moc_test.py` 输出 `MOC_OK`（41 ok, 0 FAIL）。
+- README：116 → 29 行，固定四个二级标题；原模块表、覆盖参数、必要限制移到 `docs/usage.md`。
+- 验证输出：`BUILD_OK sha256=c2048de7c4e9e12400f89b363b3c9cbce497c6b3b041d917e09ae2c609665f2b bytes=331407 sources=18`；`compilecheck` 的 `-O0/-O1/-O2` 均 `ok`；`run_layout_test.py` 输出 `layout: rows/order/width OK`；`deadscan.py` 输出 `问题 0`；Python unittest 47 项中 2 项旧失败与改前一致。
+- 体积复算：用同一份日志的 15 份清单按新算法（结构键计数差、每轮上限 120 行）复算，输出 71 行、约 3,277 B；旧 UI 段 12,996,652 B。非 UI 部分 478,977 B 不变，同一 34 秒日志预计从 13,475,629 B 降到约 0.48 MB。该数字是离线复算，不是真机新日志。
+- 未验证：Delta 真机日志体积、瞬时 UI 变化下的增删准确性、README 在手机上的渲染。

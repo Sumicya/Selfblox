@@ -942,6 +942,8 @@ local function installMovement(C) -- ═════════ 动: 角色 (�
 	-- 这游戏有自己的跳跃/趴下滑竿, 控制不走 Roblox 那套, 两个官方源又都排除了, 所以要认游戏自己的控件: 每秒认「Position 变过」的子物件当滑块 (26.10.15.6.89 实测没认出: 右半屏 6 个 ImageIcon 只有坐标能分, 是横排图标)。
 	local uiFound, uiSeen, uiInv, uiInvN, uiSent, uiSig, uiDone, uiT = {}, {}, "", 0, nil, "", false, -1e9
 	local uiFull = {} -- 没截断的那份: 日志行有字节护栏, 写报告里没有
+	local UI_DIFF_MAX = 120 -- 自动日志每轮最多列这么多条结构变化; 全量清单走「写报告」
+	local uiCounts, uiLoggedSig, uiLoggedCounts = {}, nil, nil
 	local function halfW() return ((vp and vp.X) or 800) / 2 end
 	-- 滑块相对底座几何中心的偏移, 归一到 -1..1。不认「静止位置」: 那得等松手才知道, 而松手正是分不清的时候
 	local function knobVal(base, knob)
@@ -992,9 +994,25 @@ local function installMovement(C) -- ═════════ 动: 角色 (�
 			end
 		end
 		table.sort(inv) -- pairs/GetDescendants 的顺序不保证, 排一下日志才可复现
-		local sigParts = {}
-		for i, s in ipairs(inv) do sigParts[i] = s:match("^[^@]+") or s end
-		uiSig = `{#inv}:{nFound}:` .. table.concat(sigParts, ";")
+		-- 结构签名只算「父/名:类」和重复次数: 旧实现每秒拼一份约 0.4MB 的整清单字符串, 而且
+		-- 签名跟着全清单走, 击杀条/浮动字一变就把 1.7 万行全量重写。两个 31 位多项式哈希并成 62 位。
+		local counts = {}
+		local h1, h2 = 5381, 52711
+		for _, s in ipairs(inv) do
+			local k = s:match("^[^@]+") or s
+			counts[k] = (counts[k] or 0) + 1
+			for j = 1, #k do
+				local b = string.byte(k, j)
+				h1 = (h1 * 131 + b) % 2147483647
+				h2 = (h2 * 65599 + b) % 2147483647
+			end
+			h1 = (h1 * 131 + 10) % 2147483647
+			h2 = (h2 * 65599 + 10) % 2147483647
+		end
+		h1 = (h1 * 131 + nFound) % 2147483647
+		h2 = (h2 * 65599 + nFound) % 2147483647
+		uiCounts = counts
+		uiSig = string.format("%08x%08x", h1, h2)
 		-- 16KB 是护栏不是筛选: 日志超 S.logmax 就整个重写, 上千物件的清单会把速度样本全冲掉。砍了几个明写出来。
 		local parts, used, cut = {}, 0, 0
 		for i, s in ipairs(inv) do
@@ -1181,6 +1199,39 @@ local function installMovement(C) -- ═════════ 动: 角色 (�
 	feature{ kind = "dump", key = "ui", dump = function(forLog)
 		-- 日志行 16KB 护栏砍掉的那部分在这里补全: 3699 个物件砍掉 3381 个, 等于没列。
 		if #uiFull == 0 then return { "还没扫过界面 (先让「动」页跑一轮再点写报告)" }, (if forLog then "empty" else nil) end
+		if forLog then -- 自动录制只记结构增删: 全量 1.7 万行留给「写报告」, 否则每轮 0.8MB
+			local sig = `{game.PlaceId}:{uiSig}`
+			if uiLoggedSig == sig then return {}, sig end
+			local L = { `-- 界面物件全清单 {uiInvN} 个 (结构签名 {uiSig}; 自动录制只列结构变化, 全量清单用「写报告」)` }
+			if uiLoggedCounts == nil then
+				L[#L + 1] = "  (首次记录, 之后只记增删; 全量清单用「写报告」)"
+			else
+				local add, rem = {}, {}
+				for k, n in pairs(uiCounts) do
+					local d = n - (uiLoggedCounts[k] or 0)
+					if d > 0 then add[#add + 1] = { k, d } end
+				end
+				for k, n in pairs(uiLoggedCounts) do
+					local d = n - (uiCounts[k] or 0)
+					if d > 0 then rem[#rem + 1] = { k, d } end
+				end
+				table.sort(add, function(a, b) return a[1] < b[1] end)
+				table.sort(rem, function(a, b) return a[1] < b[1] end)
+				local shown, hidden = 0, 0
+				local function emit(mark, list)
+					for _, it in ipairs(list) do
+						if shown >= UI_DIFF_MAX then hidden += 1
+						else shown += 1; L[#L + 1] = `  {mark} {it[1]} ×{it[2]}` end
+					end
+				end
+				emit("+", add)
+				emit("-", rem)
+				if hidden > 0 then L[#L + 1] = `  …还有 {hidden} 项变化未列 (上限 {UI_DIFF_MAX} 行, 全量用「写报告」)` end
+				if #add + #rem == 0 then L[#L + 1] = "  (物件数量未变, 仅重复行顺序变化)" end
+			end
+			uiLoggedSig, uiLoggedCounts = sig, uiCounts
+			return L, sig
+		end
 		local L = { `-- 界面物件全清单 {#uiFull} 个 (一个不筛、一个不砍, 按字符串排; 147: 一模一样的合并成一行 ×N)` }
 		local i = 1
 		while i <= #uiFull do
@@ -1189,8 +1240,7 @@ local function installMovement(C) -- ═════════ 动: 角色 (�
 			L[#L + 1] = "  " .. x .. (j - i > 1 and ` ×{j - i}` or "")
 			i = j
 		end
-		-- 录明细时按 PlaceId+滑块有无去重: 避免切换商店/建造子面板就反复重写 1.3 万行 650KB 全清单 (手点写报告仍全吐)
-		return L, (if forLog then `{game.PlaceId}:{uiSig}` else nil)
+		return L
 	end }
 end
 installMovement(C)

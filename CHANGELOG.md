@@ -1,3 +1,11 @@
+## 2026-12-22
+
+- **日志界面清单去重**：`src/features/movement.luau` 的 `uiProbe` 不再把整份清单拼成签名，改为按「父/名:类」计数并计算两个 31 位多项式哈希（62 位十六进制签名）；`DUMP.ui(true)` 自动录制只写摘要与相对上次的增删，最多 120 行，超出明写「还有 N 项未列」；`DUMP.ui(false)`（写报告）仍输出全量。依据本轮 `Selfblox_log.txt`：13,475,629 B、269,279 行、34 秒，其中 15 份 `-- ui dump` 合计 12,996,652 B（96.45%）；同一批清单按新算法复算约 71 行、约 3.3 KB。
+- **回归覆盖**：`tools/moc_test.lua` 增加可选假 PlayerGui 与 U1–U6，覆盖首次摘要、结构不变返回空、增项、减项与写报告全量；`tools/run_moc_test.py` 输出 `MOC_OK`（41 ok）。
+- **README 规范结构**：README 从 116 行改为 29 行，只保留 `# Selfblox` 与 `## 是什么` / `## 从哪下` / `## 怎么装` / `## 怎么删`；模块表、覆盖参数、必要限制移到 `docs/usage.md`；末行保持规范地址。
+- **验证**：`tools/build.py --check` 输出 `BUILD_OK sha256=c2048de7c4e9e12400f89b363b3c9cbce497c6b3b041d917e09ae2c609665f2b bytes=331407 sources=18`（改前 `6f576314…` / 329362 B，`src/features/movement.luau` 373 → 423 行，`selfblox.lua` 5789 → 5839 行）；`tools/compilecheck.py` 三档通过；`tools/run_moc_test.py` `MOC_OK`；`tools/run_layout_test.py` `layout: rows/order/width OK`；`tools/deadscan.py` 问题 0；`python3 -m unittest discover -s tools/tests` 47 项中 2 项旧失败（`test_apiscan`）与改前一致；`run_log_test.py`、`run_flight_test.py`、`run_steer_test.py`、`run_weap_test.py`、`run_weapon_event_test.py`、`run_fold_gesture_test.py` 仍为改前已有失败。VERSION 保持 `26.12.20.3.179`，未出包。
+- **未验证**：Delta 真机 34 秒日志体积与新去重行为；本环境无设备。
+
 ## 2026-12-21
 
 - **源码结构重构**：`src/core.luau`（824 行）按职责拆为 `src/core/` 下 `base` / `config` / `runtime` / `hooks` / `ui` / `registry` / `context` 七个源文件，按原分节顺序拼接后与拆分前逐字节相同；`plane.luau`（3238 行）的武器子系统拆为 `src/features/plane_weapons.luau` 的 `installPlaneWeapons(P)`，用显式依赖表接收 18 个外层引用并返回 `weapStatus`，飞机页在注册完成后调用，注册顺序不变，武器段函数体原样保留。`src/manifest.json` 现列 18 个源文件，`selfblox.lua` 重建为 329362 B（sha256 `6f576314...`）。`tools/run_weap_test.py` / `run_weapon_event_test.py` / `run_fold_gesture_test.py` 与盲区清单路径同步指向新文件，`docs/architecture-refactor.md` 更新结构说明。飞行增强、燃油与 Damage 保护仍留在 `plane.luau`（与飞机状态共享闭包）。

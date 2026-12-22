@@ -106,6 +106,32 @@ local function newGame(o)
 	G.vp = { X = 1000, Y = 600 }
 	G.workspace = { CurrentCamera = { ViewportSize = G.vp, CFrame = cf() }, DescendantAdded = signal(), GetDescendants = function() return {} end }
 	G.me = { Character = c, FindFirstChildOfClass = function() return nil end } -- 没有 PlayerScripts / PlayerGui: 走 MoveDirection 这一路
+	if o.gui then -- 假 PlayerGui: 只给 uiProbe 扫, 不参与控制路径
+		local function gnode(cls, name, parent, x)
+			local g = { ClassName = cls, Name = name, Parent = parent, Visible = true, Active = false,
+				AbsoluteSize = { X = 100, Y = 20 }, AbsolutePosition = { X = x or 0, Y = 0 },
+				Position = { X = { Scale = 0, Offset = 0 }, Y = { Scale = 0, Offset = 0 } }, _kids = {} }
+			function g:IsA(k)
+				if k == "GuiObject" then return self.ClassName ~= "ScreenGui" and self.ClassName ~= "PlayerGui" end
+				return self.ClassName == k
+			end
+			function g:GetChildren() return self._kids end
+			function g:GetDescendants()
+				local out = {}
+				for _, kid in ipairs(self._kids) do
+					out[#out + 1] = kid
+					for _, d in ipairs(kid:GetDescendants()) do out[#out + 1] = d end
+				end
+				return out
+			end
+			if parent then parent._kids[#parent._kids + 1] = g end
+			return g
+		end
+		local pg = gnode("PlayerGui", "PlayerGui")
+		local screen = gnode("ScreenGui", "屏幕", pg)
+		G.gui = { pg = pg, screen = screen, gnode = gnode, button = gnode("TextButton", "按钮", screen, 10), panel = gnode("Frame", "面板", screen, 200) }
+		G.me.FindFirstChildOfClass = function(_, cls) if cls == "PlayerGui" then return pg end; return nil end
+	end
 	G.Lighting = { Ambient = 0, OutdoorAmbient = 0, Brightness = 1, FogEnd = 1000, GlobalShadows = true, FindFirstChildOfClass = function() return nil end }
 	local Enum = { HumanoidStateType = { Jumping = "Jumping" }, ActuatorRelativeTo = { World = "World" }, OrientationAlignmentMode = { OneAttachment = "OneAttachment" }, UserInputType = { Touch = "Touch" } }
 
@@ -147,6 +173,7 @@ local WRAP = table.concat({
 	"return function(P)",
 	"local C = P",
 	"local workspace, Enum, Color3, os = P.workspace, P.Enum, P.Color3, P.os",
+	"local game = P.game",
 	"local Vector3, CFrame, Vector2 = P.Vector3, P.CFrame, P.Vector2",
 	MOC,
 	"end",
@@ -171,7 +198,7 @@ local function newCase(o)
 		F = F, S = S, W = WUI, feature = feature, on = function(sig, fn) sig:Connect(fn) end,
 		mk = function(cls, props, parent) local i = { ClassName = cls, Parent = parent }; for k, v in pairs(props or {}) do i[k] = v end; return i end,
 		hum = function() return G.h end, root = function() return G.r end, flat = flat,
-		me = G.me, workspace = G.workspace, vp = G.vp, ownGui = function() return false end, ROOT = nil,
+		game = { PlaceId = 123 }, me = G.me, workspace = G.workspace, vp = G.vp, ownGui = function() return false end, ROOT = nil,
 		Lighting = G.Lighting, UIS = G.UIS, RunService = G.RS, Enum = Enum,
 		Color3 = { fromRGB = function() return { R = 0, G = 0, B = 0 } end }, os = { clock = function() return G.t end },
 		Vector3 = Vector3, CFrame = CFrame, Vector2 = Vector2,
@@ -443,6 +470,30 @@ do
 	C.G.gamePush = true; C.frame(30)
 	check("X3 没信号时按旧路走: 游戏推就跟着推", near(C.G.moved(p0), SPD * 0.5, 0.5), d2(C.G.moved(p0)))
 	check("X4 信息行照出", C.info():find("指=有(0)", 1, true) ~= nil, C.info():sub(1, 60))
+end
+
+section("U 界面清单: 自动日志只记结构增删, 全量留给写报告")
+do
+	local C = newCase({ gui = true })
+	C.frame(2)
+	C.info() -- 触发 uiProbe
+	local e
+	for _, f in ipairs(C.FEATS) do if f.kind == "dump" and f.key == "ui" then e = f end end
+	check("U1 界面 dump 已注册", e ~= nil)
+	local l1, s1 = e.dump(true)
+	check("U2 首次自动 dump: 只写摘要, 不写全量", e ~= nil and #l1 <= 3 and l1[1]:find("自动录制只列结构变化", 1, true) ~= nil and s1 ~= nil, #l1)
+	local l2, s2 = e.dump(true)
+	check("U3 结构不变: 自动 dump 返回空", #l2 == 0 and s2 == s1)
+	C.G.gui.gnode("TextLabel", "新提示", C.G.gui.screen, 30)
+	C.frame(61); C.info()
+	local txt3 = table.concat(e.dump(true), "\n")
+	check("U4 结构变化: 只列 + 增项", txt3:find("+ 屏幕/新提示:TextLabel ×1", 1, true) ~= nil and not txt3:find("屏幕/按钮:TextButton", 1, true), txt3:sub(1, 120))
+	table.remove(C.G.gui.screen._kids, 1)
+	C.frame(61); C.info()
+	local txt4 = table.concat(e.dump(true), "\n")
+	check("U5 删除物件: 只列 - 减项", txt4:find("- 屏幕/按钮:TextButton ×1", 1, true) ~= nil, txt4:sub(1, 120))
+	local full = e.dump(false)
+	check("U6 写报告仍给全量清单", #full >= 3 and table.concat(full, "\n"):find("屏幕/面板:Frame", 1, true) ~= nil, #full)
 end
 
 print(string.format("moc self-test: %d ok, %d FAIL", okN, failN))
