@@ -3954,6 +3954,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	--   油量在各油箱表里 (liquid / liquidCapacity / oxidiser / oxidiserCapacity); 存档里 tanks.<名> = {余量, 氧化剂}, 容量只在表里, 余量舍到两位小数 (按值对号要 ±0.005)。
 	--   所以: 加速/减速写速度向量和气动表.speed, 并且直接挪位置 —— 135 真机主人反馈「加减速没效果」: 速度是模拟器每帧算出来的, 写进去就被盖掉, 位置才是飞机真在的地方; 左右移沿右翼方向挪位置; 翻滚写姿态和气动表.bank (坡度按实测校准); 响应放大 omega 和 p q r 的帧间增量; 油箱按结构认 (同时有 liquid 和 liquidCapacity), 各自钉到自己的容量。
 	local snap, liveT, cands, liveOf, candsAt = nil, {}, nil, {}, 0 -- 存档带出去的表 / 验过「值自己会动」的活表 / 还没验的候选 / 活表去重 / 候选找到的时刻
+	local guardWake -- 不损坏: 飞行存档到达时让保护 tick 立即跑一次 (下面 installGuard 里赋值)
 	local fuel = {} -- 钉住的油箱余量: { t 表, k 键, n 名字, g 目标, tank 存档里的油箱名, kind liquid/oxidiser/g/k }
 	local notes = {} -- 认领结果: 下一次 dump 打出来就清
 	local scanN, lastFind, fails, wrV, wrS, wrR, wrB, wrA, wrP, wrF = 0, -1e9, 0, 0, 0, 0, 0, 0, 0, 0 -- 写计数: 速 / 气 / 姿 / 坡 / 角 / 移(位置) / 油
@@ -3972,6 +3973,8 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	local held = setmetatable({}, { __mode = "k" }) -- 143: 真·不扣油接管中的表 → { [键] = 值 }
 	local heldMeta = setmetatable({}, { __mode = "k" }) -- 只撤销仍由本模块持有的元表, 不覆盖游戏后续安装的元表
 	local TANK_STEP, TANK_BUDGET, TANK_EVERY, TANK_RETRY = 4096, 0.001, 180, 15 -- GC 候选扫描每帧最多约 1ms; 常规重扫 180 秒, 认领缺失时最多每 15 秒补扫
+	local FUEL_BAND_RATIO, FUEL_BAND_MIN = 0.005, 0.05 -- 补满死区: 最多低于容量 0.5% + 0.05, 避免每帧写回同一滴油
+	local function tankBand(cap) return math.min(cap * 0.5, math.max(FUEL_BAND_MIN, cap * FUEL_BAND_RATIO)) end
 	ownTbl[tankC], ownTbl[tankR], ownTbl[held] = true, true, true
 	ownTbl[FMKEYS], ownTbl[liveT], ownTbl[liveOf] = true, true, true
 	local function near(a, b) return math.abs(a - b) <= 1e-6 * (1 + math.abs(b)) end -- 活表里的数可能是 float32 来的, 不能只认全等
@@ -4187,7 +4190,11 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		return h and h[k] or nil
 	end
 	local function claimTanks(s) -- 名称/登记关系只做辅助; 存档数值必须先匹配, 防止 GC 中其他飞机同名油箱串线
-		local hits, choices, owners, regNames, regLinked, rejected = 0, {}, {}, {}, {}, 0
+		local hits, choices, owners, regNames, regLinked, rejected, softHits = 0, {}, {}, {}, {}, 0, 0
+		local prev = {}
+		for _, e in ipairs(fuel) do
+			if e.kind == "liquid" and type(e.tank) == "string" and prev[e.tank] == nil then prev[e.tank] = e end
+		end
 		local function valueMatches(value, savedValue)
 			if type(value) ~= "number" or type(savedValue) ~= "number" then return false end
 			-- 存档液量按两位小数序列化; 只容许舍入误差, 不用容量百分比放宽身份匹配。
@@ -4201,6 +4208,34 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				if not set then set = {}; regNames[name] = set end
 				set[t], regLinked[t] = true, true
 			end
+		end
+		local function softFull(name, savedValue, savedOx)
+			local pe = prev[name]
+			if not pe or type(savedValue) ~= "number" then return nil end
+			local found
+			for o in pairs(tankC) do
+				if not (table.isfrozen and table.isfrozen(o)) then
+					local keyHit, regHit = rawget(o, "key") == name, regNames[name] and regNames[name][o]
+					if keyHit or regHit then
+						local lc, lq = tget(o, "liquidCapacity"), tget(o, "liquid")
+						if type(lc) == "number" and lc > 0 and type(lq) == "number" and math.abs(lc - pe.g) <= 1e-6 * (1 + math.abs(pe.g)) then
+							local band = tankBand(lc)
+							local fullLiquid = lq >= lc - band and savedValue >= lc - band
+							local fullOx = true
+							if type(savedOx) == "number" and savedOx > 0 then
+								local oc, oq = tget(o, "oxidiserCapacity"), tget(o, "oxidiser")
+								local ob = type(oc) == "number" and oc > 0 and tankBand(oc) or nil
+								fullOx = type(ob) == "number" and type(oq) == "number" and oq >= oc - ob and savedOx >= oc - ob
+							end
+							if fullLiquid and fullOx then
+								if found then return nil end -- 多个同名/同容量候选: 不猜
+								found = o
+							end
+						end
+					end
+				end
+			end
+			return found
 		end
 		for name, saved in pairs(s.tanks) do
 			if type(saved) == "table" and type(saved[1]) == "number" then
@@ -4228,6 +4263,10 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				if #exactLinked > 0 then matches = exactLinked
 				elseif #exactReg > 0 then matches = exactReg
 				elseif #exact > 0 then matches = exact end
+				if #matches == 0 then
+					local soft = softFull(name, saved[1], saved[2])
+					if soft then matches = { soft }; softHits += 1 end
+				end
 				if #matches == 1 then choices[name] = matches[1]; owners[matches[1]] = (owners[matches[1]] or 0) + 1 end
 			end
 		end
@@ -4290,6 +4329,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			end
 		end
 		if rejected > 0 and #notes < 20 then notes[#notes + 1] = `存档认领: 拒绝 {rejected} 个名称/登记相符但油量不符的候选` end
+		if softHits > 0 and #notes < 20 then notes[#notes + 1] = `存档认领: 接受 {softHits} 个满油漂移的旧油箱` end
 		tankHits += hits
 		return hits
 	end
@@ -4579,6 +4619,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			local s = c and c.state
 			if not isState(s) then return end
 			snap = s
+			if F.pguard and s.airborne and guardWake then pcall(guardWake) end
 			if #liveT > 0 then -- 存档这一刻跟存档对不上的活表: 换飞机 / 重生过了, 丢掉, 下次存档重找
 				local n, sv = 0, math.sqrt(s.vx * s.vx + s.vy * s.vy + s.vz * s.vz)
 				for i = #liveT, 1, -1 do
@@ -4674,7 +4715,6 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		return true
 	end
 	local fuelWriteFail = 0 -- 单个油箱字段不可写/写后未生效: 记数并隔离, 不能让整轮飞行增强中断
-	local FUEL_BAND_RATIO, FUEL_BAND_MIN = 0.005, 0.05 -- 补满死区: 最多低于容量 0.5% + 0.05, 避免每帧写回同一滴油
 	local fuelNear = 0 -- 在死区内、没有写回的帧数 (状态行用来说明省了多少写)
 	local function fuelWrite(e, target)
 		local ok = pcall(function() e.t[e.k] = target end)
@@ -4685,9 +4725,11 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		return true
 	end
 	local function fuelTick()
+		if #fuel == 0 then return end
+		local hold = F.pfuelHold
 		for i = #fuel, 1, -1 do
 			local e = fuel[i]
-			local h = held[e.t]
+			local h = hold and held[e.t] or nil
 			if h and heldMeta[e.t] ~= getmetatable(e.t) then -- 游戏换了元表: 先保留 rawset 的新值, 再撤销旧接管, 不覆盖外部元表
 				for k in pairs(h) do local rv = rawget(e.t, k); if rv ~= nil then h[k] = rv end end
 				holdOff(e.t)
@@ -4710,9 +4752,8 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				table.remove(fuel, i)
 				tankStale, tankRetryAt = true, -1e9 -- 字段被换掉/暂时不可读: 触发分帧重扫, 不把丢失油箱静默留到 180 秒后
 			else
-				local band = math.max(FUEL_BAND_MIN, e.g * FUEL_BAND_RATIO)
-				if band > e.g * 0.5 then band = e.g * 0.5 end
-				if F.pfuelHold then
+				local band = tankBand(e.g)
+				if hold then
 					local current = held[e.t]
 					if not (current and current[e.k] ~= nil) then
 						if v < e.g - band then fuelWrite(e, e.g) else fuelNear += 1 end -- 接管失败时才逐帧回填, 同样走死区
@@ -5018,6 +5059,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		-- 不拦的: 名字带 crash / wreck / touch 的 (游戏自己的坠毁流程, 拦了会卡在「已判坠毁但没变残骸」) —— 撞地还是会坠毁。装了哪些函数、拦下 / 放行了哪些调用, 记在 dump 的「飞机不损坏」那几行里。
 		-- (单独一个函数: 飞机段这一个块里的局部变量已顶到 Luau 的 200 个上限, 再加就编不过)
 		local gHooks, gNotes, gSeen, gSeenP, gBlocked, gPassed, gParts, gAt, gWrapped, gSeenK, gStoreN, gOff = {}, {}, {}, {}, 0, 0, setmetatable({}, { __mode = "k" }), -1e9, setmetatable({}, { __mode = "k" }), {}, 0, 0
+		guardWake = function() if F.pguard then gAt = -1e9 end end
 		local gModule, gModuleTable
 		ownTbl[gHooks], ownTbl[gNotes], ownTbl[gSeen], ownTbl[gSeenP], ownTbl[gWrapped], ownTbl[gSeenK] = true, true, true, true, true, true
 		local function gNote(s) if #gNotes < 40 then gNotes[#gNotes + 1] = s end end
@@ -5047,18 +5089,23 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		local function clo(f) return newcclosure and newcclosure(f) or f end
 		local function which(a) -- 这个零件是谁的: 1 = 我飞机上的, 0 = 别人飞机上的, nil = 不在任何飞机上 / 查不了
 			if typeof(a) ~= "Instance" then return nil end
+			if gSeenK["@whichVer"] ~= scanVer then table.clear(gSeenK); gSeenK["@whichVer"] = scanVer end
+			if gSeenK[a] ~= nil then if gSeenK[a] == -1 then return nil else return gSeenK[a] end end
 			for _, p in ipairs(planes) do
 				local m = p.model
 				if typeof(m) == "Instance" then
 					local ok, d = pcall(a.IsDescendantOf, a, m)
-					if ok and d then return p.mine == true and 1 or 0 end
+					if ok and d then gSeenK[a] = p.mine == true and 1 or 0; return gSeenK[a] end
 				end
 			end
-			local ok, pb = pcall(workspace.FindFirstChild, workspace, "PlaneBuilderPlane") -- scan() 还没跑到: 自机的零件也算我的
-			if ok and typeof(pb) == "Instance" then
-				local ok2, d = pcall(a.IsDescendantOf, a, pb)
-				if ok2 and d then return 1 end
+			if type(workspace.FindFirstChild) == "function" then
+				local ok, pb = pcall(workspace.FindFirstChild, workspace, "PlaneBuilderPlane") -- scan() 还没跑到: 自机的零件也算我的
+				if ok and typeof(pb) == "Instance" then
+					local ok2, d = pcall(a.IsDescendantOf, a, pb)
+					if ok2 and d then gSeenK[a] = 1; return 1 end
+				end
 			end
+			gSeenK[a] = -1
 			return nil
 		end
 		local function keysOf(t) -- 表的键名 (最多 14 个), 给备注看游戏传进来的是什么
@@ -5159,7 +5206,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				pcall(function() if e.t[e.k] == e.h then e.t[e.k] = e.f end end)
 				if e.hk then pcall(hookfunction, e.f, e.o) end
 			end
-			table.clear(gHooks); table.clear(gWrapped)
+			table.clear(gHooks); table.clear(gWrapped); table.clear(gSeenK)
 			gModule, gModuleTable = nil, nil
 		end
 		local function install()

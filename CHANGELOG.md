@@ -1,5 +1,9 @@
 ## 2026-12-25
 
+- **飞机功能第四轮（无限油漂移认领 / 不损坏开销）**：`src/features/plane.luau` 的 `claimTanks` 增加「满油漂移」回退——只在存档油箱名与当前钉子同名、容量一致、当前和存档液量都在 `tankBand` 死区内、候选唯一时，保留旧钉子；不满足或候选不唯一时不宽松接受，避免敌机同名油箱串线。`fuelTick` 在无钉子时直接返回，并在不扣油关闭时跳过元表/接管检查；`tankBand` 抽成统一函数。`which` 复用 `gSeenK` 缓存实例归属（不新增局部变量，避免 Luau 200 局部上限），`scanVer` 变化时清空；`airborne=true` 的飞行存档到达时把保护 tick 提前到当前帧。依据 2026-12-25 `Selfblox_log.txt`：第三会话 09:21:38 `活表=0张 / 钉0`，油箱表 188 张认 1051，存档 `wing:1={48580.55,127766.85}`，相邻备注「拒绝 27/28/31 个名称/登记相符但油量不符的候选」；这不是显示问题，而是补油停止。
+- **回归覆盖**：`tools/flight_test.lua` 新增 A17（满油漂移仍保留 13 颗钉子并继续写油）与 A18（不再满油不宽松接受）；`run_flight_test` 中 A17/A18 通过，A–D 既有通过，E 段仍与干净基线一样停在 `planeLines` 的 nil 调用，T 段未执行。
+- **验证**：`tools/build.py --check` 输出 `BUILD_OK sha256=154993d85b8aa8a65762d67fa11aacdc5def5fbe92de3a3c127600e0b779f9d3 bytes=337064 sources=18`；`compilecheck.py` 三档通过；`deadscan.py` 问题 0；`run_log_test.py` 35 ok、`run_layout_test.py` OK、`run_moc_test.py` 43 ok、`run_plane_log_test.py` 10 ok。`run_weap_test` / `run_weapon_event_test` / `run_steer_test` / `run_fold_gesture_test` 的失败与干净基线一致；未新增依赖、工作流、版本号或部署。
+- **未验证**：Delta 真机下一份日志的 `钉` 是否在 `airborne=true` 的存档漂移下保持非零；不损坏缓存的实际帧耗时；无限武器仍无运行时证据。
 - **日志写入模式**：「志」页新增「日志写入」循环钮，默认「覆盖」；「追加」保留旧 `Selfblox_log.txt` 与旧切片/备份，在末尾追加新会话头，仍受 25MB 切片限制；「覆盖」保持原有重置与清理。写报告仍覆盖 `selfblox_dump.txt`。切换钮从下一轮录制按新模式重新开始。依据新日志：3,631,780 B、40,338 行、413 轮、单条会话头，覆盖会丢失上一轮；本地 log 自测 35 ok。
 - **自动日志第二轮去重**：`src/features/plane.luau` 新增 `logFmt`，`[GAME]` 界面读数与 `[AIM]` 方向标志候选首次给全量，之后按「路径:类」只写 `+` 新增、`~` 变化、`-` 删除，单块上限 60/40 行，超出写「还有 N 项变化未列」；`[AIM-CAM]` 仍每轮输出；写报告路径保持全量。依据本轮 `Selfblox_log.zip`：5,390,354 B、40,752 行；`[AIM]` 18,450 行 3,000,022 B，`[GAME]` 4,050 行 381,788 B。
 - **状态行**：`src/features/movement.luau` 的 `uiTxt` 不再内嵌最多 16KB 的界面清单与「清单同上」状态，只留件数、62 位结构签名和「全量清单用写报告」；物件名里的换行/控制字节转成 `\xNN`，日志按行可解析。`uiInv`、16KB 截断与重复计数随之删除。

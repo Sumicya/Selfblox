@@ -620,6 +620,32 @@ do
 	Cc.save(); Cc.run(2); Cc.save(); Cc.run(2); Cc.save(); Cc.run(2)
 	local sc = Cc.stat()
 	check("A16 每次存档都认一遍 (不退回 30 秒 / 2 分钟), 钉子不重复", sc.scans == 0 and sc.pins == 13 and Cc.has("认39"), `扫描 {sc.scans} 钉 {sc.pins}`)
+
+	-- 真机 09:21:38: 存档油量与当前满油油箱差几十, 旧逻辑把钉子全释放, 补油停止.
+	-- 只有同名、同容量、当前和存档液量都在满油死区, 且候选唯一时, 才接受漂移.
+	local Cd = newCase({ throttle = 0 })
+	Cd.setToggle("pfuel", true)
+	Cd.save(); Cd.run(2)
+	local before = Cd.stat().pins
+	local cap1 = Cd.W.tanks["wing:1"].liquidCapacity
+	Cd.W.tanks["wing:1"].liquid = cap1
+	local stale = Cd.W.saveState()
+	stale.tanks["wing:1"][1] = cap1 - fuelBand(cap1) * 0.5
+	Cd.invoke("flight", "save", { state = stale, plane = "Trainer copy 2", slot = 12 })
+	Cd.run(2)
+	local after, afterL = Cd.stat()
+	check("A17 满油存档漂移仍保留旧钉子并继续补油", before == 13 and after.pins == 13 and after.wrF > 0 and Cd.hasIn(afterL, "接受 1 个满油漂移的旧油箱"), `前 {before} 后 {after.pins} 油 {after.wrF}`)
+	local Ce = newCase({ throttle = 0 })
+	Ce.setToggle("pfuel", true)
+	Ce.save(); Ce.run(2)
+	local before2 = Ce.stat().pins
+	local cap2 = Ce.W.tanks["wing:1"].liquidCapacity
+	Ce.W.tanks["wing:1"].liquid = cap2
+	local low = Ce.W.saveState()
+	low.tanks["wing:1"][1] = cap2 - 1000
+	Ce.invoke("flight", "save", { state = low, plane = "Trainer copy 2", slot = 12 })
+	Ce.run(2)
+	check("A18 不再满油的存档漂移不得宽松接受", before2 == 13 and Ce.stat().pins < before2, `前 {before2} 后 {Ce.stat().pins}`)
 end
 
 do
