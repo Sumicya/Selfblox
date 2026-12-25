@@ -613,7 +613,7 @@ do
 	local w2 = Cb.stat().wrF
 	Cb.run(2)
 	local w3 = Cb.stat().wrF
-	check("A15 补满死区: 油量在容量附近时不逐帧写, 掉出死区才恢复写", w1 > 0 and w2 == w1 and w3 > w2, `{w1} → {w2} → {w3}`)
+	check("A15 补满模式把油贴住容量 (0.02% 内, 保证 HUD 绿色), 不是停在死区", w1 > 0 and w2 > w1 and w3 > w2, `{w1} → {w2} → {w3}`)
 	-- 空油箱 / 没认上的油箱: 不退避, 每次存档都再认一遍
 	local Cc = newCase({ throttle = 1 })
 	Cc.setToggle("pfuel", true)
@@ -646,6 +646,19 @@ do
 	Ce.invoke("flight", "save", { state = low, plane = "Trainer copy 2", slot = 12 })
 	Ce.run(2)
 	check("A18 不再满油的存档漂移不得宽松接受", before2 == 13 and Ce.stat().pins < before2, `前 {before2} 后 {Ce.stat().pins}`)
+	-- RCS/mono: wing:3/wing:4 是推进剂油箱; 只有 key 同名, 油量非满或为 0, 旧逻辑不认.
+	local Cf = newCase({ throttle = 1, tanks = {
+		["wing:5"] = { key = "wing:5", liquid = 208, liquidCapacity = 216.8564, oxidiser = 0, oxidiserCapacity = 0, mixture = 0, system = "mono", auto = false, spread = 1 },
+		["wing:6"] = { key = "wing:6", liquid = 0, liquidCapacity = 100, oxidiser = 0, oxidiserCapacity = 0, mixture = 0, system = "mono", auto = false, spread = 1 },
+	} })
+	Cf.setToggle("pfuel", true)
+	local rcs = Cf.W.saveState()
+	rcs.tanks["wing:5"][1] = 210.89 -- 当前 208, 存档 210.89: 非满漂移; 旧逻辑会拒绝
+	Cf.invoke("flight", "save", { state = rcs, plane = "Trainer copy 2", slot = 12 })
+	Cf.run(2)
+	local rst, rL = Cf.stat()
+	check("A19 mono/RCS 非满油箱按 key 认领并补满", rst.pins >= 2 and near(Cf.W.tanks["wing:5"].liquid, 216.8564, 0.1) and Cf.hasIn(rL, "按 key 认领"), `钉 {rst.pins} wing:5 {d2(Cf.W.tanks["wing:5"].liquid)}`)
+	check("A20 空 mono/RCS 油箱也按 key 认领并补满", near(Cf.W.tanks["wing:6"].liquid, 100, 0.1), `wing:6 {d2(Cf.W.tanks["wing:6"].liquid)}`)
 end
 
 do

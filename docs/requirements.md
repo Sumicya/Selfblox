@@ -693,3 +693,40 @@ PY
 ### 实施边界
 
 - 只优化当前飞机的满油漂移认领、无钉子快路径和不损坏归属缓存/唤醒；不改变油箱容量、存档数值精度、敌机隔离、Damage 放行规则、坠毁流程、CanQuery 语义、武器逻辑、日志格式、版本号、依赖和工作流。
+
+## 2026-12-25：RCS/mono 油箱与满油绿色
+
+### 观测事实
+
+- 新 `Selfblox_log.zip`：3,442,663 B、33,437 行，4 个「追加模式: 保留旧日志」会话头；`logwrite=append` 正常。
+- 第一段飞行存档 `tanks.wing:3={1=210.89,2=0}`，同时 `tanks.wing:1={1=48432.58,2=127377.69}`；第 3 段变成 `tanks.wing:4={1=0,2=0}`。两架的设计都把 `wings[*].tank.fuel` 标成 `mono`，但 `钉` 行只有 `wing:1` / `section:4`，没有 `wing:3` / `wing:4`。
+- `活表=0张`、`写 姿0 角0`、`位移速率 0`，说明当前飞行增强没有在写姿态；HUD 同时显示 `RCS off`，并出现 `RIPPED OFF` / `Wreck` / `kill ... how=crash`。
+- 最新一段 `airborne=true` 的存档里，坡度从 -78° 摆到 111°、-118°、166°、114°，角速度 y 轴到 -28 rad/s，随后自机变成残骸。这是高空 RCS/气动控制失能的形态，不是 `fuelTick` 的油量写入。
+
+### 四问
+
+**一、顶尖实践还会补什么？**
+
+- 非满和空油箱不能只靠精确油量匹配；在 key/登记关系唯一时可按名字认领，否则 RCS/mono 推进剂永远不补。
+- “补满”不能停在 0.5% 死区，必须贴近容量，才能让游戏 HUD 的满油/绿色状态成立。
+- 日志要能直接验证：下一份日志的 `钉` 行应出现 `wing:3`/`wing:4`，且 `RCS off` 必须由玩家开启后才谈控制。
+
+**二、应从哪份原始材料入手？**
+
+- 新 `Selfblox_log.txt` 的 `tanks.wing:3`、`tanks.wing:4`、`钉[...]`、`存档`、`RCS off`、`RIPPED OFF`、`Wreck`、`kill ... crash`；设计 JSON 的 `wings[*].tank.fuel=mono`、`radials[*].kind=rcs`、`parts.fin=false`、`parts.tailplane=false`。
+
+**三、用什么方法和工具？**
+
+- `claimTanks` 增加 `keyClaim`：只按 key/登记关系，要求候选唯一、容量大于 0、存档量不超过容量、当前量不超过存档量 + 2% 容量；登记优先于纯 key，重复候选不猜。
+- `fuelTick` 的 fill 分支用 `fullEps = max(0.02, 容量×0.0002)`，低于它才写回容量；hold 分支仍用原死区。
+- 新增 flight A19/A20（非满 mono、空 mono）；运行 `run_flight_test`、build/compile/deadscan/layout/moc/plane_log 并复验 raw。
+
+**四、用什么外部指标证明结果正确？**
+
+- A19：`wing:5` 当前 208、存档 210.89、容量 216.8564，仍认领并补到 216.79；A20：空 `wing:6` 补到 99.97。
+- 下一份真机日志的 `钉` 行出现 RCS/mono 油箱，且 `活表=0` 时不再因存档漂移归零。
+- 控制问题只写观测：RCS off + 高空稀薄空气 + mono 空；不把 `fuelTick` 当姿态写入源。
+
+### 实施边界
+
+- 只改油箱认领/补满和对应测试；不改飞机模型、尾翼、RCS 开关、飞行姿态写入、Damage 放行、日志格式、版本号、依赖或工作流。RCS 开启仍由玩家在游戏内操作。

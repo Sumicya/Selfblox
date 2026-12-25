@@ -334,8 +334,9 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	local held = setmetatable({}, { __mode = "k" }) -- 143: 真·不扣油接管中的表 → { [键] = 值 }
 	local heldMeta = setmetatable({}, { __mode = "k" }) -- 只撤销仍由本模块持有的元表, 不覆盖游戏后续安装的元表
 	local TANK_STEP, TANK_BUDGET, TANK_EVERY, TANK_RETRY = 4096, 0.001, 180, 15 -- GC 候选扫描每帧最多约 1ms; 常规重扫 180 秒, 认领缺失时最多每 15 秒补扫
-	local FUEL_BAND_RATIO, FUEL_BAND_MIN = 0.005, 0.05 -- 补满死区: 最多低于容量 0.5% + 0.05, 避免每帧写回同一滴油
+	local FUEL_BAND_RATIO, FUEL_BAND_MIN = 0.005, 0.05 -- 不扣油回填死区: 最多低于容量 0.5% + 0.05, 避免每帧写回同一滴油
 	local function tankBand(cap) return math.min(cap * 0.5, math.max(FUEL_BAND_MIN, cap * FUEL_BAND_RATIO)) end
+	local function fullEps(cap) return math.max(0.02, cap * 0.0002) end -- 补满模式只容 0.02%; 低于它时游戏 HUD 不再算满/绿色
 	ownTbl[tankC], ownTbl[tankR], ownTbl[held] = true, true, true
 	ownTbl[FMKEYS], ownTbl[liveT], ownTbl[liveOf] = true, true, true
 	local function near(a, b) return math.abs(a - b) <= 1e-6 * (1 + math.abs(b)) end -- 活表里的数可能是 float32 来的, 不能只认全等
@@ -551,7 +552,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		return h and h[k] or nil
 	end
 	local function claimTanks(s) -- 名称/登记关系只做辅助; 存档数值必须先匹配, 防止 GC 中其他飞机同名油箱串线
-		local hits, choices, owners, regNames, regLinked, rejected, softHits = 0, {}, {}, {}, {}, 0, 0
+		local hits, choices, owners, regNames, regLinked, rejected, softHits, keyHits = 0, {}, {}, {}, {}, 0, 0, 0
 		local prev = {}
 		for _, e in ipairs(fuel) do
 			if e.kind == "liquid" and type(e.tank) == "string" and prev[e.tank] == nil then prev[e.tank] = e end
@@ -569,6 +570,32 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				if not set then set = {}; regNames[name] = set end
 				set[t], regLinked[t] = true, true
 			end
+		end
+		local function keyClaim(name, savedValue, savedOx) -- 非满/空油箱: 只按 key/登记关系，且必须唯一
+			local found, best, bestN = nil, 4, 0
+			for o in pairs(tankC) do
+				if not (table.isfrozen and table.isfrozen(o)) then
+					local keyHit, regHit = rawget(o, "key") == name, regNames[name] and regNames[name][o]
+					local lc, lq = tget(o, "liquidCapacity"), tget(o, "liquid")
+					if (keyHit or regHit) and type(lc) == "number" and lc > 0 and type(lq) == "number" then
+						local slack = math.max(0.05, lc * 0.02)
+						local amountOk = type(savedValue) == "number" and savedValue >= 0
+						local capOk = amountOk and savedValue <= lc + 1e-6 * (1 + lc)
+						local nowOk = amountOk and lq <= savedValue + slack
+						local oxOk = true
+						if type(savedOx) == "number" and savedOx > 0 then
+							local oc, oq = tget(o, "oxidiserCapacity"), tget(o, "oxidiser")
+							oxOk = type(oc) == "number" and oc > 0 and type(oq) == "number" and savedOx <= oc + 1e-6 * (1 + oc) and oq <= savedOx + math.max(0.05, oc * 0.02)
+						end
+						if capOk and nowOk and oxOk then
+							local score = (keyHit and 1 or 0) + (regHit and 2 or 0) -- 登记优先, key 兜底
+							if score < best then found, best, bestN = o, score, 1
+							elseif score == best then bestN += 1 end
+						end
+					end
+				end
+			end
+			return found and bestN == 1 and found or nil
 		end
 		local function softFull(name, savedValue, savedOx)
 			local pe = prev[name]
@@ -626,7 +653,11 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				elseif #exact > 0 then matches = exact end
 				if #matches == 0 then
 					local soft = softFull(name, saved[1], saved[2])
-					if soft then matches = { soft }; softHits += 1 end
+					if soft then matches = { soft }; softHits += 1
+					else
+						local key = keyClaim(name, saved[1], saved[2])
+						if key then matches = { key }; keyHits += 1 end
+					end
 				end
 				if #matches == 1 then choices[name] = matches[1]; owners[matches[1]] = (owners[matches[1]] or 0) + 1 end
 			end
@@ -691,6 +722,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		end
 		if rejected > 0 and #notes < 20 then notes[#notes + 1] = `存档认领: 拒绝 {rejected} 个名称/登记相符但油量不符的候选` end
 		if softHits > 0 and #notes < 20 then notes[#notes + 1] = `存档认领: 接受 {softHits} 个满油漂移的旧油箱` end
+		if keyHits > 0 and #notes < 20 then notes[#notes + 1] = `存档认领: 按 key 认领 {keyHits} 个非满油箱` end
 		tankHits += hits
 		return hits
 	end
@@ -1113,7 +1145,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				table.remove(fuel, i)
 				tankStale, tankRetryAt = true, -1e9 -- 字段被换掉/暂时不可读: 触发分帧重扫, 不把丢失油箱静默留到 180 秒后
 			else
-				local band = tankBand(e.g)
+				local band = hold and tankBand(e.g) or fullEps(e.g)
 				if hold then
 					local current = held[e.t]
 					if not (current and current[e.k] ~= nil) then
