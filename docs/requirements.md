@@ -620,8 +620,8 @@ PY
 
 ### 实施结果（2026-12-25）
 
-- `src/features/recorder.luau`：新增 `appendMode()`；`initLog()` 在 `F.logwrite == "append"` 时把 `written` 初始化为当前主日志字节数，追加会话头与「追加模式: 保留旧日志」，不调用 `cleanupOldLogs()`；覆盖模式保持原重置、读回核验与清理。新增「日志写入」循环钮 `logwrite`（`overwrite` / `append`，默认 `overwrite`，`save = "logwrite"`）；切换时重置 `inited/count/written/sliceIdx`，下一轮按新模式重开会话。
+- `src/features/recorder.luau`：新增 `appendMode()`；「日志写入」控件放在「写报告」下方，`w = 1` 整行，文字为「日志写入 [覆盖] 追加 / 日志写入 覆盖 [追加]」，避免被挤在 1/3 格里看不见；`log_status` 追加「写入覆盖 / 写入追加」。`initLog()` 在 `F.logwrite == "append"` 时把 `written` 初始化为当前主日志字节数，追加会话头与「追加模式: 保留旧日志」，不调用 `cleanupOldLogs()`；覆盖模式保持原重置、读回核验与清理。新增整行「日志写入」循环钮 `logwrite`（`overwrite` / `append`，默认 `overwrite`，`save = "logwrite"`）；切换时重置 `inited/count/written/sliceIdx`，下一轮按新模式重开会话。
 - 追加模式仍走原有 `writeLog(txt, false)`：有 `appendfile` 就追加；没有则 `readLog() .. txt` 后 `writefile`。`25MB切片` 的 `written` 按总文件大小计，旧切片/`Selfblox_log.prev.txt` 不删除。`写报告` 仍由 `runtimeHooks.dumpNow` 覆盖 `selfblox_dump.txt`，不跟随此钮。
 - 测试：`tools/log_test.lua` 新增 A2、D1、D2；修正旧 C4 的日期期望与「武器诊断」→「武器探针」的旧标签（`tools/run_log_test.py` 同步）。`python3 tools/run_log_test.py --luau /tmp/luau-bin/luau` → `35 ok, 0 FAIL` / `LOG_OK`。
-- 构建与检查：`python3 tools/build.py --check` → `BUILD_OK sha256=6423c53b6c6cab3d175e2932e52045a3cd40f39d4367bca0113a60cca4467791 bytes=334748 sources=18`；`compilecheck` `-O0/-O1/-O2` 三档通过；`deadscan` 1 个 Luau 文件、问题 0；`layout` OK；`moc` 43 ok；`plane_log` 10 ok；Python unittest 47 项仍只有 2 项旧 `test_apiscan` 失败。
+- 构建与检查：`python3 tools/build.py --check` → `BUILD_OK sha256=693d79695490f0463d70817f2ac85f0cdb654e4abf962b6024715b06f5427683 bytes=334868 sources=18`；`compilecheck` `-O0/-O1/-O2` 三档通过；`deadscan` 1 个 Luau 文件、问题 0；`layout` OK；`moc` 43 ok；`plane_log` 10 ok；Python unittest 47 项仍只有 2 项旧 `test_apiscan` 失败。
 - 新日志证据：`Selfblox_log.txt` 3,631,780 B、40,338 行、413 轮、单条会话头，当前覆盖行为确实只留一轮；该日志来自旧 bundle（无 `省` / `状态` 字段），不能用来验证本轮追加模式或上一轮死区。追加模式在 Delta 真机的 `appendfile` 保留行为、切片总大小与旧文件清理边界仍未验证。
