@@ -4659,6 +4659,8 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		return true
 	end
 	local fuelWriteFail = 0 -- 单个油箱字段不可写/写后未生效: 记数并隔离, 不能让整轮飞行增强中断
+	local FUEL_BAND_RATIO, FUEL_BAND_MIN = 0.005, 0.05 -- 补满死区: 最多低于容量 0.5% + 0.05, 避免每帧写回同一滴油
+	local fuelNear = 0 -- 在死区内、没有写回的帧数 (状态行用来说明省了多少写)
 	local function fuelWrite(e, target)
 		local ok = pcall(function() e.t[e.k] = target end)
 		if not ok then fuelWriteFail += 1; return false end
@@ -4692,11 +4694,18 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			if not okRead or type(v) ~= "number" then
 				table.remove(fuel, i)
 				tankStale, tankRetryAt = true, -1e9 -- 字段被换掉/暂时不可读: 触发分帧重扫, 不把丢失油箱静默留到 180 秒后
-			elseif F.pfuelHold then
-				local current = held[e.t]
-				if not (current and current[e.k] ~= nil) and v < e.g then fuelWrite(e, e.g) end -- 逐帧回填; 单字段写失败不抛出到 assist()
-			elseif v < e.g then fuelWrite(e, e.g)
-			elseif v > e.g and e.g > 1 then e.g = v end -- 补满模式才追容量; 不扣油模式只拦截消耗, 绝不把油量抬到容量
+			else
+				local band = math.max(FUEL_BAND_MIN, e.g * FUEL_BAND_RATIO)
+				if band > e.g * 0.5 then band = e.g * 0.5 end
+				if F.pfuelHold then
+					local current = held[e.t]
+					if not (current and current[e.k] ~= nil) then
+						if v < e.g - band then fuelWrite(e, e.g) else fuelNear += 1 end -- 接管失败时才逐帧回填, 同样走死区
+					end
+				elseif v < e.g - band then fuelWrite(e, e.g)
+				elseif v < e.g then fuelNear += 1
+				elseif v > e.g and e.g > 1 then e.g = v end -- 补满模式才追容量; 不扣油模式只拦截消耗, 绝不把油量抬到容量
+			end
 		end
 	end
 	local function setHold(v) -- 143「真·不扣油」开关: 钉住的油箱表接管读写 (往小里写就丢掉); 关掉 / 清档时还原
@@ -4993,7 +5002,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		-- ② 我的飞机零件 CanQuery=false: 射线和范围查询打不到它。只在存档说在天上时改, 落地 / 进机库还原 (建造时点选零件靠它)。
 		-- 不拦的: 名字带 crash / wreck / touch 的 (游戏自己的坠毁流程, 拦了会卡在「已判坠毁但没变残骸」) —— 撞地还是会坠毁。装了哪些函数、拦下 / 放行了哪些调用, 记在 dump 的「飞机不损坏」那几行里。
 		-- (单独一个函数: 飞机段这一个块里的局部变量已顶到 Luau 的 200 个上限, 再加就编不过)
-		local gHooks, gNotes, gSeen, gSeenP, gBlocked, gPassed, gParts, gAt, gWrapped, gSeenK, gStoreN = {}, {}, {}, {}, 0, 0, setmetatable({}, { __mode = "k" }), -1e9, setmetatable({}, { __mode = "k" }), {}, 0
+		local gHooks, gNotes, gSeen, gSeenP, gBlocked, gPassed, gParts, gAt, gWrapped, gSeenK, gStoreN, gOff = {}, {}, {}, {}, 0, 0, setmetatable({}, { __mode = "k" }), -1e9, setmetatable({}, { __mode = "k" }), {}, 0, 0
 		local gModule, gModuleTable
 		ownTbl[gHooks], ownTbl[gNotes], ownTbl[gSeen], ownTbl[gSeenP], ownTbl[gWrapped], ownTbl[gSeenK] = true, true, true, true, true, true
 		local function gNote(s) if #gNotes < 40 then gNotes[#gNotes + 1] = s end end
@@ -5213,6 +5222,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			if not flying() then
 				if #gHooks > 0 then gNote("离开飞行状态，已恢复 Damage 原函数"); clearHooks() end
 				if next(gParts) then restorePatches(gParts) end
+				gStoreN, gOff = 0, 0
 				gReAt = 0
 				return
 			end
@@ -5224,14 +5234,15 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 					if b == "installed" then gNote("Damage 钩子已安装") end
 				else gNote(`重装钩子没成: {tostring(ok and b or a)}`) end
 			end
-			gStoreN = 0
+			gStoreN, gOff = 0, 0
 				pcall(function() -- 飞机刚被销毁 / 换掉时这里会抛错, 不能让它把这一帧别的活儿带崩
 					for _, p in ipairs(planes) do
 						if p.mine and typeof(p.model) == "Instance" then
 							for _, d in ipairs(p.model:GetDescendants()) do
-								if d:IsA("BasePart") and d.CanQuery then
+								if d:IsA("BasePart") then
 									if isStore(d, p.model) then gStoreN += 1 -- 143: 弹药模型留着, 别的零件照旧关掉
-									else patchValue(gParts, d, "CanQuery", false) end
+									elseif d.CanQuery then patchValue(gParts, d, "CanQuery", false)
+									else gOff += 1 end -- 游戏自己已经关了查询: 不用补丁, 也不占还原记录
 								end
 							end
 						end
@@ -5242,7 +5253,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			if not F.pguard and #gNotes == 0 then return end
 			local np = 0
 			for _ in pairs(gParts) do np += 1 end -- gParts 是集合 (零件当键), # 一直给 0
-			L[#L + 1] = `-- 飞机不损坏: {tostring(F.pguard)} 钩子 {#gHooks} 拦 {gBlocked} 放 {gPassed} 零件 {np} 弹药模型 {gStoreN}`
+			L[#L + 1] = `-- 飞机不损坏: {tostring(F.pguard)} 钩子 {#gHooks} 拦 {gBlocked} 放 {gPassed} 零件 {np} 弹药模型 {gStoreN} 已关 {gOff} 状态={flying() and "飞行" or "未飞"}`
 			for i = 1, math.min(#gNotes, 40) do L[#L + 1] = "  " .. gNotes[i] end
 			table.clear(gNotes)
 		end
@@ -5332,7 +5343,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 					end
 				end
 			end
-			L[#L + 1] = `-- 飞行增强: 力度={S.pthrust}(生效 {string.format("%g", math.clamp(nn(S.pthrust), 0, THRUST_MAX))}) 按住加速={tostring(F.paccel)} 按住减速={tostring(F.pdecel)} 左移={tostring(F.pshiftL)} 右移={tostring(F.pshiftR)} {maneuver} 响应={tostring(F.presp)}/{S.presp} 翻滚={roll ~= "" and roll or "无"}/{S.proll} 油={tostring(F.oil)}(补满={tostring(F.pfuel)} 不扣={tostring(F.pfuelHold)}) 活表={#liveT}张 (候选 {(cands and #cands or 0)} / 钉 {#fuel} / 扫描 {scanN} / 未果 {fails} / 写 速{wrV} 气{wrS} 姿{wrR} 坡{wrB} 角{wrA} 移{wrP} 油{wrF} / 油箱表 {tankN}张 认{tankHits} 托{holdActive} 回填{holdFallback} 不可写{holdBlocked} 写失败{fuelWriteFail} / 位移速率 {string.format("%.0f", vNow)})`
+			L[#L + 1] = `-- 飞行增强: 力度={S.pthrust}(生效 {string.format("%g", math.clamp(nn(S.pthrust), 0, THRUST_MAX))}) 按住加速={tostring(F.paccel)} 按住减速={tostring(F.pdecel)} 左移={tostring(F.pshiftL)} 右移={tostring(F.pshiftR)} {maneuver} 响应={tostring(F.presp)}/{S.presp} 翻滚={roll ~= "" and roll or "无"}/{S.proll} 油={tostring(F.oil)}(补满={tostring(F.pfuel)} 不扣={tostring(F.pfuelHold)}) 活表={#liveT}张 (候选 {(cands and #cands or 0)} / 钉 {#fuel} / 扫描 {scanN} / 未果 {fails} / 写 速{wrV} 气{wrS} 姿{wrR} 坡{wrB} 角{wrA} 移{wrP} 油{wrF} 省{fuelNear} / 油箱表 {tankN}张 认{tankHits} 托{holdActive} 回填{holdFallback} 不可写{holdBlocked} 写失败{fuelWriteFail} / 位移速率 {string.format("%.0f", vNow)})`
 			if c then
 				local gb, gp = geoAtt(c.r, c.x, c.y, c.z)
 				L[#L + 1] = `  存档: clock={string.format("%.1f", c.clock)} airborne={tostring(c.airborne)} throttle={tostring(c.throttle)} 速={string.format("%.1f", math.sqrt(c.vx * c.vx + c.vy * c.vy + c.vz * c.vz))} 坡度={string.format("%.1f", math.deg(gb))}° 俯仰={string.format("%.1f", math.deg(gp))}° 角速=({string.format("%.3f", c.wx)},{string.format("%.3f", c.wy)},{string.format("%.3f", c.wz)}) levels={fmt(c.levels)}`

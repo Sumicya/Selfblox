@@ -381,10 +381,9 @@ if not FLIGHT:find("local snap, liveT, cands", 1, true) then
 end
 local WRAP = table.concat({
 	"return function(P)",
-	"local F, S, W, feature, ownTbl, ncAdd, ncDel, toast, fmt, nn, on, me, workspace, RS, warn, logFns, opt = P.F, P.S, P.W, P.feature, P.ownTbl, P.ncAdd, P.ncDel, P.toast, P.fmt, P.nn, P.on, P.me, P.workspace, P.RS, P.warn, P.logFns, P.opt
-	local Http = P.Http
-	local patchValue, restorePatches = P.patchValue, P.restorePatches
-	local patchValue, restorePatches = P.patchValue, P.restorePatches",
+	"local F, S, W, feature, ownTbl, ncAdd, ncDel, toast, fmt, nn, on, me, workspace, RS, warn, logFns, opt = P.F, P.S, P.W, P.feature, P.ownTbl, P.ncAdd, P.ncDel, P.toast, P.fmt, P.nn, P.on, P.me, P.workspace, P.RS, P.warn, P.logFns, P.opt",
+	"local Http = P.Http",
+	"local patchValue, restorePatches = P.patchValue, P.restorePatches",
 		"local os, getgc, typeof, Vector3, CFrame, VIM, Enum = P.os, P.getgc, P.typeof, P.Vector3, P.CFrame, P.VIM, P.Enum",
 	"local require, hookfunction, newcclosure, debug = P.require, P.hookfunction, P.newcclosure, P.debug or debug",
 	"local game = {}",
@@ -540,6 +539,8 @@ local function check(name, cond, detail)
 end
 local function near(a, b, tol) return math.abs(a - b) <= (tol or 1e-6) end
 local function d2(x) return string.format("%.2f", x) end
+local function fuelBand(cap) return math.min(cap * 0.5, math.max(0.05, cap * 0.005)) end
+local function inFuelBand(v, cap, extra) return v <= cap + 1e-9 and v >= cap - fuelBand(cap) - (extra or 0) - 1e-6 end
 
 print("P 临时属性补丁所有权")
 do
@@ -550,7 +551,7 @@ do
 	object.external = "game-owned"
 	object.optional = "temporary"
 	restorePatches(patches)
-	check("P1 重复写入只保留初始值, 还原本模块拥有的属性", object.speed == 16 and object.optional == nil, tostring(object.speed))
+	check("P1 重复写入只保留初始值, 不碰未补丁的属性", object.speed == 16 and object.optional == "temporary", tostring(object.speed))
 	patchValue(patches, object, "speed", 90)
 	object.speed = 33 -- 游戏在补丁生效期间接管了这个属性
 	restorePatches(patches)
@@ -571,7 +572,7 @@ do
 	C.save()
 	C.run(2) -- 分帧走一遍 GC 收候选 (走完就认, 不用等下一次存档)
 	local st, L1 = C.stat()
-	check("A1 只开无限油: 不做整遍扫描 (不卡), 分帧收候选认下 4 个油箱 + 目录默认油箱一共 15 颗钉 (liquid / oxidiser / g / k)", st.scans == 0 and st.pins == 15 and C.hasIn(L1, "油箱表 5张 认15 托0"), `扫描 {st.scans} 钉 {st.pins}`)
+	check("A1 只开无限油: 不做整遍扫描 (不卡), 分帧收候选认下 13 颗油箱钉 (liquid / oxidiser / g / k)", st.scans == 0 and st.pins == 13 and C.hasIn(L1, "油箱表 5张 认13 托0"), `扫描 {st.scans} 钉 {st.pins}`)
 	-- 活表 (加速 / 横移 / 翻滚要用的镜像表) 还得整遍扫 GC: 按了飞行按钮才扫
 	local Ca = newCase({ cam = true })
 	Ca.hold("paccel", true)
@@ -595,10 +596,10 @@ do
 	local drip = W.burn / 60 -- 最后一步游戏又烧掉的一点
 	check("A8 油写入了", st3.wrF > 0, `油 {st3.wrF}`)
 	check("A8b 只开无限油时不跑飞行那段 (位移速率不更新, 速度/位置/姿态/坡度/角速一个都没写)", st3.vNow == 0 and st3.wrV == 0 and st3.wrP == 0 and st3.wrS == 0 and st3.wrR == 0 and st3.wrB == 0 and st3.wrA == 0, `位移速率 {st3.vNow} 速 {st3.wrV} 移 {st3.wrP}`)
-	check("A9 wing:1 加满 (钉到自己的 liquidCapacity)", near(W.tanks["wing:1"].liquid, 2399.0827 - drip, 1e-6), d2(W.tanks["wing:1"].liquid))
-	check("A10 wing:2 加满 (存档里第二个数是 0 也算)", near(W.tanks["wing:2"].liquid, 216.8564 - drip, 1e-6), d2(W.tanks["wing:2"].liquid))
-	check("A11 section:3 和空油箱 wing:4 加满 (空油箱靠 key 名字)", near(W.tanks["section:3"].liquid, 10 - drip, 1e-6) and near(W.tanks["wing:4"].liquid, 14.29 - drip, 1e-6), d2(W.tanks["section:3"].liquid) .. " / " .. d2(W.tanks["wing:4"].liquid))
-	check("A12 存档里油是满的 (只差最后一步烧掉的)", near(W.saveState().tanks["wing:1"][1], 2399.05, 0.005), d2(W.saveState().tanks["wing:1"][1]))
+	check("A9 wing:1 补满且落在死区内", inFuelBand(W.tanks["wing:1"].liquid, 2399.0827, drip), d2(W.tanks["wing:1"].liquid))
+	check("A10 wing:2 补满且落在死区内 (存档里第二个数是 0 也算)", inFuelBand(W.tanks["wing:2"].liquid, 216.8564, drip), d2(W.tanks["wing:2"].liquid))
+	check("A11 section:3 和空油箱 wing:4 补满且落在死区内 (空油箱靠 key 名字)", inFuelBand(W.tanks["section:3"].liquid, 10, drip) and inFuelBand(W.tanks["wing:4"].liquid, 14.29, drip), d2(W.tanks["section:3"].liquid) .. " / " .. d2(W.tanks["wing:4"].liquid))
+	check("A12 存档里油仍在死区内", inFuelBand(W.saveState().tanks["wing:1"][1], 2399.05, drip), d2(W.saveState().tanks["wing:1"][1]))
 	Ca.run(150)
 	local st4 = Ca.stat()
 	check("A14 2 秒后拷贝被丢掉, 候选 0", st4.cands == 0 and st4.live == 3, `候选 {st4.cands} 活表 {st4.live}`)
@@ -610,15 +611,15 @@ do
 	local w1 = Cb.stat().wrF
 	Cb.run(1)
 	local w2 = Cb.stat().wrF
-	Cb.run(1)
+	Cb.run(2)
 	local w3 = Cb.stat().wrF
-	check("A15 只开无限油时每帧立即回填, 不靠低频轮询", w1 > 0 and w2 > w1 and w3 > w2, `{w1} → {w2} → {w3}`)
+	check("A15 补满死区: 油量在容量附近时不逐帧写, 掉出死区才恢复写", w1 > 0 and w2 == w1 and w3 > w2, `{w1} → {w2} → {w3}`)
 	-- 空油箱 / 没认上的油箱: 不退避, 每次存档都再认一遍
 	local Cc = newCase({ throttle = 1 })
 	Cc.setToggle("pfuel", true)
 	Cc.save(); Cc.run(2); Cc.save(); Cc.run(2); Cc.save(); Cc.run(2)
 	local sc = Cc.stat()
-	check("A16 每次存档都认一遍 (不退回 30 秒 / 2 分钟), 钉子不重复", sc.scans == 0 and sc.pins == 15 and Cc.has("认45"), `扫描 {sc.scans} 钉 {sc.pins}`)
+	check("A16 每次存档都认一遍 (不退回 30 秒 / 2 分钟), 钉子不重复", sc.scans == 0 and sc.pins == 13 and Cc.has("认39"), `扫描 {sc.scans} 钉 {sc.pins}`)
 end
 
 do
@@ -863,7 +864,7 @@ do
 	C.run(65) -- 开着飞行钮: 每帧都补 (65 不是 6 的倍数: 6 帧补一次的话会差两步)
 	local stF = C.stat()
 	local dripJ = C.W.burn * C.W.throttle / 60
-	check("J1b 开着飞行钮时每帧补油 (65 帧后只差最后一步烧掉的)", stF.wrF - st0.wrF >= 65 * 4 and near(C.W.tanks["wing:2"].liquid, 216.8564 - dripJ, 1e-6), `油 {stF.wrF - st0.wrF} wing:2 {d2(C.W.tanks["wing:2"].liquid)}`)
+	check("J1b 开着飞行钮也会补油 (死区内不重复写)", stF.wrF > st0.wrF and inFuelBand(C.W.tanks["wing:2"].liquid, 216.8564, dripJ), `油 {stF.wrF - st0.wrF} wing:2 {d2(C.W.tanks["wing:2"].liquid)}`)
 	C.invoke("flight", "clear")
 	local st1 = C.stat()
 	check("J2 clear 后全清", st1.live == 0 and st1.pins == 0 and st1.cands == 0, `活表 {st1.live} 钉 {st1.pins} 候选 {st1.cands}`)

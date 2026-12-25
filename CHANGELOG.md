@@ -7,6 +7,7 @@
 - **验证**：`tools/build.py --check` 输出 `BUILD_OK sha256=d018fbe0d5c2d9525561b4c7b9f80044d92b26a6c763312e3ab5b544e807a796 bytes=333217 sources=18`；`tools/compilecheck.py` 三档通过；`tools/deadscan.py` 问题 0；`tools/run_layout_test.py` 通过；`python3 -m unittest discover -s tools/tests` 47 项中 2 项旧失败（`test_apiscan`）；`run_log_test`、`run_flight_test`、`run_steer_test`、`run_fold_gesture_test`、`run_weapon_event_test` 与 `run_weap_test` 的 B5/B7/B9/B10/B12/B14/B16/E0 均与干净 `fcbc4d6` 基线相同，新增 E0b 通过。VERSION 保持 `26.12.20.3.179`，未出包。
 - **离线复算**：`[AIM]` 3,000,022 → 127,010 B；`[GAME]` 381,788 → 97,994 B；武器逐条副本 679,781 B 移除（补 151 行提示约 13,288 B）；`moc` 内嵌清单 98,718 B 移除。同一份日志预计 5,390,354 → 约 1.47 MB；这是离线复算，不是 Delta 新日志。
 - **未验证**：Delta 真机下一份日志的段体积、瞬时变化下的差分准确性、物件名转义在真机 UI 上的可读性。
+- **飞机功能第三轮（无限油/不损坏/武器证据）**：`fuelTick` 增加补满死区 `min(容量×0.5, max(0.05, 容量×0.005))`，低于死区才回填，状态行显示 `油{写入} 省{死区跳过}`；同一夹具 58 帧写入由 720 降到 110。`guardLines` 增加 `状态=飞行/未飞` 与 `已关`，离开飞行时清零旧零件/弹药计数。`flight_test` 的油量断言改为死区范围，A15 验证死区内不逐帧写；修正 P1/A1/A16 三处与干净 `HEAD` 不一致的旧期望。武器开关与事件流未改；本轮日志武器全关，仍不能证明无限武器有效。构建 `sha256=92e6bcd6… bytes=333874`，compile 三档、deadscan 0、layout、moc 43、plane_log 10 通过；flight A–D 44 项通过，E 段仍停在基线相同的 `planeLines` nil 调用，T 段未执行。
 
 ## 2026-12-22
 
