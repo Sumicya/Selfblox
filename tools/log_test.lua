@@ -61,7 +61,7 @@ local btn1 = gnode("TextButton", "镜像", "开启")
 panel._kids = { t1, t2, t3, own }; screen._kids = { panel }; pg._kids = { screen, btn1 }
 local S = { logint = 0.05, logmax = 0 }
 local dumpSig = "sig1"
-local F = { rec = true, logdetail = false, logslice = true }
+local F = { rec = true, logdetail = false, logslice = true, logwrite = "overwrite" }
 loadstring(WRAP)()({
 	feature = function(definition)
 		local e = {}; for k, v in pairs(definition) do e[k] = v end
@@ -124,9 +124,11 @@ do
 	for _, e in ipairs(FEATS) do if e.kind == "page" then pg = e end end
 	check("A1 页行: id=log tab=志", pg ~= nil and pg.id == "log" and pg.tab == "志", pg and pg.id)
 	check("报告独占一行", feat("写报告").w == 1)
+	local lw = feat("日志写入")
+	check("A2 日志写入: 循环钮 覆盖/追加, 默认覆盖, 存盘键 logwrite", lw ~= nil and lw.kind == "cycle" and lw.save == "logwrite" and lw.def == "overwrite" and lw.cycle[1] == "overwrite" and lw.cycle[2] == "append", lw and table.concat(lw.cycle, "/"))
 	for _,name in ipairs({"重扫","探针","全录","抓界面","发侦听","收侦听","抓GC表","清空记录","自动 5s","上限KB(0自动)"}) do check("无旧控件 "..name,feat(name)==nil) end
 	feat("写报告").fn(); check("报告回调",take()=="dumpNow")
-	local wd=feat("武器诊断"); check("诊断回调",wd.set(true)==true and wd.set("bad")==false)
+	local wd=feat("武器探针"); check("诊断回调",wd.set(true)==true and wd.set("bad")==false)
 	take()
 	-- 153 自动抓参数: 游戏每发一份设计自动记参数 + 跟上次的差 (不用按按钮)
 	logFns.autoParams({ wings = { { wing = { rootChord = 6, sweep = -25 }, controls = { { kind = "flap", travel = 0, flapTravel = 60 } } } }, tail = { finSweep = 32 }, radials = {}, payloadPosition = 0.3889 })
@@ -153,7 +155,7 @@ do
 	take()
 	rec.loop()
 	local txt = files["Selfblox_log.txt"] or ""
-	check("C4 第一轮: 写进日志文件 (启动头 + 轮次 + 配置 + 各页状态)", has(txt, "---- Selfblox 26.12.16.1.168 2026-12-16 12:00:00 ----") and has(txt, "[12:00:00] #0") and has(txt, '配置 {"rec":true}') and has(txt, "moc 速度=false") and has(txt, "plane 飞机=1"), txt:sub(1, 200))
+	check("C4 第一轮: 写进日志文件 (启动头 + 轮次 + 配置 + 各页状态)", has(txt, "---- Selfblox 26.12.16.1.168 2026-12-05 12:00:00 ----") and has(txt, "[12:00:00] #0") and has(txt, '配置 {"rec":true}') and has(txt, "moc 速度=false") and has(txt, "plane 飞机=1"), txt:sub(1, 200))
 	check("C5 第一轮: 状态行 #1 · 明细关", has(said.log_status or "", "#1 · ") and has(said.log_status or "", "简略"), said.log_status)
 	check("C6 录明细关着: dump 不进日志", not has(txt, "-- plane dump"))
 	F.logdetail = true
@@ -184,6 +186,20 @@ do
 	F.rec = false; rec.set(false)
 	F.rec = true; rec.set(true); rec.loop()
 	check("C14 删除失败: 旧文件保留且状态明确报告失败", files["Selfblox_log_002.txt"] == "KEEP_ON_DELETE_FAILURE" and has(said.log_status or "", "失败 1"), said.log_status)
+end
+
+print("── D 写入模式: 追加保留旧文件, 覆盖仍重置并清理")
+do
+	local rec, lw = feat("录制"), feat("日志写入")
+	files["Selfblox_log.txt"] = "OLD_MAIN_APPEND"
+	files["Selfblox_log_001.txt"] = "OLD_SLICE_APPEND"
+	files["Selfblox_log_prev.txt"] = "OLD_PREV_APPEND"
+	F.logwrite = "append"; F.rec = false; rec.set(false); F.rec = true; rec.set(true); rec.loop()
+	local txt = files["Selfblox_log.txt"] or ""
+	check("D1 追加: 新会话头接在旧主日志后面, 不清旧切片/备份", has(txt, "OLD_MAIN_APPEND") and has(txt, "---- Selfblox 26.12.16.1.168") and files["Selfblox_log_001.txt"] == "OLD_SLICE_APPEND" and files["Selfblox_log_prev.txt"] == "OLD_PREV_APPEND" and has(said.log_status or "", "追加"), (said.log_status or "") .. " | " .. txt:sub(1, 120))
+	F.logwrite = "overwrite"; lw.set("overwrite"); rec.loop()
+	txt = files["Selfblox_log.txt"] or ""
+	check("D2 覆盖: 旧主日志消失, 旧切片/备份按现有清理规则删除", not has(txt, "OLD_MAIN_APPEND") and files["Selfblox_log_001.txt"] == nil and files["Selfblox_log_prev.txt"] == nil and has(txt, "---- Selfblox 26.12.16.1.168"), txt:sub(1, 120))
 end
 
 print(string.format("log self-test: %d ok, %d FAIL", NOK, NFAIL))

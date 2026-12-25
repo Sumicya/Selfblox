@@ -577,3 +577,51 @@ PY
 - `tools/run_flight_test.py` 在 A–D 段 44 项全过（P1/A1/A16 旧期望修正后也不再有 FAIL）。同一夹具 58 帧内油量写入由基线 `720` 降到 `110`；A15 为 `12 → 12 → 16`，证明死区内不逐帧写、跨过死区后恢复。测试在 E 段仍停在与干净 `HEAD` 相同的 `planeLines` nil 调用（基线同样停在这里），因此 T 段保护断言本轮未执行；保护状态字段仅通过编译与静态检查，未用飞行测试覆盖。
 - 离线估算：按测试夹具 720 → 110（约 6.5 倍）外推，本轮日志的 154,199 次油写大约会降到 2.4 万次量级；这是夹具比例外推，不是 Delta 新日志。油量最多低于容量 `0.5% + 0.05`。
 - 未验证：Delta 真机下油表读数是否可见下降、`状态=飞行` 是否与游戏实际飞行一致、第二次飞行 `零件 0` 是游戏已自关查询还是补丁未覆盖、无限武器开关打开后的 `钉/拉回/界面` 证据。
+
+## 2026-12-25：日志写入模式（追加 / 覆盖）
+
+### 证据与问题边界
+
+- 新 `Selfblox_log.zip` 只有一份 `Selfblox_log.txt`：3,631,780 B、40,338 行，头部只有一条 `---- Selfblox 26.12.20.3.179 2026-12-25 07:26:54 ----`，末尾 `07:36:19`，共 413 轮；`旧日志清理: 候选 0 / 删除确认 0 / 失败 0 / 残留 0`。
+- 当前 `recorder.luau` 的 `initLog()` 每次都 `writeLog(header, true)`，即新会话覆盖主日志，然后清理旧的 `Selfblox_log_数字.txt` / `Selfblox_log.prev.txt`；运行中的 `logTick()` 才用 `appendfile` 续写。用户没有选择写入模式的控件。
+- 该日志约 3.6 MB / 9 分 24 秒；若多次测试都要保留，覆盖会丢掉上一轮。日志仍受 `25MB切片` 控制，追加模式需要保留旧切片，不能在新会话一开始就清理。
+
+### 四问
+
+**一、哪些用户可见行为变了？**
+
+- 「志」页新增循环钮「日志写入」：`覆盖` / `追加`，默认 `覆盖`。
+- `覆盖`：保持当前行为，新会话重置 `Selfblox_log.txt`，清理本模块命名空间里的旧切片 / 失败备份。
+- `追加`：新会话不重置主日志，在旧文件末尾追加新的会话头；保留旧切片 / 备份，不执行旧日志清理；`25MB切片` 仍按总文件大小工作。
+- 切换该钮会让下一轮录制按新模式重新开始；`写报告` 仍是覆盖 `selfblox_dump.txt`（报告是一次快照，不跟随此钮，避免解析器读到多份报告拼接）。
+- 不改变日志内容格式、切片命名、报告格式、录制间隔、录明细、武器诊断或任何飞机/武器行为。
+
+**二、改哪些文件？**
+
+- `src/features/recorder.luau`：`initLog()` 根据 `F.logwrite` 选择 reset/append；追加模式保留旧文件并跳过 `cleanupOldLogs()`；新增 `logwrite` 循环钮与 `set` 重启会话。
+- `selfblox.lua`：由 `tools/build.py` 重新生成。
+- `tools/log_test.lua`：新增控件存在性、默认值、追加保留旧主日志/旧切片、覆盖仍清理的回归。
+- `docs/usage.md`、`CHANGELOG.md`、`tools/blindspots.json`、本文件：说明默认值、行为边界与未验证项。
+
+**三、怎么验证？**
+
+- `tools/run_log_test.py`：现有覆盖路径 C1–C14 不变；新增追加模式测试必须看到旧 `Selfblox_log.txt` 前缀保留、旧切片仍在、状态行含「追加」；切回覆盖后旧内容消失、旧切片被清理。
+- `tools/build.py --check`、`tools/compilecheck.py`、`tools/deadscan.py`、`tools/run_layout_test.py`、`tools/run_moc_test.py`、Python unittest。
+- 真机需要看「志」页钮是否可点、追加后文件是否真的保留上一轮、`25MB切片` 在追加模式下是否仍能切卷；本地假文件系统不能证明 Delta 的 `appendfile` 行为。
+
+**四、不改变什么？**
+
+- 不改报告写入（`dumpNow` 仍 `writefile` 覆盖）；不改日志事件流、切片上限、旧日志命名、清理白名单；不新增运行时依赖、不新增工作流、不升级版本号。
+- 默认仍是覆盖，旧用户的启动行为不变。
+
+### 实施边界
+
+只改主日志的会话写入模式与对应控件、测试和文档；`appendfile` 缺失时退回「读旧内容 + writefile」的现有降级路径；不触碰 `selfblox_dump.txt` 的报告写入。
+
+### 实施结果（2026-12-25）
+
+- `src/features/recorder.luau`：新增 `appendMode()`；`initLog()` 在 `F.logwrite == "append"` 时把 `written` 初始化为当前主日志字节数，追加会话头与「追加模式: 保留旧日志」，不调用 `cleanupOldLogs()`；覆盖模式保持原重置、读回核验与清理。新增「日志写入」循环钮 `logwrite`（`overwrite` / `append`，默认 `overwrite`，`save = "logwrite"`）；切换时重置 `inited/count/written/sliceIdx`，下一轮按新模式重开会话。
+- 追加模式仍走原有 `writeLog(txt, false)`：有 `appendfile` 就追加；没有则 `readLog() .. txt` 后 `writefile`。`25MB切片` 的 `written` 按总文件大小计，旧切片/`Selfblox_log.prev.txt` 不删除。`写报告` 仍由 `runtimeHooks.dumpNow` 覆盖 `selfblox_dump.txt`，不跟随此钮。
+- 测试：`tools/log_test.lua` 新增 A2、D1、D2；修正旧 C4 的日期期望与「武器诊断」→「武器探针」的旧标签（`tools/run_log_test.py` 同步）。`python3 tools/run_log_test.py --luau /tmp/luau-bin/luau` → `35 ok, 0 FAIL` / `LOG_OK`。
+- 构建与检查：`python3 tools/build.py --check` → `BUILD_OK sha256=6423c53b6c6cab3d175e2932e52045a3cd40f39d4367bca0113a60cca4467791 bytes=334748 sources=18`；`compilecheck` `-O0/-O1/-O2` 三档通过；`deadscan` 1 个 Luau 文件、问题 0；`layout` OK；`moc` 43 ok；`plane_log` 10 ok；Python unittest 47 项仍只有 2 项旧 `test_apiscan` 失败。
+- 新日志证据：`Selfblox_log.txt` 3,631,780 B、40,338 行、413 轮、单条会话头，当前覆盖行为确实只留一轮；该日志来自旧 bundle（无 `省` / `状态` 字段），不能用来验证本轮追加模式或上一轮死区。追加模式在 Delta 真机的 `appendfile` 保留行为、切片总大小与旧文件清理边界仍未验证。

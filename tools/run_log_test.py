@@ -19,11 +19,11 @@ MARK = "--@@LOG@@"
 PAGE = re.compile(r'\s*feature\{ kind = "page", id = "(\w+)"')
 FEAT = re.compile(r'\s*feature\{(.*)')
 LABEL = re.compile(r'label = "([^"]*)"')
-MOVED = ["写报告", "武器诊断"]
+MOVED = ["写报告", "武器探针"]
 
 
 def check_moved(lines):
-    """按清单顺序数一遍每个控件落在哪一页; 录制相关的那 10 个应该只在志页。"""
+    """按清单顺序数一遍每个控件落在哪一页; 录制相关的控件应该只在志页。"""
     page, where = None, {}
     for l in lines:
         m = PAGE.match(l)

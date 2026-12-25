@@ -13,6 +13,9 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 	local function sliceCap()
 		return if F.logslice then SLICE_KB * 1024 else 0
 	end
+	local function appendMode()
+		return F.logwrite == "append"
+	end
 	local function nextSliceName()
 		local n = sliceIdx + 1
 		if isfile then while n < 10000 and isfile(string.format("Selfblox_log_%03d.txt", n)) do n += 1 end end
@@ -110,7 +113,16 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 		count, written, sliceIdx = 0, 0, 0
 		lastCfg, lastPage = nil, nil; table.clear(lastDump); autoPrev = nil
 		local header = `---- Selfblox {VERSION} {os.date("%Y-%m-%d ")}{clock(true)} ----\n`
-		if writeLog(header, true) then
+		if appendMode() then
+			written = #readLog() -- 追加模式的实际文件大小, 切片和状态行都按总大小算
+			if writeLog(header, false) then
+				cleanupStatus = "追加模式: 保留旧日志"
+				writeLog(cleanupStatus .. "\n", false)
+				if logFns.newSession then pcall(logFns.newSession) end
+			else
+				cleanupStatus = "追加失败(缺 appendfile/writefile)"
+			end
+		elseif writeLog(header, true) then
 			cleanupStatus = cleanupOldLogs()
 			writeLog(cleanupStatus .. "\n", false) -- 清理结果进入新会话主日志, 可离线复核
 			if logFns.newSession then pcall(logFns.newSession) end
@@ -250,6 +262,9 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 		onerr = function(err) say("log_status", `记录出错 (下一轮再试): {tostring(err)}`) end }
 	feature{ group = "录制",  key = "logdetail", save = "logdetail", label = "录明细", set = function(v) if v then table.clear(lastDump) end end }
 	feature{ group = "录制",  key = "logslice", save = "logslice", def = true, label = "25MB切片" }
+	feature{ group = "录制",  kind = "cycle", key = "logwrite", save = "logwrite", def = "overwrite", label = "日志写入",
+		cycle = { "overwrite", "append" }, text = { overwrite = "写入 覆盖", append = "写入 追加" },
+		set = function(v) inited = false; count, written, sliceIdx = 0, 0, 0; if v == "append" then cleanupStatus = "追加模式待启动" else cleanupStatus = "覆盖模式待启动" end end }
 	-- 录制相关的控件全在这一页: 下面这些原来在 机 / 枪 页, 函数还在各自的块里, 通过 logFns 调
 	feature{ group = "录制",  key = "wdiag", label = "武器探针", set = function(v) if not logFns.setWdiag then return false end; return logFns.setWdiag(v) end }
 end
