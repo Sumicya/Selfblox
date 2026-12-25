@@ -620,8 +620,39 @@ PY
 
 ### 实施结果（2026-12-25）
 
-- `src/features/recorder.luau`：新增 `appendMode()`；「日志写入」控件放在「写报告」下方，`w = 1` 整行，文字为「日志写入 [覆盖] 追加 / 日志写入 覆盖 [追加]」，避免被挤在 1/3 格里看不见；`log_status` 追加「写入覆盖 / 写入追加」。`initLog()` 在 `F.logwrite == "append"` 时把 `written` 初始化为当前主日志字节数，追加会话头与「追加模式: 保留旧日志」，不调用 `cleanupOldLogs()`；覆盖模式保持原重置、读回核验与清理。新增整行「日志写入」循环钮 `logwrite`（`overwrite` / `append`，默认 `overwrite`，`save = "logwrite"`）；切换时重置 `inited/count/written/sliceIdx`，下一轮按新模式重开会话。
+- `src/features/recorder.luau`：新增 `appendMode()`；「日志写入」控件保持现有 1/3 格循环钮样式，文字为「写入 覆盖 / 写入 追加」，不新增整行/方括号样式；`log_status` 保持原格式。`initLog()` 在 `F.logwrite == "append"` 时把 `written` 初始化为当前主日志字节数，追加会话头与「追加模式: 保留旧日志」，不调用 `cleanupOldLogs()`；覆盖模式保持原重置、读回核验与清理。新增「日志写入」循环钮 `logwrite`（`overwrite` / `append`，默认 `overwrite`，`save = "logwrite"`）；切换时重置 `inited/count/written/sliceIdx`，下一轮按新模式重开会话。
 - 追加模式仍走原有 `writeLog(txt, false)`：有 `appendfile` 就追加；没有则 `readLog() .. txt` 后 `writefile`。`25MB切片` 的 `written` 按总文件大小计，旧切片/`Selfblox_log.prev.txt` 不删除。`写报告` 仍由 `runtimeHooks.dumpNow` 覆盖 `selfblox_dump.txt`，不跟随此钮。
 - 测试：`tools/log_test.lua` 新增 A2、D1、D2；修正旧 C4 的日期期望与「武器诊断」→「武器探针」的旧标签（`tools/run_log_test.py` 同步）。`python3 tools/run_log_test.py --luau /tmp/luau-bin/luau` → `35 ok, 0 FAIL` / `LOG_OK`。
-- 构建与检查：`python3 tools/build.py --check` → `BUILD_OK sha256=693d79695490f0463d70817f2ac85f0cdb654e4abf962b6024715b06f5427683 bytes=334868 sources=18`；`compilecheck` `-O0/-O1/-O2` 三档通过；`deadscan` 1 个 Luau 文件、问题 0；`layout` OK；`moc` 43 ok；`plane_log` 10 ok；Python unittest 47 项仍只有 2 项旧 `test_apiscan` 失败。
+- 构建与检查：`python3 tools/build.py --check` → `BUILD_OK sha256=6423c53b6c6cab3d175e2932e52045a3cd40f39d4367bca0113a60cca4467791 bytes=334748 sources=18`；`compilecheck` `-O0/-O1/-O2` 三档通过；`deadscan` 1 个 Luau 文件、问题 0；`layout` OK；`moc` 43 ok；`plane_log` 10 ok；Python unittest 47 项仍只有 2 项旧 `test_apiscan` 失败。
 - 新日志证据：`Selfblox_log.txt` 3,631,780 B、40,338 行、413 轮、单条会话头，当前覆盖行为确实只留一轮；该日志来自旧 bundle（无 `省` / `状态` 字段），不能用来验证本轮追加模式或上一轮死区。追加模式在 Delta 真机的 `appendfile` 保留行为、切片总大小与旧文件清理边界仍未验证。
+
+## 2026-12-25：纠正「看不到按钮」与样式回退
+
+### 观测事实
+
+- 用户执行的入口是 `https://raw.githubusercontent.com/Sumicya/Selfblox/main/selfblox.lua`。本轮读取该 URL：333,217 B，sha256 `d018fbe0d5c2d9525561b4c7b9f80044d92b26a6c763312e3ab5b544e807a796`，内容没有 `logwrite`；对应远端 `main` 仍为 `3db524cc2b6d644d11677b7a47102d7a67f264a8`。
+- 本地最终构建为 334,748 B，sha256 `6423c53b6c6cab3d175e2932e52045a3cd40f39d4367bca0113a60cca4467791`，包含 `logwrite`。因此「执行很多次看不到」首先是远端未推送，而不是面板控件回调失败。
+- 上一轮把控件改成整行、方括号文字并加状态行，用户要求样式退回；本轮恢复为标准 1/3 格循环钮，文字只用 `写入 覆盖` / `写入 追加`，状态行恢复原格式。
+- 规范读证：`Sumicya/selfs` main `3ce75cb9ed20899662384d3d999b77cc3b36340b` 的 `GLOBAL.md`，19,517 B，已读全文。
+
+### 四问
+
+**一、顶尖实践还会补什么？**
+
+- 交付判据必须包含「用户入口实际拿到的字节」与「界面可操作性」，不能只验证本地源码和清单。远端 raw 的哈希与本地产物不一致时，功能视为未交付。
+
+**二、应从哪份原始材料入手？**
+
+- 用户给出的 raw URL、`git ls-remote` 的 main SHA、本地 `selfblox.lua` 的 `wc -c`/`sha256sum`、`src/features/recorder.luau` 的 `logwrite` 注册、`tools/log_test.lua` 与 `tools/run_layout_test.py`。
+
+**三、用什么方法和工具？**
+
+- 用 `curl` 读 raw 文件并对比哈希；用 `git push origin main` 非强制推送本地提交；用 `git ls-remote` 和再次 `curl` 复验远端字节；用 `run_log_test`、`run_layout_test`、`build --check`、`compilecheck`、`deadscan` 验证本地产物。
+
+**四、用什么外部指标证明结果正确？**
+
+- 推送后 raw `main/selfblox.lua` 的字节数与 sha256 等于本地最终构建；raw 文本包含 `logwrite` 和 `写入 覆盖`；`git ls-remote` 的 main SHA 等于本地 HEAD；日志测试 35 ok，布局测试断言 `logwrite:cycle` 为标准 1/3 行。
+
+### 实施边界
+
+- 只回退样式和推送交付，不改变追加/覆盖的实际写入语义、默认覆盖、报告始终覆盖、日志内容格式、切片上限或清理规则；不新增依赖、工作流、版本号或部署。

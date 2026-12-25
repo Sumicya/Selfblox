@@ -171,8 +171,7 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 		count += 1
 		local lim = if cap > 0 then `{math.floor(cap / 1024)}KB` else "不限"
 		local sl = if sliceIdx > 0 then `已切{sliceIdx}片 · ` else ""
-		local wm = if appendMode() then "追加" else "覆盖"
-		say("log_status", `#{count} · {math.floor(written / 1024)}KB / {lim} · {sl}{(if F.logdetail then "明细" else "简略")} · 写入{wm} · {cleanupStatus}`)
+		say("log_status", `#{count} · {math.floor(written / 1024)}KB / {lim} · {sl}{(if F.logdetail then "明细" else "简略")} · {cleanupStatus}`)
 	end
 	feature{ kind = "page", id = "log", tab = "志" }
 	feature{ group = "录制",  kind = "text", key = "log_status", label = "开录制持续写日志 · 24MB自动切片" }
@@ -258,14 +257,14 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 	end
 	-- 157: 「抓参数」按钮去掉了 (153 起自动抓, 主人原话「不用按按钮」); 要全量+原始 JSON 就翻日志里的「页面参数(自动)」段
 	feature{ group = "录制",  kind = "btn", w = 1, label = "写报告", fn = function() if dumpNow then dumpNow() end end }
-	feature{ group = "录制",  kind = "cycle", key = "logwrite", save = "logwrite", def = "overwrite", label = "日志写入", w = 1, lit = true,
-		cycle = { "overwrite", "append" }, text = { overwrite = "日志写入 [覆盖] 追加", append = "日志写入 覆盖 [追加]" },
-		set = function(v) inited = false; count, written, sliceIdx = 0, 0, 0; if v == "append" then cleanupStatus = "追加模式待启动" else cleanupStatus = "覆盖模式待启动" end end }
 	feature{ group = "录制",  kind = "num", key = "logint", def = 2, label = "间隔s" }
 	feature{ group = "录制",  key = "rec", save = "rec", label = "录制", set = function(v) if v then inited = false; count, written, sliceIdx = 0, 0, 0; cleanupStatus = "新会话待启动" end end, loop = logTick, every = function() return math.max(0.2, nn(S.logint)) end,
 		onerr = function(err) say("log_status", `记录出错 (下一轮再试): {tostring(err)}`) end }
 	feature{ group = "录制",  key = "logdetail", save = "logdetail", label = "录明细", set = function(v) if v then table.clear(lastDump) end end }
 	feature{ group = "录制",  key = "logslice", save = "logslice", def = true, label = "25MB切片" }
+	feature{ group = "录制",  kind = "cycle", key = "logwrite", save = "logwrite", def = "overwrite", label = "日志写入",
+		cycle = { "overwrite", "append" }, text = { overwrite = "写入 覆盖", append = "写入 追加" },
+		set = function(v) inited = false; count, written, sliceIdx = 0, 0, 0; if v == "append" then cleanupStatus = "追加模式待启动" else cleanupStatus = "覆盖模式待启动" end end }
 	-- 录制相关的控件全在这一页: 下面这些原来在 机 / 枪 页, 函数还在各自的块里, 通过 logFns 调
 	feature{ group = "录制",  key = "wdiag", label = "武器探针", set = function(v) if not logFns.setWdiag then return false end; return logFns.setWdiag(v) end }
 end

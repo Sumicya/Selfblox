@@ -174,7 +174,7 @@ end
 assert(found["pmYawL:hold"]==nil and found["pmPitchUp:hold"]==nil and found["pmanrate:num"]==nil)
 assert(found["carmode:cycle"] and found["oil:cycle"])
 local lw = assert(found["logwrite:cycle"], "logwrite cycle")
-assert(lw[2] == 1, "logwrite full-width row")
+assert(lw[2] == 1/3, "logwrite standard 1/3 row")
 assert(not found["clipmode:cycle"] and not found["carclip:toggle"])
 assert(pages.gun and not pages.aim and not pages.grab and not pages.hud and #FAILED==0)
 assert(pages.gun.Parent==scroll)
