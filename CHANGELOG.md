@@ -1,3 +1,13 @@
+## 2026-12-25
+
+- **自动日志第二轮去重**：`src/features/plane.luau` 新增 `logFmt`，`[GAME]` 界面读数与 `[AIM]` 方向标志候选首次给全量，之后按「路径:类」只写 `+` 新增、`~` 变化、`-` 删除，单块上限 60/40 行，超出写「还有 N 项变化未列」；`[AIM-CAM]` 仍每轮输出；写报告路径保持全量。依据本轮 `Selfblox_log.zip`：5,390,354 B、40,752 行；`[AIM]` 18,450 行 3,000,022 B，`[GAME]` 4,050 行 381,788 B。
+- **状态行**：`src/features/movement.luau` 的 `uiTxt` 不再内嵌最多 16KB 的界面清单与「清单同上」状态，只留件数、62 位结构签名和「全量清单用写报告」；物件名里的换行/控制字节转成 `\xNN`，日志按行可解析。`uiInv`、16KB 截断与重复计数随之删除。
+- **武器 dump**：`src/features/plane_weapons.luau` 的 `dump(forLog)` 在自动日志分支省略逐条 `往来`/`开火#`（已有「武器往来」事件流），保留汇总、钩子、钉子、形状表并写一行提示；写报告仍全量。
+- **回归覆盖**：`tools/moc_test.lua` 增加 U7（状态行不含全量清单）与 U8（控制字符转义），43 ok；`tools/weap_test.lua` 内容断言改用 `dump(false)` 并新增 E0b（自动日志无逐条开火、写报告仍有）；新增 `tools/run_plane_log_test.py` / `tools/plane_log_test.lua`，10 ok。
+- **验证**：`tools/build.py --check` 输出 `BUILD_OK sha256=d018fbe0d5c2d9525561b4c7b9f80044d92b26a6c763312e3ab5b544e807a796 bytes=333217 sources=18`；`tools/compilecheck.py` 三档通过；`tools/deadscan.py` 问题 0；`tools/run_layout_test.py` 通过；`python3 -m unittest discover -s tools/tests` 47 项中 2 项旧失败（`test_apiscan`）；`run_log_test`、`run_flight_test`、`run_steer_test`、`run_fold_gesture_test`、`run_weapon_event_test` 与 `run_weap_test` 的 B5/B7/B9/B10/B12/B14/B16/E0 均与干净 `fcbc4d6` 基线相同，新增 E0b 通过。VERSION 保持 `26.12.20.3.179`，未出包。
+- **离线复算**：`[AIM]` 3,000,022 → 127,010 B；`[GAME]` 381,788 → 97,994 B；武器逐条副本 679,781 B 移除（补 151 行提示约 13,288 B）；`moc` 内嵌清单 98,718 B 移除。同一份日志预计 5,390,354 → 约 1.47 MB；这是离线复算，不是 Delta 新日志。
+- **未验证**：Delta 真机下一份日志的段体积、瞬时变化下的差分准确性、物件名转义在真机 UI 上的可读性。
+
 ## 2026-12-22
 
 - **日志界面清单去重**：`src/features/movement.luau` 的 `uiProbe` 不再把整份清单拼成签名，改为按「父/名:类」计数并计算两个 31 位多项式哈希（62 位十六进制签名）；`DUMP.ui(true)` 自动录制只写摘要与相对上次的增删，最多 120 行，超出明写「还有 N 项未列」；`DUMP.ui(false)`（写报告）仍输出全量。依据本轮 `Selfblox_log.txt`：13,475,629 B、269,279 行；状态行 01:20:39–01:21:13（34 秒）内的 15 份 `-- ui dump` 合计 12,996,652 B（96.45%），其余为 01:25–01:54 的设计参数段；同一批清单按新算法复算约 71 行、约 3.3 KB。

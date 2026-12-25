@@ -21,6 +21,17 @@
       "limit": "桩不等于 Roblox/Delta：真机 GC 里设计表与弹药状态表在哪、弹药字段叫什么、服务器是否按自己的设计副本校验发射，都只能由真机日志判定。 新增 N3b/N3c：覆盖只存在于 fuselage.sections 的 AIM-9L 与 an_m64 映射及扣减回拉；假游戏不证明服务端弹药状态一定采用同一字段。 新增 N3d：机身段设计副本的 missiles/bombs 扣减回拉；仍需 Luau runner 与 Delta 真机验证。"
     },
     {
+      "path": "tools/plane_log_test.lua",
+      "why": "自测用的纯逻辑桩：tools/run_plane_log_test.py 从 src/features/plane.luau 提取 logFmt（差分与转义），在 Luau 0.751 下验证首次全量、不变为空、增/改/删、单块上限与控制字符转义；不随产品分发。",
+      "limit": "只验证差分函数本身与静态接线，不证明真机 UI 树的变化频率、名字里的真实控制字符分布，也不替代 Delta 日志体积复验。"
+    },
+    {
+      "path": "tools/run_plane_log_test.py",
+      "why": "按 START/END 行从 plane.luau 提取 logFmt 并静态检查 planeLines/uiSummary/uiAimSummary 已接入；不执行 Roblox 全局。",
+      "limit": "提取依赖 logFmt 声明与 envKey 行的字面形状；源码重命名或移动该段会直接报错，需要同步更新 START/END。"
+    },
+
+    {
       "path": "tools/apiscan.py",
       "why": "完整 apiscan.py 上次运行用的官方 API Dump 是 2026-12-01；2026-12-16 从 Roblox Client Tracker 提交 c35bde6d52887c25fa3f041d18dcf9dfb70428fe（提交说明 0.751.0.7511587，日期 2026-12-14）取到较新的 API-Dump.json。本轮只做 Enum / GetService / Instance.new / mk 类名子集核对：45 个枚举引用、10 个服务名、41 个 Instance.new/mk 类名引用均未发现缺项；完整 apiscan.py 尚未执行。 2026-12-18 对多变量声明与多目标重赋值采用保守 unknown 策略，避免把首个 RHS 类型复制给其他目标或沿用旧类型；新增两类回归用例。 2026-12-18 进一步识别重复 local 声明、函数参数、for 循环变量与局部 game 遮蔽；任何可能跨作用域混淆的名称全局禁用类型推断，并新增四项回归用例。 同时将 local function 与具名 function 声明加入名称遮蔽集合，新增两项回归用例。",
       "limit": "这仍是保守名称级降级，不是完整 Luau parser / lexical scope tree；局部名称一旦重复会在整个文件禁用其推断，可能漏报。类型注解、复杂多目标赋值、闭包捕获及函数表达式等仍未逐作用域建模。需运行 tools/tests/test_apiscan.py 并使用与目标客户端匹配的官方 API Dump 执行完整扫描。"

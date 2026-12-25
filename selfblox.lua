@@ -940,10 +940,11 @@ local function installMovement(C) -- ═════════ 动: 角色 (�
 
 	-- ── 游戏自己的输入物件探针 ─────────────────────────────────────────────
 	-- 这游戏有自己的跳跃/趴下滑竿, 控制不走 Roblox 那套, 两个官方源又都排除了, 所以要认游戏自己的控件: 每秒认「Position 变过」的子物件当滑块 (26.10.15.6.89 实测没认出: 右半屏 6 个 ImageIcon 只有坐标能分, 是横排图标)。
-	local uiFound, uiSeen, uiInv, uiInvN, uiSent, uiSig, uiDone, uiT = {}, {}, "", 0, nil, "", false, -1e9
-	local uiFull = {} -- 没截断的那份: 日志行有字节护栏, 写报告里没有
+	local uiFound, uiSeen, uiInvN, uiSig, uiDone, uiT = {}, {}, 0, "", false, -1e9
+	local uiFull = {} -- 全量清单只留给「写报告」: 自动日志不内嵌, 避免把状态行拆成多行
 	local UI_DIFF_MAX = 120 -- 自动日志每轮最多列这么多条结构变化; 全量清单走「写报告」
 	local uiCounts, uiLoggedSig, uiLoggedCounts = {}, nil, nil
+	local function escName(s) return (tostring(s):gsub("%c", function(c) return string.format("\\x%02x", c:byte()) end)) end -- 游戏物件名可能含换行/控制字节
 	local function halfW() return ((vp and vp.X) or 800) / 2 end
 	-- 滑块相对底座几何中心的偏移, 归一到 -1..1。不认「静止位置」: 那得等松手才知道, 而松手正是分不清的时候
 	local function knobVal(base, knob)
@@ -975,7 +976,7 @@ local function installMovement(C) -- ═════════ 动: 角色 (�
 						for _, c in ipairs(g:GetChildren()) do if c:IsA("GuiObject") then nc += 1 end end
 						-- 标志两位: 可见 V/v, Active A/-。隐的和 Active=false 的一起列 —— 触屏控件常常
 						-- 是 Active=false 靠 InputBegan 自己收事件, 只收 Active 的会把真控件整个漏掉。
-						inv[#inv + 1] = string.format("%s/%s:%s@%s,%s %sx%s %s%s 子%d", (par and par.Name) or "?", g.Name, g.ClassName,
+						inv[#inv + 1] = string.format("%s/%s:%s@%s,%s %sx%s %s%s 子%d", escName((par and par.Name) or "?"), escName(g.Name), g.ClassName,
 							px(ap and ap.X), px(ap and ap.Y), px(sz and sz.X), px(sz and sz.Y),
 							g.Visible ~= false and "V" or "v", g.Active == true and "A" or "-", nc)
 						-- 认滑块仍然要求底座是方的: knobVal 拿底座尺寸当分母, 尺寸不对会算出鬼值。
@@ -1013,16 +1014,8 @@ local function installMovement(C) -- ═════════ 动: 角色 (�
 		h2 = (h2 * 65599 + nFound) % 2147483647
 		uiCounts = counts
 		uiSig = string.format("%08x%08x", h1, h2)
-		-- 16KB 是护栏不是筛选: 日志超 S.logmax 就整个重写, 上千物件的清单会把速度样本全冲掉。砍了几个明写出来。
-		local parts, used, cut = {}, 0, 0
-		for i, s in ipairs(inv) do
-			if used + #s > 16384 then cut = #inv - i + 1; break end
-			parts[#parts + 1] = s
-			used += #s + 1
-		end
 		uiInvN = #inv
 		uiFull = inv
-		uiInv = table.concat(parts, " ") .. (cut > 0 and `…还有 {cut} 个没列(超16KB, 全清单在「写报告」里)` or "")
 		uiDone = true
 	end
 	local function uiTxt()
@@ -1033,10 +1026,8 @@ local function installMovement(C) -- ═════════ 动: 角色 (�
 		end
 		if #o > 0 then table.sort(o); return table.concat(o, " ") end
 		if not uiDone then return "还没探过" end
-		-- 结构签名(去像素坐标)不变就不重打 16KB 清单: 否则 1px 动画/浮动条会每轮把全清单刷进日志。
-		if uiSig == uiSent then return `没认出滑块 (视口 {vp.X}x{vp.Y}; 物件 {uiInvN} 个, 清单同上)` end
-		uiSent = uiSig
-		return `没认出滑块 (视口 {vp.X}x{vp.Y}; 物件 {uiInvN} 个; 全清单: {uiInv})`
+		-- 状态行只放摘要: 16KB 清单会拆行且与「写报告」/ui dump 重复, 全量按需取。
+		return `没认出滑块 (视口 {vp.X}x{vp.Y}; 物件 {uiInvN} 个; 结构 {uiSig}; 全量清单用「写报告」)`
 	end
 
 	local function viewSize()
@@ -3596,14 +3587,18 @@ local function installPlaneWeapons(P) -- ═════════ 武: 无限
 		end
 		feature{ group = "武器",  kind = "btn", w = 0.5, label = "补弹", fn = function() rearmNow(true) end } -- 146: 按一下只问一次服务器 (144 并进来的「先重放再问服务器」是同一个补弹跑两遍)
 		feature{ group = "武器",  kind = "text", key = "weap_status", label = "开关开着才补; 武器事件随普通录制写入", init = function() hook(); pcall(wWire); pcall(wFlush) end, off = function() ncDel("weap") end } -- 157 查实: 这行是活状态 (武器诊断每半秒刷), 不能删
-		feature{ kind = "dump", key = "weap", dump = function()
+		feature{ kind = "dump", key = "weap", dump = function(forLog)
 			local L = { `-- 武器: 导弹={tostring(F.wmissile)} 机炮={tostring(F.wammo)} 炸弹={tostring(F.wbomb)} {status()} 自动补弹上次返回={rearmRes}` }
 				L[#L + 1] = `-- 武器往来: 记到 {wCount} 种 (发 {wSent} / 收 {wGot}), 服务器推送连接={wConn and "已挂" or "没挂 (PlaneNet.Weapons 还没出现)"}, 日志={if (F.rec or F.logdetail) then "开" else "关 (只留在这里)"}, 开火即补={fireFixN} 次`
 				L[#L + 1] = `-- 武器使用时刻: 累计 {wShotTotal} 次, 保留最近 {#wShots} 次`
-				for i = math.max(1, #wShots - 39), #wShots do local r = wShots[i]; L[#L + 1] = `  开火#{i + wShotTotal - #wShots} {r.at} {r.verb} {r.body}` end
+				if forLog then -- 逐条开火/往来已由 wFlush 写入「武器往来」事件流, 自动日志不重复; 写报告仍给全量
+					if #wShots > 0 or #wTrail > 0 then L[#L + 1] = `  (自动日志不重复列逐条开火/往来: 见事件流; 全量用「写报告」)` end
+				else
+					for i = math.max(1, #wShots - 39), #wShots do local r = wShots[i]; L[#L + 1] = `  开火#{i + wShotTotal - #wShots} {r.at} {r.verb} {r.body}` end
+				end
 				for _, x in ipairs(notes) do L[#L + 1] = "  探针 " .. x .. ((noteN[x] or 1) > 1 and ` ×{noteN[x]}` or "") end -- 147: 探针数到几张一样的表就 ×N
 				for _, x in ipairs(side) do L[#L + 1] = `  钩子 {x} ×{sideN[x]} (累计, 末次 {sideT[x]})` end -- 147: 累计几次 + 末次时刻, 不再每行一条「(第 N 次)」
-				for i = math.max(1, #wTrail - 30), #wTrail do local r = wTrail[i]; L[#L + 1] = `  往来 {r.at} {r.dir} {r.verb} {r.body}{(r.n > 1 and " ×" .. r.n or "")}` end
+				if not forLog then for i = math.max(1, #wTrail - 30), #wTrail do local r = wTrail[i]; L[#L + 1] = `  往来 {r.at} {r.dir} {r.verb} {r.body}{(r.n > 1 and " ×" .. r.n or "")}` end end
 				for i, r in ipairs(pins) do
 						if not r.dead then L[#L + 1] = `  钉[{#pins - i + 1}] {r.sw} {r.path} = {tostring(r.last)} (最大 {r.max}, 掉过 {r.hits} 次{r.up and ", 上值" or ""}{r.noisy and ", 自己会变" or ""})` end
 				end
@@ -3634,7 +3629,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	local GC_KEYS = { "thrust", "stall", "lift", "drag", "canard", "airspeed", "aoa", "gforce", "wing", "flap", "aileron", "elevator", "rudder", "fuel", "planenet", "blueprint", "rearm", "climb", "mach", "ryanj", "mass", "centre", "center", "tailarea", "tiptwist", "sweep", "span", "taper", "flaptravel", "incidence", "tailplane", "airbrake", "altitude", "tanks", "controls", "wings", "chord", "dihedral", "engine", "throttle", "balance", "maxthrust", "isp", "bypass", "afterburner", "drythrust", "wetthrust", "fuelburn", "airdensity", "cd0", "clmax", "stallangle", "wingarea", "aspectratio", "loadfactor", "maxg", "maxspeed", "gimbal", "vector" }
 	local planes, remotes, gcSeen = {}, {}, {}
 	ownTbl[WING_PARTS], ownTbl[GC_KEYS], ownTbl[planes], ownTbl[remotes], ownTbl[gcSeen] = true,true,true,true,true
-	local scanVer, logScan, scanAt, lastRescanAt, lastRemN, lastEnv, lastEnvS, lastPS, lastUS, wsN, hadLoading = 0,-1,nil,0,-1,{},"","","",-1,false
+	local scanVer, logScan, scanAt, lastRescanAt, lastRemN, lastEnv, lastEnvS, lastPS, lastUI, wsN, hadLoading = 0,-1,nil,0,-1,{},"","",{},-1,false
 	local function isRemote(d) return d:IsA("RemoteEvent") or d:IsA("RemoteFunction") or d:IsA("UnreliableRemoteEvent") end
 	local function wantRemote(d) return hint(d:GetFullName(), WING_REMOTES) ~= nil end
 	local function inspectPlane(m, tag)
@@ -3776,6 +3771,31 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		if #ma > 0 then table.sort(ma); L[#L + 1] = `  玩家属性: {table.concat(ma, ", ")}` end
 		return L
 	end
+	local logFmt = {} -- 自动日志差分: 首次全量, 之后只列新增/变化/删除; 写报告仍走全量
+	logFmt.esc = function(s) return (tostring(s):gsub("%c", function(c) return string.format("\\x%02x", c:byte()) end)) end -- 游戏物件名可能含换行/控制字节
+	logFmt.key = function(line) return line:match("^(.-) @%-?%d") or line end -- 路径:类; 位置/文字/图片变化算同一条
+	logFmt.diff = function(prev, lines, cap)
+		local cur, add, gone = {}, {}, {}
+		for _, raw in ipairs(lines) do
+			local line = (raw:gsub("^%s+", ""))
+			local key = logFmt.key(line)
+			cur[key] = line
+			local was = prev[key]
+			if was == nil then add[#add + 1] = "+ " .. line
+			elseif was ~= line then add[#add + 1] = "~ " .. line end
+		end
+		for key in pairs(prev) do if cur[key] == nil then gone[#gone + 1] = key end end
+		table.sort(gone)
+		local diff, hidden = {}, 0
+		for _, line in ipairs(add) do
+			if #diff < cap then diff[#diff + 1] = line else hidden += 1 end
+		end
+		for _, key in ipairs(gone) do
+			if #diff < cap then diff[#diff + 1] = "- " .. key else hidden += 1 end
+		end
+		if hidden > 0 then diff[#diff + 1] = `  …还有 {hidden} 项变化未列 (上限 {cap} 行, 全量用「写报告」)` end
+		return diff, cur
+	end
 	local function envKey(s) return s:match("^%s*([^(:]+)") end -- 行首标签: Workspace / RS.PlaneBuilder脚本 / 玩家属性 …
 	local function uiSummary()
 		local pg = me:FindFirstChildOfClass("PlayerGui")
@@ -3792,7 +3812,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 							if not full:find("Tiles.", 1, true) and not full:find("EngineCatalogue", 1, true) then
 								local p, z, tb = d.AbsolutePosition, d.AbsoluteSize, d.TextBounds
 								local tag = own and "SB" or "GAME"
-								out[#out + 1] = "  [" .. tag .. "] " .. full:gsub("^.*PlayerGui%.", "") .. " @" .. math.floor(p.X) .. "," .. math.floor(p.Y) .. " " .. math.floor(z.X) .. "x" .. math.floor(z.Y) .. " text=" .. math.floor(tb.X) .. "x" .. math.floor(tb.Y) .. " = \"" .. tx:gsub("\n", " ") .. "\""
+								out[#out + 1] = "  [" .. tag .. "] " .. logFmt.esc(full:gsub("^.*PlayerGui%.", "")) .. " @" .. math.floor(p.X) .. "," .. math.floor(p.Y) .. " " .. math.floor(z.X) .. "x" .. math.floor(z.Y) .. " text=" .. math.floor(tb.X) .. "x" .. math.floor(tb.Y) .. " = \"" .. logFmt.esc((tx:gsub("[\r\n]+", " "))) .. "\""
 							end
 						end
 					end
@@ -3860,7 +3880,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 							local strokeInfo = stroke and string.format(" stroke=%.1f/%.2f", stroke.Thickness, stroke.Transparency) or ""
 							local cornerInfo = corner and string.format(" corner=%.2f/%.1f", corner.CornerRadius.Scale, corner.CornerRadius.Offset) or ""
 							local anchor = d.AnchorPoint
-							local path = d:GetFullName():gsub("^.*PlayerGui%.", "")
+							local path = logFmt.esc(d:GetFullName():gsub("^.*PlayerGui%.", ""))
 							out[#out + 1] = string.format("  [AIM] %s:%s @%.0f,%.0f %.0fx%.0f center=%.1f,%.1f anchor=%.2f,%.2f rot=%.1f z=%d inset=%s bg=%s/%.2f%s%s%s",
 								path, d.ClassName, pos.X, pos.Y, size.X, size.Y, cx, cy, anchor.X, anchor.Y, d.Rotation, d.ZIndex, inset, bgHex, d.BackgroundTransparency, imageInfo, strokeInfo, cornerInfo)
 							count += 1
@@ -3874,6 +3894,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		table.sort(out)
 		return out
 	end
+
 	local function gcProbe(skipSeen)
 		if type(getgc) ~= "function" then return { "  getgc 不可用" } end
 		local ok, gc = pcall(getgc, false)
@@ -5228,7 +5249,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		return setGuard
 	end
 	local setGuard = installGuard()
-	local lastAimS = ""
+	local lastAim = nil -- 自动日志的方向标志候选上次输出表; 关掉探针后清空, 下次重新给全量
 	local function planeLines(forLog)
 		local pg = me:FindFirstChildOfClass("PlayerGui")
 		local loadingGone = hadLoading and not (pg and pg:FindFirstChild("LoadingScreen"))
@@ -5257,9 +5278,10 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			end
 			local pS = table.concat(pL, "\n")
 			local uiL = uiSummary()
-			local uiS = table.concat(uiL, "\n")
+			local uiDiff, uiCur = nil, nil
+			if forLog then uiDiff, uiCur = logFmt.diff(lastUI, uiL, 60) end
 			local gcL = if F.logdetail then gcProbe(if forLog then gcSeen else nil) else {}
-			local chg = (not forLog) or (envS ~= lastEnvS) or (pS ~= lastPS) or (#remotes ~= lastRemN) or (uiS ~= lastUS) or (#gcL > 0)
+			local chg = (not forLog) or (envS ~= lastEnvS) or (pS ~= lastPS) or (#remotes ~= lastRemN) or (forLog and #uiDiff > 0) or (#gcL > 0)
 			if chg then
 				L[#L + 1] = `-- Wing It 采集 · 飞机 {#planes} · Remote {#remotes} · 重扫于 {(scanAt or "从未")}`
 				if not forLog or envS ~= lastEnvS then
@@ -5278,10 +5300,15 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 					for _, r in ipairs(remotes) do L[#L + 1] = `  {r.ClassName} {r:GetFullName()}` end
 					lastRemN = #remotes
 				end
-				if #uiL > 0 and (not forLog or uiS ~= lastUS) then
+				if forLog then
+					lastUI = uiCur
+					if #uiDiff > 0 then
+						L[#L + 1] = `-- Wing It 界面读数 ({#uiL} 项, 只列相对上次变化; 全量用「写报告」)`
+						for _, x in ipairs(uiDiff) do L[#L + 1] = "  " .. x end
+					end
+				elseif #uiL > 0 then
 					L[#L + 1] = `-- Wing It 界面读数 ({#uiL})`
 					for _, x in ipairs(uiL) do L[#L + 1] = x end
-					lastUS = uiS
 				end
 				if #gcL > 0 then L[#L + 1] = `-- GC 气动/配置表 ({#gcL})`; for _, x in ipairs(gcL) do L[#L + 1] = x end end
 			end
@@ -5342,13 +5369,18 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		end
 		if F.pmaneuver or F.wdiag then
 			local aimL = uiAimSummary()
-			local aimS = table.concat(aimL, "\n")
-			if not forLog or aimS ~= lastAimS then
+			if forLog then
+				local diff, cur = logFmt.diff(lastAim or {}, aimL, 40)
+				lastAim = cur
+				if #diff > 0 then
+					L[#L + 1] = `-- 活动方向标志候选 ({#aimL} 项, 只列相对上次变化; 全量用「写报告」)`
+					for _, line in ipairs(diff) do L[#L + 1] = "  " .. line end
+				end
+			else
 				L[#L + 1] = `-- 活动方向标志候选 ({#aimL})`
 				for _, line in ipairs(aimL) do L[#L + 1] = line end
-				lastAimS = aimS
 			end
-		else lastAimS = "" end
+		else lastAim = nil end
 		guardLines(L)
 		return L
 	end

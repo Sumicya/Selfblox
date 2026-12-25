@@ -1322,14 +1322,18 @@ local function installPlaneWeapons(P) -- ═════════ 武: 无限
 		end
 		feature{ group = "武器",  kind = "btn", w = 0.5, label = "补弹", fn = function() rearmNow(true) end } -- 146: 按一下只问一次服务器 (144 并进来的「先重放再问服务器」是同一个补弹跑两遍)
 		feature{ group = "武器",  kind = "text", key = "weap_status", label = "开关开着才补; 武器事件随普通录制写入", init = function() hook(); pcall(wWire); pcall(wFlush) end, off = function() ncDel("weap") end } -- 157 查实: 这行是活状态 (武器诊断每半秒刷), 不能删
-		feature{ kind = "dump", key = "weap", dump = function()
+		feature{ kind = "dump", key = "weap", dump = function(forLog)
 			local L = { `-- 武器: 导弹={tostring(F.wmissile)} 机炮={tostring(F.wammo)} 炸弹={tostring(F.wbomb)} {status()} 自动补弹上次返回={rearmRes}` }
 				L[#L + 1] = `-- 武器往来: 记到 {wCount} 种 (发 {wSent} / 收 {wGot}), 服务器推送连接={wConn and "已挂" or "没挂 (PlaneNet.Weapons 还没出现)"}, 日志={if (F.rec or F.logdetail) then "开" else "关 (只留在这里)"}, 开火即补={fireFixN} 次`
 				L[#L + 1] = `-- 武器使用时刻: 累计 {wShotTotal} 次, 保留最近 {#wShots} 次`
-				for i = math.max(1, #wShots - 39), #wShots do local r = wShots[i]; L[#L + 1] = `  开火#{i + wShotTotal - #wShots} {r.at} {r.verb} {r.body}` end
+				if forLog then -- 逐条开火/往来已由 wFlush 写入「武器往来」事件流, 自动日志不重复; 写报告仍给全量
+					if #wShots > 0 or #wTrail > 0 then L[#L + 1] = `  (自动日志不重复列逐条开火/往来: 见事件流; 全量用「写报告」)` end
+				else
+					for i = math.max(1, #wShots - 39), #wShots do local r = wShots[i]; L[#L + 1] = `  开火#{i + wShotTotal - #wShots} {r.at} {r.verb} {r.body}` end
+				end
 				for _, x in ipairs(notes) do L[#L + 1] = "  探针 " .. x .. ((noteN[x] or 1) > 1 and ` ×{noteN[x]}` or "") end -- 147: 探针数到几张一样的表就 ×N
 				for _, x in ipairs(side) do L[#L + 1] = `  钩子 {x} ×{sideN[x]} (累计, 末次 {sideT[x]})` end -- 147: 累计几次 + 末次时刻, 不再每行一条「(第 N 次)」
-				for i = math.max(1, #wTrail - 30), #wTrail do local r = wTrail[i]; L[#L + 1] = `  往来 {r.at} {r.dir} {r.verb} {r.body}{(r.n > 1 and " ×" .. r.n or "")}` end
+				if not forLog then for i = math.max(1, #wTrail - 30), #wTrail do local r = wTrail[i]; L[#L + 1] = `  往来 {r.at} {r.dir} {r.verb} {r.body}{(r.n > 1 and " ×" .. r.n or "")}` end end
 				for i, r in ipairs(pins) do
 						if not r.dead then L[#L + 1] = `  钉[{#pins - i + 1}] {r.sw} {r.path} = {tostring(r.last)} (最大 {r.max}, 掉过 {r.hits} 次{r.up and ", 上值" or ""}{r.noisy and ", 自己会变" or ""})` end
 				end

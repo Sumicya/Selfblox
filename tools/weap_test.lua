@@ -506,7 +506,7 @@ local function newCase(o)
 	function C.lines(key)
 		local e = C.feat(key, "dump")
 		if not e then error("没有 dump " .. key) end
-		return e.dump(true)
+		return e.dump(false) -- 内容断言走「写报告」全量; 自动日志分支只留汇总
 	end
 	function C.has(key, pat)
 		for _, l in ipairs(C.lines(key)) do if tostring(l):find(pat, 1, true) then return true end end
@@ -654,6 +654,10 @@ do -- 每次实际开火都独立记录本地时刻, 连续相同动词不合并
 	W.t += 1
 	C.fire(W.weapRem, "bomb", 1)
 	check("E0 开火记录保留每次使用时刻: 两次相同炸弹发射分别记时", C.has("weap", "武器使用时刻: 累计 2 次") and C.has("weap", "开火 00:01:40 bomb") and C.has("weap", "开火 00:01:41 bomb"), table.concat(C.lines("weap"), " | "):sub(1, 500))
+	local e = C.feat("weap", "dump")
+	local logTxt = table.concat(e.dump(true), "\n")
+	local repTxt = table.concat(C.lines("weap"), "\n")
+	check("E0b 自动日志不重复逐条开火/往来, 写报告仍有", logTxt:find("开火#", 1, true) == nil and logTxt:find("见事件流", 1, true) ~= nil and repTxt:find("开火#", 1, true) ~= nil, logTxt:sub(1, 160))
 end
 
 do

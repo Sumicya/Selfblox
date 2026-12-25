@@ -494,6 +494,14 @@ do
 	check("U5 删除物件: 只列 - 减项", txt4:find("- 屏幕/按钮:TextButton ×1", 1, true) ~= nil, txt4:sub(1, 120))
 	local full = e.dump(false)
 	check("U6 写报告仍给全量清单", #full >= 3 and table.concat(full, "\n"):find("屏幕/面板:Frame", 1, true) ~= nil, #full)
+	local info = C.info()
+	check("U7 状态行不再内嵌全量清单", info:find("全清单", 1, true) == nil and info:find("全量清单用「写报告」", 1, true) ~= nil, info:sub(-90))
+	C.G.gui.gnode("TextLabel", "坏\n名\1", C.G.gui.screen, 40)
+	C.frame(61); C.info()
+	local esc = e.dump(false)
+	local escTxt, rawCtrl = table.concat(esc, "\n"), false
+	for _, line in ipairs(esc) do if line:find("\n", 1, true) or line:find("\1", 1, true) then rawCtrl = true end end
+	check("U8 物件名控制字符转义为一行", not rawCtrl and escTxt:find("\\x0a", 1, true) ~= nil and escTxt:find("\\x01", 1, true) ~= nil, escTxt:sub(1, 90))
 end
 
 print(string.format("moc self-test: %d ok, %d FAIL", okN, failN))

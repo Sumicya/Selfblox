@@ -116,10 +116,11 @@ local function installMovement(C) -- ═════════ 动: 角色 (�
 
 	-- ── 游戏自己的输入物件探针 ─────────────────────────────────────────────
 	-- 这游戏有自己的跳跃/趴下滑竿, 控制不走 Roblox 那套, 两个官方源又都排除了, 所以要认游戏自己的控件: 每秒认「Position 变过」的子物件当滑块 (26.10.15.6.89 实测没认出: 右半屏 6 个 ImageIcon 只有坐标能分, 是横排图标)。
-	local uiFound, uiSeen, uiInv, uiInvN, uiSent, uiSig, uiDone, uiT = {}, {}, "", 0, nil, "", false, -1e9
-	local uiFull = {} -- 没截断的那份: 日志行有字节护栏, 写报告里没有
+	local uiFound, uiSeen, uiInvN, uiSig, uiDone, uiT = {}, {}, 0, "", false, -1e9
+	local uiFull = {} -- 全量清单只留给「写报告」: 自动日志不内嵌, 避免把状态行拆成多行
 	local UI_DIFF_MAX = 120 -- 自动日志每轮最多列这么多条结构变化; 全量清单走「写报告」
 	local uiCounts, uiLoggedSig, uiLoggedCounts = {}, nil, nil
+	local function escName(s) return (tostring(s):gsub("%c", function(c) return string.format("\\x%02x", c:byte()) end)) end -- 游戏物件名可能含换行/控制字节
 	local function halfW() return ((vp and vp.X) or 800) / 2 end
 	-- 滑块相对底座几何中心的偏移, 归一到 -1..1。不认「静止位置」: 那得等松手才知道, 而松手正是分不清的时候
 	local function knobVal(base, knob)
@@ -151,7 +152,7 @@ local function installMovement(C) -- ═════════ 动: 角色 (�
 						for _, c in ipairs(g:GetChildren()) do if c:IsA("GuiObject") then nc += 1 end end
 						-- 标志两位: 可见 V/v, Active A/-。隐的和 Active=false 的一起列 —— 触屏控件常常
 						-- 是 Active=false 靠 InputBegan 自己收事件, 只收 Active 的会把真控件整个漏掉。
-						inv[#inv + 1] = string.format("%s/%s:%s@%s,%s %sx%s %s%s 子%d", (par and par.Name) or "?", g.Name, g.ClassName,
+						inv[#inv + 1] = string.format("%s/%s:%s@%s,%s %sx%s %s%s 子%d", escName((par and par.Name) or "?"), escName(g.Name), g.ClassName,
 							px(ap and ap.X), px(ap and ap.Y), px(sz and sz.X), px(sz and sz.Y),
 							g.Visible ~= false and "V" or "v", g.Active == true and "A" or "-", nc)
 						-- 认滑块仍然要求底座是方的: knobVal 拿底座尺寸当分母, 尺寸不对会算出鬼值。
@@ -189,16 +190,8 @@ local function installMovement(C) -- ═════════ 动: 角色 (�
 		h2 = (h2 * 65599 + nFound) % 2147483647
 		uiCounts = counts
 		uiSig = string.format("%08x%08x", h1, h2)
-		-- 16KB 是护栏不是筛选: 日志超 S.logmax 就整个重写, 上千物件的清单会把速度样本全冲掉。砍了几个明写出来。
-		local parts, used, cut = {}, 0, 0
-		for i, s in ipairs(inv) do
-			if used + #s > 16384 then cut = #inv - i + 1; break end
-			parts[#parts + 1] = s
-			used += #s + 1
-		end
 		uiInvN = #inv
 		uiFull = inv
-		uiInv = table.concat(parts, " ") .. (cut > 0 and `…还有 {cut} 个没列(超16KB, 全清单在「写报告」里)` or "")
 		uiDone = true
 	end
 	local function uiTxt()
@@ -209,10 +202,8 @@ local function installMovement(C) -- ═════════ 动: 角色 (�
 		end
 		if #o > 0 then table.sort(o); return table.concat(o, " ") end
 		if not uiDone then return "还没探过" end
-		-- 结构签名(去像素坐标)不变就不重打 16KB 清单: 否则 1px 动画/浮动条会每轮把全清单刷进日志。
-		if uiSig == uiSent then return `没认出滑块 (视口 {vp.X}x{vp.Y}; 物件 {uiInvN} 个, 清单同上)` end
-		uiSent = uiSig
-		return `没认出滑块 (视口 {vp.X}x{vp.Y}; 物件 {uiInvN} 个; 全清单: {uiInv})`
+		-- 状态行只放摘要: 16KB 清单会拆行且与「写报告」/ui dump 重复, 全量按需取。
+		return `没认出滑块 (视口 {vp.X}x{vp.Y}; 物件 {uiInvN} 个; 结构 {uiSig}; 全量清单用「写报告」)`
 	end
 
 	local function viewSize()

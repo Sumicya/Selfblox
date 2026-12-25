@@ -5,7 +5,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	local GC_KEYS = { "thrust", "stall", "lift", "drag", "canard", "airspeed", "aoa", "gforce", "wing", "flap", "aileron", "elevator", "rudder", "fuel", "planenet", "blueprint", "rearm", "climb", "mach", "ryanj", "mass", "centre", "center", "tailarea", "tiptwist", "sweep", "span", "taper", "flaptravel", "incidence", "tailplane", "airbrake", "altitude", "tanks", "controls", "wings", "chord", "dihedral", "engine", "throttle", "balance", "maxthrust", "isp", "bypass", "afterburner", "drythrust", "wetthrust", "fuelburn", "airdensity", "cd0", "clmax", "stallangle", "wingarea", "aspectratio", "loadfactor", "maxg", "maxspeed", "gimbal", "vector" }
 	local planes, remotes, gcSeen = {}, {}, {}
 	ownTbl[WING_PARTS], ownTbl[GC_KEYS], ownTbl[planes], ownTbl[remotes], ownTbl[gcSeen] = true,true,true,true,true
-	local scanVer, logScan, scanAt, lastRescanAt, lastRemN, lastEnv, lastEnvS, lastPS, lastUS, wsN, hadLoading = 0,-1,nil,0,-1,{},"","","",-1,false
+	local scanVer, logScan, scanAt, lastRescanAt, lastRemN, lastEnv, lastEnvS, lastPS, lastUI, wsN, hadLoading = 0,-1,nil,0,-1,{},"","",{},-1,false
 	local function isRemote(d) return d:IsA("RemoteEvent") or d:IsA("RemoteFunction") or d:IsA("UnreliableRemoteEvent") end
 	local function wantRemote(d) return hint(d:GetFullName(), WING_REMOTES) ~= nil end
 	local function inspectPlane(m, tag)
@@ -147,6 +147,31 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		if #ma > 0 then table.sort(ma); L[#L + 1] = `  玩家属性: {table.concat(ma, ", ")}` end
 		return L
 	end
+	local logFmt = {} -- 自动日志差分: 首次全量, 之后只列新增/变化/删除; 写报告仍走全量
+	logFmt.esc = function(s) return (tostring(s):gsub("%c", function(c) return string.format("\\x%02x", c:byte()) end)) end -- 游戏物件名可能含换行/控制字节
+	logFmt.key = function(line) return line:match("^(.-) @%-?%d") or line end -- 路径:类; 位置/文字/图片变化算同一条
+	logFmt.diff = function(prev, lines, cap)
+		local cur, add, gone = {}, {}, {}
+		for _, raw in ipairs(lines) do
+			local line = (raw:gsub("^%s+", ""))
+			local key = logFmt.key(line)
+			cur[key] = line
+			local was = prev[key]
+			if was == nil then add[#add + 1] = "+ " .. line
+			elseif was ~= line then add[#add + 1] = "~ " .. line end
+		end
+		for key in pairs(prev) do if cur[key] == nil then gone[#gone + 1] = key end end
+		table.sort(gone)
+		local diff, hidden = {}, 0
+		for _, line in ipairs(add) do
+			if #diff < cap then diff[#diff + 1] = line else hidden += 1 end
+		end
+		for _, key in ipairs(gone) do
+			if #diff < cap then diff[#diff + 1] = "- " .. key else hidden += 1 end
+		end
+		if hidden > 0 then diff[#diff + 1] = `  …还有 {hidden} 项变化未列 (上限 {cap} 行, 全量用「写报告」)` end
+		return diff, cur
+	end
 	local function envKey(s) return s:match("^%s*([^(:]+)") end -- 行首标签: Workspace / RS.PlaneBuilder脚本 / 玩家属性 …
 	local function uiSummary()
 		local pg = me:FindFirstChildOfClass("PlayerGui")
@@ -163,7 +188,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 							if not full:find("Tiles.", 1, true) and not full:find("EngineCatalogue", 1, true) then
 								local p, z, tb = d.AbsolutePosition, d.AbsoluteSize, d.TextBounds
 								local tag = own and "SB" or "GAME"
-								out[#out + 1] = "  [" .. tag .. "] " .. full:gsub("^.*PlayerGui%.", "") .. " @" .. math.floor(p.X) .. "," .. math.floor(p.Y) .. " " .. math.floor(z.X) .. "x" .. math.floor(z.Y) .. " text=" .. math.floor(tb.X) .. "x" .. math.floor(tb.Y) .. " = \"" .. tx:gsub("\n", " ") .. "\""
+								out[#out + 1] = "  [" .. tag .. "] " .. logFmt.esc(full:gsub("^.*PlayerGui%.", "")) .. " @" .. math.floor(p.X) .. "," .. math.floor(p.Y) .. " " .. math.floor(z.X) .. "x" .. math.floor(z.Y) .. " text=" .. math.floor(tb.X) .. "x" .. math.floor(tb.Y) .. " = \"" .. logFmt.esc((tx:gsub("[\r\n]+", " "))) .. "\""
 							end
 						end
 					end
@@ -231,7 +256,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 							local strokeInfo = stroke and string.format(" stroke=%.1f/%.2f", stroke.Thickness, stroke.Transparency) or ""
 							local cornerInfo = corner and string.format(" corner=%.2f/%.1f", corner.CornerRadius.Scale, corner.CornerRadius.Offset) or ""
 							local anchor = d.AnchorPoint
-							local path = d:GetFullName():gsub("^.*PlayerGui%.", "")
+							local path = logFmt.esc(d:GetFullName():gsub("^.*PlayerGui%.", ""))
 							out[#out + 1] = string.format("  [AIM] %s:%s @%.0f,%.0f %.0fx%.0f center=%.1f,%.1f anchor=%.2f,%.2f rot=%.1f z=%d inset=%s bg=%s/%.2f%s%s%s",
 								path, d.ClassName, pos.X, pos.Y, size.X, size.Y, cx, cy, anchor.X, anchor.Y, d.Rotation, d.ZIndex, inset, bgHex, d.BackgroundTransparency, imageInfo, strokeInfo, cornerInfo)
 							count += 1
@@ -245,6 +270,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		table.sort(out)
 		return out
 	end
+
 	local function gcProbe(skipSeen)
 		if type(getgc) ~= "function" then return { "  getgc 不可用" } end
 		local ok, gc = pcall(getgc, false)
@@ -1599,7 +1625,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		return setGuard
 	end
 	local setGuard = installGuard()
-	local lastAimS = ""
+	local lastAim = nil -- 自动日志的方向标志候选上次输出表; 关掉探针后清空, 下次重新给全量
 	local function planeLines(forLog)
 		local pg = me:FindFirstChildOfClass("PlayerGui")
 		local loadingGone = hadLoading and not (pg and pg:FindFirstChild("LoadingScreen"))
@@ -1628,9 +1654,10 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			end
 			local pS = table.concat(pL, "\n")
 			local uiL = uiSummary()
-			local uiS = table.concat(uiL, "\n")
+			local uiDiff, uiCur = nil, nil
+			if forLog then uiDiff, uiCur = logFmt.diff(lastUI, uiL, 60) end
 			local gcL = if F.logdetail then gcProbe(if forLog then gcSeen else nil) else {}
-			local chg = (not forLog) or (envS ~= lastEnvS) or (pS ~= lastPS) or (#remotes ~= lastRemN) or (uiS ~= lastUS) or (#gcL > 0)
+			local chg = (not forLog) or (envS ~= lastEnvS) or (pS ~= lastPS) or (#remotes ~= lastRemN) or (forLog and #uiDiff > 0) or (#gcL > 0)
 			if chg then
 				L[#L + 1] = `-- Wing It 采集 · 飞机 {#planes} · Remote {#remotes} · 重扫于 {(scanAt or "从未")}`
 				if not forLog or envS ~= lastEnvS then
@@ -1649,10 +1676,15 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 					for _, r in ipairs(remotes) do L[#L + 1] = `  {r.ClassName} {r:GetFullName()}` end
 					lastRemN = #remotes
 				end
-				if #uiL > 0 and (not forLog or uiS ~= lastUS) then
+				if forLog then
+					lastUI = uiCur
+					if #uiDiff > 0 then
+						L[#L + 1] = `-- Wing It 界面读数 ({#uiL} 项, 只列相对上次变化; 全量用「写报告」)`
+						for _, x in ipairs(uiDiff) do L[#L + 1] = "  " .. x end
+					end
+				elseif #uiL > 0 then
 					L[#L + 1] = `-- Wing It 界面读数 ({#uiL})`
 					for _, x in ipairs(uiL) do L[#L + 1] = x end
-					lastUS = uiS
 				end
 				if #gcL > 0 then L[#L + 1] = `-- GC 气动/配置表 ({#gcL})`; for _, x in ipairs(gcL) do L[#L + 1] = x end end
 			end
@@ -1713,13 +1745,18 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		end
 		if F.pmaneuver or F.wdiag then
 			local aimL = uiAimSummary()
-			local aimS = table.concat(aimL, "\n")
-			if not forLog or aimS ~= lastAimS then
+			if forLog then
+				local diff, cur = logFmt.diff(lastAim or {}, aimL, 40)
+				lastAim = cur
+				if #diff > 0 then
+					L[#L + 1] = `-- 活动方向标志候选 ({#aimL} 项, 只列相对上次变化; 全量用「写报告」)`
+					for _, line in ipairs(diff) do L[#L + 1] = "  " .. line end
+				end
+			else
 				L[#L + 1] = `-- 活动方向标志候选 ({#aimL})`
 				for _, line in ipairs(aimL) do L[#L + 1] = line end
-				lastAimS = aimS
 			end
-		else lastAimS = "" end
+		else lastAim = nil end
 		guardLines(L)
 		return L
 	end

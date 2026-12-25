@@ -47,6 +47,7 @@ tick 连接统一由 finalize 注册到 PreSimulation / PreRender，并归属功
 `apiscan.py` 与 `deadscan.py` 共用 `tools/luau_lexer.py`，识别长注释/字符串、转义短字符串、Luau 反引号插值和 token 行列位置。API 扫描器是明确受限的语法分析，不宣称完整 Luau AST；无法可靠推断的动态表达式不得猜测。
 
 - `run_moc_test.py` 与 `run_log_test.py` 直接加载 movement / recorder 源模块的显式安装函数，不再从产品 bundle 按注释切片。
+- `run_plane_log_test.py` 从 `plane.luau` 提取 `logFmt` 段，验证自动日志差分（首次全量、不变为空、增/改/删、上限、转义），并静态检查 `planeLines`/`uiSummary`/`uiAimSummary` 已接入该段。
 - 飞机测试仍针对 plane 模块内的飞行与武器子路径建立假环境；这类测试验证模拟对象与调用路径，不等同 Roblox 引擎或 Delta 执行器。
 - `flight_test.lua` 增加属性补丁所有权、游戏替换燃油字段、外部元表替换等回归用例。
 - `tools/blindspots.json` 继续记录没有真机证据的功能与 API 风险。不得把假环境测试或静态扫描标记为真机通过。

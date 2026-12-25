@@ -393,3 +393,134 @@
 - 验证输出：`BUILD_OK sha256=c2048de7c4e9e12400f89b363b3c9cbce497c6b3b041d917e09ae2c609665f2b bytes=331407 sources=18`；`compilecheck` 的 `-O0/-O1/-O2` 均 `ok`；`run_layout_test.py` 输出 `layout: rows/order/width OK`；`deadscan.py` 输出 `问题 0`；Python unittest 47 项中 2 项旧失败与改前一致。
 - 体积复算：用同一份日志的 15 份清单按新算法（结构键计数差、每轮上限 120 行）复算，输出 71 行、约 3,277 B；旧 UI 段 12,996,652 B。非 UI 部分 478,977 B 不变，同一份日志预计从 13,475,629 B 降到约 0.48 MB。该数字是离线复算，不是真机新日志。
 - 未验证：Delta 真机日志体积、瞬时 UI 变化下的增删准确性、README 在手机上的渲染。
+
+
+## 2026-12-25：自动日志第二轮去重（方向标志、界面读数、武器往来与状态行清单）
+
+状态：四问在本轮改代码前登记；实施与验证结果在本节末尾按实际命令补写。
+
+### 问题边界与观测事实
+
+1. 本轮上传 `Selfblox_log.zip`，解包后 `Selfblox_log.txt` 为 5,390,354 B、40,752 行，版本 `26.12.20.3.179`，首末时间为 `05:43:06`–`05:48:19`（313 秒，236 个轮次标记）。复核命令：`python3 -c "import zipfile;zipfile.ZipFile('Selfblox_log.zip').extractall('/tmp/sblog')"` 后 `wc -lc /tmp/sblog/Selfblox_log.txt`。
+2. 按行分类统计（分类脚本见本节末尾复算命令）：`[AIM]` 候选 18,450 行、3,000,022 B，占全文 55.7%；`[GAME]` 界面读数 4,050 行、381,788 B，占 7.1%；武器 dump 里的逐条 `往来` 4,644 行、480,111 B 与逐条 `开火#` 1,261 行、199,670 B，合计 679,781 B，占 12.6%；`-- ui dump` 段已按 2026-12-22 的结构去重，合计 121,831 B，占 2.3%。
+3. `[AIM]` 每轮固定 82 行（225 轮次有输出），但相邻两轮 82 项里只有 111 项位置发生过变化；即同一批候选被整份重写。`[GAME]` 每轮 150 行（27 次输出），26 次相邻比较共 1,632 行内容变化，其余 2,418 行重复。
+4. `moc` 状态行仍有 6 次把最多 16KB 的界面全清单内嵌在状态行里（`moc` 块共 241,255 B，最大单块 17,057 B）。清单里的游戏物件名含换行与控制字节，落盘后把状态行拆成多行，破坏按行解析。
+5. 武器 dump 的逐条 `往来` 与 `开火#` 已经由 `wFlush` 以 `── 武器往来 ──` 事件流逐条写入日志；dump 只是最近 30 条往来、最近 40 次开火的重复副本。
+
+### 四问
+
+**一、顶尖实践还会补什么？**
+
+- 自动日志记录「相对上次变化」，不重复整份不变结构；全量清单仍由「写报告」和 `DUMP[k](false)` 提供，证据不丢。
+- 变化行必须有上限并明写剩余项数，不静默截断。
+- 状态行只放摘要，不内嵌可离线重新生成的清单；物件名必须转义控制字符，保证一行一个物件、日志可按行解析。
+- 武器逐条事件只在事件流出现一次；dump 保留汇总、钉子与形状表，够复算即可。
+
+**二、应从哪份原始材料入手？**
+
+- 本轮 `Selfblox_log.zip` 解包出的 `Selfblox_log.txt`（5,390,354 B），重点为 225 段 `[AIM]`、27 段 `[GAME]`、154 段 `-- weap dump` 与 6 个内嵌清单的 `moc` 块。
+- `src/features/plane.luau` 的 `uiSummary`、`uiAimSummary`、`planeLines`；`src/features/movement.luau` 的 `uiProbe`、`uiTxt`、`DUMP.ui`；`src/features/plane_weapons.luau` 的 weap dump；`src/features/recorder.luau` 的 `forLog` 签名去重。
+- 生效规范：`Sumicya/selfs` main 提交 `3ce75cb9ed20899662384d3d999b77cc3b36340b` 的 `GLOBAL.md`，19,517 B，本轮全文读取。
+
+**三、用什么方法和工具？**
+
+- `planeLines` 对界面读数与方向标志候选维护上次输出表，按「路径:类」为键，只输出新增、内容变化与删除行，单块上限分别为 60 行与 40 行；`[AIM-CAM]` 每轮仍输出（相机姿态是逐帧证据）。
+- `uiTxt` 去掉内嵌 `uiInv`，只留件数、结构签名与「全量用写报告」；界面清单与方向标志路径在拼接日志前把控制字符转成 `\xNN`。
+- weap dump 的自动日志分支不输出逐条 `往来`/`开火#`，改由既有事件流承担；写报告分支保持全量。
+- 用同一份日志离线复算新算法的输出行数与字节数；用 Luau 0.751 运行项目测试与三档编译。
+
+**四、用什么外部指标证明结果正确？**
+
+- `tools/build.py --check` 输出 `BUILD_OK`；`tools/compilecheck.py` 三档通过；`tools/deadscan.py` 问题 0；`tools/run_moc_test.py` 输出 `MOC_OK`，新增用例覆盖状态行不再内嵌清单、控制字符转义、结构 diff 上限；新飞机日志测试覆盖首次全量、结构不变为空、增/改/删与写报告全量。
+- 离线复算：`[AIM]` 段从 3,000,022 B 降到约 127 KB；`[GAME]` 段从 381,788 B 降到约 98 KB；武器 dump 去掉逐条副本 679,781 B；状态行内嵌清单约 98 KB 消失。同一份日志预计从 5,390,354 B 降到约 1.46 MB。该数字是离线复算，不是 Delta 新日志。
+- Delta 真机复验：下一份日志的 `[AIM]`/`[GAME]` 段只列变化、物件名不含裸控制字符、武器逐条仍能在事件流找到。本轮无设备，标「未验证」。
+
+### 实施边界
+
+只改自动日志的记录粒度与状态行内容：不改变方向标志候选的采集范围、不改变界面读数的采样频率与 150 行截断规则、不改变武器事件队列与事件流格式、不改变 `DUMP[k](false)` 和「写报告」的全量输出。不新增运行时依赖、不新增工作流、不升级版本号。
+
+### 实施结果（2026-12-25）
+
+- `src/features/plane.luau`（1,924 行）：新增 `logFmt`：键取「路径:类」（去掉 ` @x,y` 起的坐标），首次给全量，之后只给 `+` 新增 / `~` 变化 / `-` 删除；`[AIM]`/`[GAME]` 单块上限 40/60 行，超出写「还有 N 项变化未列」。`lastUI`、`lastAim` 保存上次输出表；`uiSummary` 与 `uiAimSummary` 的路径、读数值先做控制字符转义；`[AIM-CAM]` 仍每轮输出。
+- `src/features/movement.luau`（423 → 414 行）：`uiTxt` 不再内嵌 `uiInv`，只给件数、结构签名和「全量清单用写报告」；删除 16KB 截断与 `uiSent` 去重；物件名里的换行/控制字节转成 `\xNN`。
+- `src/features/plane_weapons.luau`（1,359 行）：`dump` 接收 `forLog`；自动日志分支省略逐条 `往来` 与 `开火#`（已有「武器往来」事件流承担），保留汇总、钩子、钉子、形状表，并写一行「见事件流」提示；写报告分支保持全量。
+- 测试：`tools/moc_test.lua` 新增 U7（状态行不含全量清单）与 U8（控制字符转义）；`tools/weap_test.lua` 的内容断言改用 `dump(false)`，并新增 E0b（自动日志无逐条开火、写报告仍有）；新增 `tools/run_plane_log_test.py` 与 `tools/plane_log_test.lua`，覆盖首次全量、不变为空、增/改/删、单块上限与转义。
+
+验证输出（本机 Luau 0.751）：
+
+- `python3 tools/build.py --check` → `BUILD_OK sha256=d018fbe0d5c2d9525561b4c7b9f80044d92b26a6c763312e3ab5b544e807a796 bytes=333217 sources=18`。
+- `python3 tools/compilecheck.py` → `-O0/-O1/-O2` 均 `ok`；`python3 tools/deadscan.py` → `问题 0`；`python3 tools/run_layout_test.py` → `layout: rows/order/width OK`。
+- `python3 tools/run_moc_test.py` → `moc self-test: 43 ok, 0 FAIL` / `MOC_OK`；`python3 tools/run_plane_log_test.py` → `plane log self-test: 10 ok, 0 FAIL` / `PLANE_LOG_OK`。
+- 基线对比（干净 worktree `fcbc4d6` 跑同一批脚本）：`run_log_test` 同一条 `武器诊断: []` 失败；`run_flight_test` 仍报 `Malformed string`（生成文件行号 1979 → 1990，随源码行偏移）；`run_steer_test` 仍报 `GothamBold` nil；`run_fold_gesture_test` 仍 `3 ok, 9 FAIL`；`run_weapon_event_test` 仍在生成文件第 78 行调用 nil（测试里裸写 `wRec`）；`run_weap_test` 仍为 B5/B7/B9/B10/B12/B14/B16/E0 共 8 项失败。改后失败集合与基线相同，新增 E0b 通过，无新增回归。
+
+离线复算（`Selfblox_log.zip` 解包后的同一份 5,390,354 B 日志）：
+
+| 段 | 旧字节 | 新字节 | 说明 |
+| --- | ---: | ---: | --- |
+| `[AIM]` 18,450 行 | 3,000,022 | 127,010 | 225 轮，按 40 行上限差分（含 2 字节缩进） |
+| `[GAME]` 4,050 行 | 381,788 | 97,994 | 27 轮，按 60 行上限差分（含 2 字节缩进） |
+| 武器逐条 `往来`+`开火#` | 679,781 | 0 | 改由事件流承担；补 151 行提示约 13,288 B |
+| `moc` 内嵌界面清单 | 98,718 | 0 | 6 条状态行不再内嵌；改为结构签名 + 写报告提示（约数百字节） |
+
+按上述四段估算，同一份日志从 5,390,354 B 降到约 1.47 MB（差分头与「还有 N 项」提示另计，未逐字累加）。这是离线复算，不是 Delta 新日志。
+
+复算命令（解包 + 按同一差分规则计数）：
+
+```bash
+python3 - <<'PY'
+import re, zipfile
+zipfile.ZipFile('Selfblox_log.zip').extractall('/tmp/sblog')
+raw = open('/tmp/sblog/Selfblox_log.txt', 'rb').read().decode('utf-8', 'surrogateescape')
+L = raw.split('\n')
+def strip(s): return s.lstrip(' \t')
+def key(s):
+    m = re.match(r'^(.*?) @-?\d', strip(s))
+    return m.group(1) if m else strip(s)
+def diff(prev, items, cap):
+    cur, add, gone = {}, [], []
+    for s in items:
+        s = strip(s); k = key(s); cur[k] = s
+        if k not in prev: add.append('+ ' + s)
+        elif prev[k] != s: add.append('~ ' + s)
+    gone = sorted('- ' + k for k in prev if k not in cur)
+    out, hidden = [], 0
+    for x in add + gone:
+        if len(out) < cap: out.append(x)
+        else: hidden += 1
+    if hidden: out.append('…还有 %d 项变化未列 (上限 %d 行, 全量用「写报告」)' % (hidden, cap))
+    return out, cur
+for name, pref, cap in [('AIM', ('[AIM]', '[AIM-CAM]'), 40), ('GAME', ('[GAME]',), 60)]:
+    groups, cur, old, new = [], [], 0, 0
+    for ln in L:
+        if strip(ln).startswith(pref): cur.append(ln)
+        elif cur: groups.append(cur); cur = []
+    if cur: groups.append(cur)
+    prev = {}
+    for g in groups:
+        old += sum(len(x.encode('utf-8', 'surrogateescape')) + 1 for x in g)
+        d, prev = diff(prev, g, cap)
+        new += sum(2 + len(x.encode('utf-8', 'surrogateescape')) + 1 for x in d)
+    print(name, len(groups), old, new)
+weap = sum(len(ln.encode('utf-8', 'surrogateescape')) + 1 for ln in L
+           if ln.lstrip().startswith(('往来 ', '开火#')))
+print('weap', weap)
+inv = 0
+i = 0
+while i < len(L):
+    if L[i].startswith('moc '):
+        j = i + 1
+        while j < len(L) and not (L[j].startswith('moc ') or re.match(r'^\[\d\d:', L[j])
+                                  or re.match(r'^(gun|sibs|drift|log|plane) ', L[j])
+                                  or L[j].startswith('-- ') or L[j].startswith('配置 ')):
+            j += 1
+        p = L[i].find('全清单:')
+        if p >= 0:
+            inv += len(L[i][p:].encode('utf-8', 'surrogateescape'))
+            inv += sum(len(x.encode('utf-8', 'surrogateescape')) + 1 for x in L[i + 1:j])
+        i = j
+    else: i += 1
+print('moc_inventory', inv)
+PY
+```
+
+未验证：Delta 真机下一份日志的段体积、瞬时变化下的差分准确性、物件名转义在真机 UI 上的可读性。
