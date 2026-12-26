@@ -1,3 +1,7 @@
+## 2026-12-26
+- **短页底部剩余 4px 空白**：新日志各页 `页诊断` 的内容高与页高一致（`log` 104/104、`drift` 26/26、`plane` 368/368），页面内部没有缺控件；剩余空白来自菜单视口：`fitActivePage` 额外加 4px，`SB_MenuScroll` 又有 `PaddingBottom = 4`。现改为菜单高 `ROW + 内容高`，删除滚动内容底部 `UIPadding`；长页仍受 `BODY_MAX_H`/视口约束，滚动条和切页不变。布局测试改为断言不再保留独立 4px 空白。
+- **验证**：`build.py` 340,650 B / sha256 `09d2e21b…`；compilecheck 三档、deadscan、layout、moc、log、plane_log 通过；flight A1–A24 通过（既有 `planeLines` nil 与 T42 未执行边界不变）。真机短页底部视觉仍需下一份日志/截图确认。
+
 ## 2026-12-25
 - **无限油重扫退避 + 不损坏首参优先键**：新日志反复出现 `油箱候选 第 1/2 遍`、`未匹配, 将重扫 GC` 与 `拒绝 27/49/47/43/45/45/49`，无新候选时仍每 15 秒全量扫。`tankStep`/`claimTanks` 现在按连续无新增次数退避重扫（15→30→60→120 秒，新增候选立即恢复 15 秒；Q16 首次 15 秒补齐不变）；`mine` 先扫 `parts/design/geometry/wings/fuselage/owner...` 等归属键，再走通用扫描，减少大表把 256 项预算耗在无关字段。新增 A24（首次缺口保留 15 秒窗口）与 T42/T42b（大表 `parts` 自机拦截/外机放行）。
 - **验证**：`build.py` 340,714 B / sha256 `ad9db2d9…`；compilecheck 三档、deadscan、layout、moc、log、plane_log 通过；flight A1–A24 通过（A24 已验证；Q 段未纳入本轮验收）；T38–T42b 已登记但 flight runner 仍停在既有 `planeLines` nil 调用，未执行。真机扫描次数和 `认不出首参` 备注是否减少仍需下一份日志证明。

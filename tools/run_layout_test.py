@@ -20,8 +20,8 @@ if "AutomaticCanvasSize" in src:
     raise SystemExit("ScrollingFrame 不应依赖 AutomaticCanvasSize 重算隐藏页高度")
 if "scroll.CanvasSize = UDim2.new(0, 0, 0, height)" not in src or "pageHeights[name]" not in src:
     raise SystemExit("切页必须按构建时算好的页面高度显式写 CanvasSize")
-if "local contentH = scroll.CanvasSize.Y.Offset" not in src or "ROW + contentH + 4" not in src:
-    raise SystemExit("短页必须按内容高度收起菜单空白, 长页仍受视口上限约束")
+if "local contentH = scroll.CanvasSize.Y.Offset" not in src or "ROW + contentH)" not in src:
+    raise SystemExit("短页必须按内容高度收起菜单, 长页仍受视口上限约束")
 if "AutomaticSize = Enum.AutomaticSize.Y" in src:
     raise SystemExit("页面与分组 Frame 不应依赖 AutomaticSize 重算隐藏容器高度")
 if "foldHooks" in src or "groupFrame.Visible" in src:
@@ -40,8 +40,8 @@ if "on(UIS.InputChanged, gesture.move)" not in src:
     raise SystemExit("顶栏拖动必须按输入位移阈值取消点击")
 if "PaddingRight = UDim.new(0, 9)" in src:
     raise SystemExit("滚动条右侧不应保留避让区")
-if 'PaddingBottom = UDim.new(0, 4)' not in src:
-    raise SystemExit("滚动内容底部间距缺失")
+if 'PaddingBottom = UDim.new(0, 4)' in src:
+    raise SystemExit("短页底部不应再保留独立 4px 空白")
 
 # 只保留每条 feature 声明的布局字段；函数体和运行逻辑由测试替身隔离。
 decls = []
