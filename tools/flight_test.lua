@@ -288,6 +288,9 @@ local function newWorld(o)
 			W.gcFalse[#W.gcFalse + 1] = W.nearForeignTank
 			W.gcFalse[#W.gcFalse + 1] = W.nearForeignReg
 		end
+		if o.registrationOnly then -- 油箱表只从登记项 t 可达: 不在 getgc 顶层出现
+			for i = #W.gcFalse, 1, -1 do if W.gcFalse[i] == W.tanks["wing:2"] then table.remove(W.gcFalse, i) end end
+		end
 		for _, r in pairs(W.reg) do W.gcFalse[#W.gcFalse + 1] = r end
 		if W.cam then W.gcFalse[#W.gcFalse + 1] = W.cam end
 		if W.mirrorB then
@@ -328,6 +331,7 @@ local function newWorld(o)
 		hit = function(_, amt) rec("hit"); W.ds.heat += amt end,
 		cut = function(_, amt) rec("cut"); W.ds.heat += amt end,
 		lose = function() rec("lose"); W.ds.heat += 17 end,
+		holes = function(_, amt) rec("holes"); W.ds.heat += amt end,
 		blast = function() rec("blast"); W.ds.heat += 50 end,
 		onCrash = function() rec("onCrash"); W.ds.heat += 999 end,
 		addHeat = function(_, amt) rec("addHeat"); W.ds.heat += amt end,
@@ -674,6 +678,10 @@ do
 	Ch.W.tanks["wing:8"].liquid = 150 -- 游戏给了一个超过容量的异常值
 	Ch.run(2)
 	check("A22 超过容量的异常值不把目标/油量越抬越高", Ch.stat().pins > 0 and Ch.W.tanks["wing:8"].liquid == 150, `钉 {Ch.stat().pins} 油 {Ch.W.tanks["wing:8"].liquid}`)
+	local Ci = newCase({ throttle = 0, registrationOnly = true })
+	Ci.setToggle("pfuel", true)
+	Ci.save(); Ci.run(2)
+	check("A23 油箱表只能从登记项 t 到达时也进入候选并补满", Ci.stat().pins > 0 and near(Ci.W.tanks["wing:2"].liquid, Ci.W.tanks["wing:2"].liquidCapacity, 0.1), `钉 {Ci.stat().pins} 油 {d2(Ci.W.tanks["wing:2"].liquid)}`)
 end
 
 do
@@ -1457,6 +1465,12 @@ do
 		local h8 = W.ds.heat
 		W.dmg.lose({ parts = { W.otherParts[1] } }, { parts = { W.parts[1] } }, {})
 		check("T37 多参数同时含外机和自机引用时以自机引用优先拦截", W.ds.heat == h8 and W.ds.n.lose == 3, tostring(W.ds.heat))
+		local h9 = W.ds.heat
+		W.dmg.holes({ parts = { W.parts[1] } }, 5)
+		check("T38 真机漏掉的 holes(table,table) 入口也按自机零件拦截", W.ds.heat == h9 and W.ds.n.holes == nil, tostring(W.ds.heat))
+		local h10 = W.ds.heat
+		W.dmg.holes({ parts = { W.otherParts[1] } }, 5)
+		check("T39 holes 指向别人飞机时仍放行", W.ds.heat == h10 + 5 and W.ds.n.holes == 1, tostring(W.ds.heat))
 	local C2 = newCase()
 	local W2 = C2.W
 	W2.parts[4].Name = "Bomb" -- 挂架上的弹药模型

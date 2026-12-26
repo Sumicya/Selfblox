@@ -757,7 +757,11 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				if o then
 					local lq, lc = rawget(o, "liquid"), rawget(o, "liquidCapacity")
 					if type(lq) == "number" and type(lc) == "number" then tankC[o] = true
-					elseif type(rawget(o, "g")) == "number" and type(rawget(o, "n")) == "string" and type(rawget(o, "t")) == "table" then tankR[o] = true end
+					elseif type(rawget(o, "g")) == "number" and type(rawget(o, "n")) == "string" and type(rawget(o, "t")) == "table" then
+						tankR[o] = true
+						local tank = rawget(o, "t") -- 登记项指向的油箱表也收进来: 有些飞机的油箱只从登记项可达
+						if type(rawget(tank, "liquid")) == "number" and type(rawget(tank, "liquidCapacity")) == "number" then tankC[tank] = true end
+					end
 				end
 				if c >= TANK_STEP or (c % 512 == 0 and os.clock() - t0 > TANK_BUDGET) then break end
 			end
@@ -1471,7 +1475,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			local okRestore = pcall(hookfunction, a, o)
 			return okCall and result == 1 and okRestore
 		end
-		local HIT = { "hit", "damage", "hurt", "lose", "break", "destroy", "burn", "blast", "explode", "strike", "ignite", "detach", "sever", "overheat", "scorch", "smash", "shatter", "rupture", "inflict", "collide", "impact", "detonate" } -- 名字里带这些就算「让零件坏掉」
+		local HIT = { "hit", "damage", "hurt", "lose", "break", "destroy", "burn", "blast", "explode", "strike", "ignite", "detach", "sever", "overheat", "scorch", "smash", "shatter", "rupture", "inflict", "collide", "impact", "detonate", "holes" } -- 名字里带这些就算「让零件坏掉」; holes 是真机 Damage 里出现但旧名单漏掉的入口
 		local SAFE = { "report", "summary", "card", "callout", "feed", "percent", "ratio", "share", "text", "label", "format", "color", "icon", "sound", "hud", "log", "count", "total", "info" } -- 带这些的是给界面看的, 拦了界面会炸
 		local function has(list, n, from) for _, p in ipairs(list) do if n:find(p, from or 1, true) then return true end end end
 		local function starts(list, n) for _, p in ipairs(list) do if n:sub(1, #p) == p then return true end end end
@@ -1848,7 +1852,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				for _, line in ipairs(aimL) do L[#L + 1] = line end
 			end
 		else lastAim = nil end
-		guardLines(L)
+		if guardLines then pcall(guardLines, L) end -- 保护状态异常时也不能让飞机段 dump 崩掉
 		return L
 	end
 

@@ -785,3 +785,45 @@ PY
 - `src/core/ui.luau`：`fitActivePage` 从 `scroll.CanvasSize.Y.Offset` 计算短页高度，短页收起空白，长页仍受 `BODY_MAX_H` 与视口约束。
 - `tools/flight_test.lua`：新增 A21/A22；`tools/run_layout_test.py`：新增短页高度公式断言。
 - 尚未证明：异常翻转的真实根因、RCS 新真机补油、HUD 绿色、短页在 Delta 的实际视觉。上述只能在下一份开关对比日志/截图中验收。
+
+
+## 2026-12-25：无限油 `wing:4` 漏钉与不损坏 `holes` 放行（新真机日志第二轮）
+
+### 观测事实
+
+- `Selfblox_log.zip` 解出 `Selfblox_log.txt`：8,664,818 B、86,130 行，末尾仍有每次追加的会话头。
+- 第一段无限油状态：`油=fill(补满=true 不扣=false) 活表=0张 钉 4 / 油箱表 190张 认387 托0 回填0 不可写0 写失败0 写 油13991 省19238`；钉只覆盖 `wing:1`、`section:4` 等，存档里的 `tanks.wing:4={112.83,0}` 没有对应钉子。
+- 同一会话反复出现 `存档认领: 拒绝 NN 个名称/登记相符但油量不符的候选`（27/49/47/43/45/45/49…）、`4 个油箱未匹配, 将重扫 GC`、`油箱候选 第1遍 176张 / 第2遍 167张 / 释放旧钉子`；这是反复全量重扫和大量候选被拒的直接证据，不是单纯显示问题。
+- 另一段 `飞机不损坏: true 钩子 44 拦 6 放 42182 零件 106 弹药模型 87 已关 349 状态=飞行`；随后仍有 `DamageCallout/... Nose cone HIT 4000`、`Nose cone BROKEN OFF`，说明 44 个钩子里只有少数入口被拦截，其余 Damage 入口仍在改零件状态。
+- 钩子备注同时出现 `认不出首参(表): controls,finArea,finSize,...(扫描到上限)`；`拦下 lose(table,table,table)` 生效，但 `holes(table,table)` 仍被放行。真机 Damage 模块函数表里 `holes` 是损坏/开洞入口，旧 `HIT` 词表漏掉了它，这是 `SHOT OFF`/`BROKEN OFF` 继续出现的可解释入口之一。
+
+### 四问
+
+**一、顶尖实践还会补什么？**
+
+- 油箱候选不能只从「同时有 `liquid`/`liquidCapacity` 的表」收集。真机有些油箱表只能从登记项 `n/t` 的 `t` 字段到达；不把登记项指向的油箱表加入候选，存档里有 `wing:4` 也永远没有可认领对象。
+- 不损坏不能只按函数名里的 `hit/damage/lose/...` 拦；必须用真机日志里实际出现的 Damage 函数表补齐词表。`holes` 是已证实的漏项，先补这个入口，其他未证实入口不冒充已覆盖。
+- 认领失败时不能无限重扫：同一份日志反复 `拒绝… / 将重扫 GC`，应把「候选缺失」和「候选存在但油量不符」分开记录，下一轮日志用 `认387 / 托0 / 回填0 / 写失败0` 和 `wing:4` 钉子判断是否减少。
+
+**二、应从哪份原始材料入手？**
+
+- 本轮 `Selfblox_log.txt`（8,664,818 B、86,130 行）的 `油=fill` 状态行、`钉[...]`、`tanks.wing:4={112.83,0}`、`存档认领: 拒绝`、`4 个油箱未匹配`、`油箱候选 第1/2遍`、`飞机不损坏` 状态行、`DamageCallout`、`Nose cone HIT/BROKEN OFF`、`holes` 钩子备注。
+- `src/features/plane.luau` 的 `tankStep`/`claimTanks`/`keyClaim` 与 `installGuard` 的 `HIT`/`wrap`/`mine`；`tools/flight_test.lua` 的 T31–T39 与 Q10/Q11。
+
+**三、用什么方法和工具？**
+
+- `tankStep` 在登记项命中 `g/n/t` 后，除登记到 `tankR` 外，把 `t` 也加入 `tankC`（仍要求 `liquid`/`liquidCapacity` 都是数字）；`claimTanks` 的数值、容量、氧化剂、唯一性校验保持不变。
+- `HIT` 增加 `"holes"`；用 T38 验证自机零件表被 `holes` 调用时拦截，T39 验证明确指向外机时仍放行。
+- `planeLines` 调用 `guardLines` 时加 nil 检查与 `pcall`，保护状态异常不能把飞机段 dump 一起打崩；不改变 Damage 放行规则。
+- 运行 build/compile 三档/deadscan/layout/flight/moc/log/plane_log，记录 T38/T39 是否实际执行；未执行的不写成通过。
+
+**四、用什么外部指标证明结果正确？**
+
+- 下一份真机日志：`tanks.wing:4` 或同类只有登记项可达的油箱出现 `钉` 行，`油箱候选` 不再因该油箱反复 `未匹配`；`认/托/回填/写失败` 数值可对照。
+- 同一场开关日志：`飞机不损坏` 的 `拦` 增长且 `Nose cone HIT/BROKEN OFF` 不再出现；`holes` 出现在钩子名单或至少不再作为放行入口。若仍有 `BROKEN OFF`，继续按实际函数名补词表，不能宣称完全免伤。
+- 合成测试：T38/T39 必须执行并通过；若 flight runner 仍停在既有 `planeLines` nil 基线，则明确写「已登记、未执行」，不冒充运行证据。
+
+### 实施边界
+
+- 只改油箱候选收集、`holes` 拦截入口和 dump 容错；不改油箱容量/存档精度/敌机隔离、Damage 放行规则、坠毁流程、CanQuery 语义、飞行姿态写入、武器、日志格式、版本号、依赖或工作流。
+- 不把 `onClient` 等其他未证实函数直接加入拦截；不把 `holes` 的拦截范围扩大到明确外机的调用。
