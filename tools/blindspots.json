@@ -13,7 +13,7 @@
     {
       "path": "tools/flight_test.lua",
       "why": "自测用的假游戏：userdata 版 Vector3 / CFrame 桩、getgc 列表、极简积分式模拟器（气动表是输入 / 镜像表是输入 / 两张表都是输出三种模型），由 tools/run_flight_test.py 从 src/features/plane.luau 抽取飞行增强子路径运行，不随产品分发。",
-      "limit": "桩不等于 Roblox/Delta：getgc 列表的形状、执行器对 typeof 的实现、游戏每帧重写哪些字段、气动表是不是模拟器的输入，都只能由真机日志判定。 新增 Q10：同 key/同油量的重复 GC 油箱候选必须因歧义而跳过；该桩测试仍需在 Luau runner 和 Delta 真机验证。 新增 D10/D11：覆盖 CFrame 姿态的直接偏航/俯仰旋转与速率；假游戏仍不证明真实服务器是否接受客户端姿态改写、真实飞行状态表是否为可写输入。 新增 U6：空油量时通过登记项 n/t 认领并补回，仍需 Luau runner 与 Delta 真机验证。 D10/D11 已改为活动方向标志未识别时不把相机中心当目标、也不跟随原生角速度乱转；A15 已改为验证补满模式贴住容量（0.02% 内）而不是停在死区；新增 A19/A20 覆盖非满/空 mono/RCS 油箱按 key 认领。本轮 flight runner 在 E/D11 段仍停在干净 HEAD 相同的 planeLines nil 调用，T 段保护断言未执行。均需 Luau runner 实际执行。"
+      "limit": "桩不等于 Roblox/Delta：getgc 列表的形状、执行器对 typeof 的实现、游戏每帧重写哪些字段、气动表是不是模拟器的输入，都只能由真机日志判定。 新增 Q10：同 key/同油量的重复 GC 油箱候选必须因歧义而跳过；该桩测试仍需在 Luau runner 和 Delta 真机验证。 新增 D10/D11：覆盖 CFrame 姿态的直接偏航/俯仰旋转与速率；假游戏仍不证明真实服务器是否接受客户端姿态改写、真实飞行状态表是否为可写输入。 新增 U6：空油量时通过登记项 n/t 认领并补回，仍需 Luau runner 与 Delta 真机验证。 D10/D11 已改为活动方向标志未识别时不把相机中心当目标、也不跟随原生角速度乱转；A15 已改为验证补满模式贴住容量（0.02% 内）而不是停在死区；新增 A19/A20 覆盖非满/空 mono/RCS 油箱按 key 认领；新增 A21/A22 覆盖 inf 容量/超容量异常值；短页 body 高度只做静态公式断言，真机视觉未验。本轮 flight runner 在 E/D11 段仍停在干净 HEAD 相同的 planeLines nil 调用，T 段保护断言未执行。均需 Luau runner 实际执行。"
     },
     {
       "path": "tools/weap_test.lua",
@@ -168,7 +168,7 @@
     {
       "path": "src/features/plane.luau",
       "why": "2026-12-20 本轮上传日志的武器 dump 记录到 122 条发出、445 条接收事件，但「武器使用时刻累计」仍为 0；原 wRec 对完全相同的事件只更新计数和末次时刻，不把每次重复事件写入日志队列，可能丢失连续发射的逐次时间顺序。视频中可见飞机飞行、圆形方向指示器与紫色效果，但画面本身不足以证明每个效果对应哪种武器。",
-      "limit": "已改为每次武器收发事件都入队保留时间戳，dump 摘要仍合并计数；首参按 tostring 显示名末段归一化后分类，非字符串首参附类型，最多保留 12 个参数；武器诊断开启时也采集活动方向标志候选。尚未在 Delta 真机验证首参真实类型、逐发完整性、弹药 UI 变化与方向标志识别；上传视频和日志是否逐帧同一场测试也未证明。新增 keyClaim：非满/空 mono 油箱按 key/登记唯一认领，仍需真机确认游戏 HUD 绿色阈值与 RCS 油箱字段。"
+      "limit": "已改为每次武器收发事件都入队保留时间戳，dump 摘要仍合并计数；首参按 tostring 显示名末段归一化后分类，非字符串首参附类型，最多保留 12 个参数；武器诊断开启时也采集活动方向标志候选。尚未在 Delta 真机验证首参真实类型、逐发完整性、弹药 UI 变化与方向标志识别；上传视频和日志是否逐帧同一场测试也未证明。新增 keyClaim：非满/空 mono 油箱按 key/登记唯一认领；新增 finite 防护，非有限/超容量异常值不追高，仍需真机确认 HUD 绿色阈值、RCS 油箱字段与翻转因果。"
     },
     {
       "path": "src/features/recorder.luau",
@@ -177,8 +177,8 @@
     },
     {
       "path": "src/core/ui.luau",
-      "why": "用户真机反馈顶栏无法折叠，功能区因此无法展开。旧实现把 TextButton.Activated 与 UIDragDetector 同时挂在标题栏上，静态布局测试只检查 Activated 存在，未验证实际触摸事件是否被拖动检测器竞争/吞掉。",
-      "limit": "现改为整条标题栏 InputBegan/InputEnded 短按识别，UIDragDetector.DragStart 抑制折叠，失焦清理状态；新增直接提取真实 helper 的手势行为测试和布局接线检查。尚未在 Luau 工具链执行，也未在 Delta 安卓验证 InputEnded 与 DragStart 的事件顺序、短按阈值及拖动体验。"
+      "why": "用户真机反馈顶栏无法折叠，功能区因此无法展开。旧实现把 TextButton.Activated 与 UIDragDetector 同时挂在标题栏上，静态布局测试只检查 Activated 存在，未验证实际触摸事件是否被拖动检测器竞争/吞掉；短页空白又因 body 固定 420px 留下空白。",
+      "limit": "现改为整条标题栏 InputBegan/InputEnded 短按识别，UIDragDetector.DragStart 抑制折叠，失焦清理状态；fitActivePage 按当前页 CanvasSize 收起短页，长页仍受最大高度。新增手势行为测试与布局公式静态检查，但尚未在 Delta 安卓验证 InputEnded 与 DragStart 的事件顺序、短按阈值、短页视觉和转屏体验。"
     }
   ]
 }

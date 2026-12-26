@@ -20,6 +20,8 @@ if "AutomaticCanvasSize" in src:
     raise SystemExit("ScrollingFrame 不应依赖 AutomaticCanvasSize 重算隐藏页高度")
 if "scroll.CanvasSize = UDim2.new(0, 0, 0, height)" not in src or "pageHeights[name]" not in src:
     raise SystemExit("切页必须按构建时算好的页面高度显式写 CanvasSize")
+if "local contentH = scroll.CanvasSize.Y.Offset" not in src or "ROW + contentH + 4" not in src:
+    raise SystemExit("短页必须按内容高度收起菜单空白, 长页仍受视口上限约束")
 if "AutomaticSize = Enum.AutomaticSize.Y" in src:
     raise SystemExit("页面与分组 Frame 不应依赖 AutomaticSize 重算隐藏容器高度")
 if "foldHooks" in src or "groupFrame.Visible" in src:

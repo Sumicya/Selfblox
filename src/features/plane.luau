@@ -340,6 +340,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	ownTbl[tankC], ownTbl[tankR], ownTbl[held] = true, true, true
 	ownTbl[FMKEYS], ownTbl[liveT], ownTbl[liveOf] = true, true, true
 	local function near(a, b) return math.abs(a - b) <= 1e-6 * (1 + math.abs(b)) end -- 活表里的数可能是 float32 来的, 不能只认全等
+	local function finite(v) return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge end -- 油箱/目标不允许 NaN/inf: 写进物理表会把质量或姿态带坏
 	local function vecPos(v, s) -- Vector3 / CFrame 的位置是不是存档那个位置: 是 1, 不是 0
 		local t = typeof(v)
 		if (t == "Vector3" or t == "CFrame") and near(v.X, s.x) and near(v.Y, s.y) and near(v.Z, s.z) then return 1 end
@@ -528,7 +529,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		end
 	end
 	local function pin(t, k, n, g, tank, kind, score)
-		if table.isfrozen and table.isfrozen(t) then return end
+		if not finite(g) or g <= 0 or (table.isfrozen and table.isfrozen(t)) then return end
 		for i = #fuel, 1, -1 do
 			local e = fuel[i]
 			if e.tank == tank and e.kind == kind then
@@ -558,7 +559,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			if e.kind == "liquid" and type(e.tank) == "string" and prev[e.tank] == nil then prev[e.tank] = e end
 		end
 		local function valueMatches(value, savedValue)
-			if type(value) ~= "number" or type(savedValue) ~= "number" then return false end
+			if not finite(value) or not finite(savedValue) then return false end
 			-- 存档液量按两位小数序列化; 只容许舍入误差, 不用容量百分比放宽身份匹配。
 			return math.abs(value - savedValue) <= 0.0051
 		end
@@ -577,9 +578,9 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				if not (table.isfrozen and table.isfrozen(o)) then
 					local keyHit, regHit = rawget(o, "key") == name, regNames[name] and regNames[name][o]
 					local lc, lq = tget(o, "liquidCapacity"), tget(o, "liquid")
-					if (keyHit or regHit) and type(lc) == "number" and lc > 0 and type(lq) == "number" then
+					if (keyHit or regHit) and finite(lc) and lc > 0 and finite(lq) then
 						local slack = math.max(0.05, lc * 0.02)
-						local amountOk = type(savedValue) == "number" and savedValue >= 0
+						local amountOk = finite(savedValue) and savedValue >= 0
 						local capOk = amountOk and savedValue <= lc + 1e-6 * (1 + lc)
 						local nowOk = amountOk and lq <= savedValue + slack
 						local oxOk = true
@@ -599,14 +600,14 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		end
 		local function softFull(name, savedValue, savedOx)
 			local pe = prev[name]
-			if not pe or type(savedValue) ~= "number" then return nil end
+			if not pe or not finite(savedValue) then return nil end
 			local found
 			for o in pairs(tankC) do
 				if not (table.isfrozen and table.isfrozen(o)) then
 					local keyHit, regHit = rawget(o, "key") == name, regNames[name] and regNames[name][o]
 					if keyHit or regHit then
 						local lc, lq = tget(o, "liquidCapacity"), tget(o, "liquid")
-						if type(lc) == "number" and lc > 0 and type(lq) == "number" and math.abs(lc - pe.g) <= 1e-6 * (1 + math.abs(pe.g)) then
+						if finite(lc) and lc > 0 and finite(lq) and finite(pe.g) and math.abs(lc - pe.g) <= 1e-6 * (1 + math.abs(pe.g)) then
 							local band = tankBand(lc)
 							local fullLiquid = lq >= lc - band and savedValue >= lc - band
 							local fullOx = true
@@ -626,7 +627,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			return found
 		end
 		for name, saved in pairs(s.tanks) do
-			if type(saved) == "table" and type(saved[1]) == "number" then
+			if type(saved) == "table" and finite(saved[1]) then
 				local exact, exactLinked, exactReg, fallback = {}, {}, {}, {}
 				for o in pairs(tankC) do
 					if not (table.isfrozen and table.isfrozen(o)) then
@@ -638,7 +639,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 						if (keyHit or regHit) and not valueHit then rejected += 1 end
 						-- 名称/登记关系不能越过存档数值; 先验量, 再用名字消歧。
 						if valueHit then
-							if type(lc) == "number" and lc > 0 then fallback[#fallback + 1] = o end
+							if finite(lc) and lc > 0 then fallback[#fallback + 1] = o end
 							if regHit then exactReg[#exactReg + 1] = o end
 							if keyHit then
 								exact[#exact + 1] = o
@@ -681,12 +682,12 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		for name, o in pairs(choices) do
 			if owners[o] == 1 then
 				local lq, lc, oq = tget(o, "liquid"), tget(o, "liquidCapacity"), tget(o, "oxidiser")
-				if type(lq) == "number" and type(lc) == "number" and lc > 0 then
+				if finite(lq) and finite(lc) and lc > 0 then
 					linkT[o] = name
 					pin(o, "liquid", `油箱.{name}.liquid`, lc, name, "liquid")
 					hits += 1
 					local oc = tget(o, "oxidiserCapacity")
-					if type(oq) == "number" and type(oc) == "number" and oc > 0 then pin(o, "oxidiser", `油箱.{name}.oxidiser`, oc, name, "oxidiser"); hits += 1 end
+					if finite(oq) and finite(oc) and oc > 0 then pin(o, "oxidiser", `油箱.{name}.oxidiser`, oc, name, "oxidiser"); hits += 1 end
 				end
 			end
 		end
@@ -696,7 +697,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			if nm and rawget(o, "n") == nm and not (table.isfrozen and table.isfrozen(o)) then
 				local lc, lq, g, k = tget(t, "liquidCapacity"), tget(t, "liquid"), rawget(o, "g"), rawget(o, "k")
 				local score = type(g) == "number" and type(lq) == "number" and math.abs(g - lq) or math.huge
-				if type(lc) == "number" and lc > 0 and type(lq) == "number" and type(g) == "number" and score <= 0.01 + 1e-3 * lc then
+				if finite(lc) and lc > 0 and finite(lq) and finite(g) and score <= 0.01 + 1e-3 * lc then
 					pin(o, "g", `油箱.{nm}.g`, lc, nm, "g", score)
 					hits += 1
 					if type(k) == "number" and k >= 0 and k <= 1 and math.abs(k - lq / lc) <= 1e-3 then pin(o, "k", `油箱.{nm}.k`, 1, nm, "k", score); hits += 1 end
@@ -1141,7 +1142,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				end
 			end
 			local okRead, v = pcall(function() return e.t[e.k] end)
-			if not okRead or type(v) ~= "number" then
+			if not okRead or not finite(v) or not finite(e.g) then
 				table.remove(fuel, i)
 				tankStale, tankRetryAt = true, -1e9 -- 字段被换掉/暂时不可读: 触发分帧重扫, 不把丢失油箱静默留到 180 秒后
 			else
@@ -1153,7 +1154,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 					end
 				elseif v < e.g - band then fuelWrite(e, e.g)
 				elseif v < e.g then fuelNear += 1
-				elseif v > e.g and e.g > 1 then e.g = v end -- 补满模式才追容量; 不扣油模式只拦截消耗, 绝不把油量抬到容量
+				elseif v > e.g and e.g > 1 and v <= e.g * 1.05 then e.g = v end -- 只跟随容量的小幅变化; 不让异常大值把目标/质量越抬越高
 			end
 		end
 	end

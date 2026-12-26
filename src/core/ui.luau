@@ -94,11 +94,12 @@ local tabs = row(body)
 tabs.Size = UDim2.new(1, 0, 0, ROW)
 local scroll = mk("ScrollingFrame", { Name = "SB_MenuScroll", Position = UDim2.fromOffset(0, ROW), Size = UDim2.new(1, 0, 1, -ROW), Active = true, BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4, ScrollBarImageTransparency = 0.25, VerticalScrollBarInset = Enum.ScrollBarInset.None, ScrollingDirection = Enum.ScrollingDirection.Y, CanvasSize = UDim2.new(0, 0, 0, 0), ElasticBehavior = Enum.ElasticBehavior.WhenScrollable }, body)
 mk("UIPadding", { PaddingBottom = UDim.new(0, 4) }, scroll)
-local fitActivePage -- 视口变化时夹住标题栏, 菜单内容固定高度并独立滚动
+local fitActivePage -- 视口变化时夹住标题栏; 短页收掉多余高度, 长页仍由菜单滚动
 fitActivePage = function()
 	local v = cam0 and cam0.ViewportSize or vp
 	if v.X <= 0 or v.Y <= 0 then return end
-	local h = math.max(ROW * 2, math.min(BODY_MAX_H, v.Y - ROW * 2 - 12))
+	local contentH = scroll.CanvasSize.Y.Offset
+	local h = math.max(ROW * 2, math.min(BODY_MAX_H, v.Y - ROW * 2 - 12, ROW + contentH + 4))
 	body.Size = UDim2.fromOffset(PW, h)
 	local p = title.Position
 	local y = math.clamp(p.Y.Offset, 0, math.max(v.Y - ROW - h - 8, 0))

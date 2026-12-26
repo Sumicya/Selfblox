@@ -659,6 +659,21 @@ do
 	local rst, rL = Cf.stat()
 	check("A19 mono/RCS 非满油箱按 key 认领并补满", rst.pins >= 2 and near(Cf.W.tanks["wing:5"].liquid, 216.8564, 0.1) and Cf.hasIn(rL, "按 key 认领"), `钉 {rst.pins} wing:5 {d2(Cf.W.tanks["wing:5"].liquid)}`)
 	check("A20 空 mono/RCS 油箱也按 key 认领并补满", near(Cf.W.tanks["wing:6"].liquid, 100, 0.1), `wing:6 {d2(Cf.W.tanks["wing:6"].liquid)}`)
+	-- 非有限容量/异常大值: 不钉到 inf, 不让目标越抬越高.
+	local Cg = newCase({ throttle = 0, tanks = {
+		["wing:7"] = { key = "wing:7", liquid = 1, liquidCapacity = math.huge, oxidiser = 0, oxidiserCapacity = 0, mixture = 0, system = "mono", auto = false, spread = 1 },
+	} })
+	Cg.setToggle("pfuel", true)
+	Cg.save(); Cg.run(2)
+	check("A21 容量 inf 的油箱候选不钉", Cg.stat().pins == 0 and Cg.W.tanks["wing:7"].liquid == 1, `钉 {Cg.stat().pins} 油 {Cg.W.tanks["wing:7"].liquid}`)
+	local Ch = newCase({ throttle = 0, tanks = {
+		["wing:8"] = { key = "wing:8", liquid = 100, liquidCapacity = 100, oxidiser = 0, oxidiserCapacity = 0, mixture = 0, system = "liquid", auto = false, spread = 1 },
+	} })
+	Ch.setToggle("pfuel", true)
+	Ch.save(); Ch.run(2)
+	Ch.W.tanks["wing:8"].liquid = 150 -- 游戏给了一个超过容量的异常值
+	Ch.run(2)
+	check("A22 超过容量的异常值不把目标/油量越抬越高", Ch.stat().pins > 0 and Ch.W.tanks["wing:8"].liquid == 150, `钉 {Ch.stat().pins} 油 {Ch.W.tanks["wing:8"].liquid}`)
 end
 
 do
