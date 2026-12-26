@@ -330,10 +330,10 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	local resetWhy = "首扫" -- 下一次扫描的触发原因 (首扫 / 开关 / clear / resume / 换表), 扫完清掉
 	local tankC, tankR = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" }) -- 143: 油箱表 / 登记项候选: 分帧过 GC 收下来的 (弱键: 游戏把表换掉就自己没了)
 	local tankJob, tankAt, tankStale, tankWalks, tankHits, tankN = nil, -1e9, true, 0, 0, 0 -- 143: 正在分帧过的 GC 名单 / 上次走完的时刻 / 该重走了 / 走了几遍 / 存档认领累计几处 / 手上几张油箱表
-	local tankRetryAt = -1e9
+	local tankRetryAt, tankNoNew = -1e9, 0 -- 下次允许重扫的时刻; 连续没有新增候选的次数
 	local held = setmetatable({}, { __mode = "k" }) -- 143: 真·不扣油接管中的表 → { [键] = 值 }
 	local heldMeta = setmetatable({}, { __mode = "k" }) -- 只撤销仍由本模块持有的元表, 不覆盖游戏后续安装的元表
-	local TANK_STEP, TANK_BUDGET, TANK_EVERY, TANK_RETRY = 4096, 0.001, 180, 15 -- GC 候选扫描每帧最多约 1ms; 常规重扫 180 秒, 认领缺失时最多每 15 秒补扫
+	local TANK_STEP, TANK_BUDGET, TANK_EVERY, TANK_RETRY, TANK_RETRY_MAX = 4096, 0.001, 180, 15, 120 -- GC 候选扫描每帧最多约 1ms; 常规重扫 180 秒, 无新候选时按 15→30→60→120 秒退避
 	local FUEL_BAND_RATIO, FUEL_BAND_MIN = 0.005, 0.05 -- 不扣油回填死区: 最多低于容量 0.5% + 0.05, 避免每帧写回同一滴油
 	local function tankBand(cap) return math.min(cap * 0.5, math.max(FUEL_BAND_MIN, cap * FUEL_BAND_RATIO)) end
 	local function fullEps(cap) return math.max(0.02, cap * 0.0002) end -- 补满模式只容 0.02%; 低于它时游戏 HUD 不再算满/绿色
@@ -713,12 +713,15 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			end
 		end
 		if missing == 0 then
-			tankRetryAt, tankStale = -1e9, false
+			tankRetryAt, tankStale, tankNoNew = -1e9, false, 0
 		else
 			tankStale = true -- 首轮/分帧扫描仍有漏认: 保留待重扫状态, 不因扫描完成而静默等 180 秒
-			if os.clock() - tankRetryAt >= TANK_RETRY then
-				tankRetryAt = os.clock()
-				if #notes < 20 then notes[#notes + 1] = `存档认领: {missing} 个油箱未匹配, 将重扫 GC` end
+			local now = os.clock()
+			if now >= tankRetryAt then
+				local wait = TANK_RETRY
+				if tankNoNew >= 2 then wait = math.min(TANK_RETRY * 2 ^ (tankNoNew - 1), TANK_RETRY_MAX) end
+				tankRetryAt = now + wait
+				if #notes < 20 then notes[#notes + 1] = `存档认领: {missing} 个油箱未匹配, {wait}s 后重扫 GC` end
 			end
 		end
 		if rejected > 0 and #notes < 20 then notes[#notes + 1] = `存档认领: 拒绝 {rejected} 个名称/登记相符但油量不符的候选` end
@@ -742,7 +745,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		tankWalks += 1
 	end
 	local function tankStep(now) -- 143: 每帧过一小段: 收下「油箱表」和「登记项」
-		local retryDue = now - tankRetryAt >= TANK_RETRY
+		local retryDue = now >= tankRetryAt
 		if F.pfuel and snap and not tankJob and ((tankStale and (tankAt < 0 or retryDue)) or now - tankAt > TANK_EVERY) then tankWalk() end
 		local j = tankJob
 		if not j then return end
@@ -769,6 +772,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		if j.li > #j.lists then
 			local n = 0
 			for _ in pairs(tankC) do n += 1 end
+			if n > tankN then tankNoNew = 0 else tankNoNew += 1 end
 			tankN = n
 			if n == 0 and j.more then
 				local ok, gc = pcall(getgc, false)
@@ -1053,7 +1057,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			table.clear(liveT); table.clear(liveOf)
 			for i = #fuel, 1, -1 do holdOff(fuel[i].t) end
 			table.clear(fuel)
-			tankRetryAt = -1e9
+			tankRetryAt, tankNoNew = -1e9, 0
 			tankStale = true -- 143: 新飞机可能换一批油箱表: 下一步重走一遍候选 (分帧, 不卡)
 		end
 	end
@@ -1148,7 +1152,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			local okRead, v = pcall(function() return e.t[e.k] end)
 			if not okRead or not finite(v) or not finite(e.g) then
 				table.remove(fuel, i)
-				tankStale, tankRetryAt = true, -1e9 -- 字段被换掉/暂时不可读: 触发分帧重扫, 不把丢失油箱静默留到 180 秒后
+				tankStale, tankRetryAt, tankNoNew = true, -1e9, 0 -- 字段被换掉/暂时不可读: 触发分帧重扫, 不把丢失油箱静默留到 180 秒后
 			else
 				local band = hold and tankBand(e.g) or fullEps(e.g)
 				if hold then
@@ -1477,6 +1481,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		end
 		local HIT = { "hit", "damage", "hurt", "lose", "break", "destroy", "burn", "blast", "explode", "strike", "ignite", "detach", "sever", "overheat", "scorch", "smash", "shatter", "rupture", "inflict", "collide", "impact", "detonate", "holes", "onClient" } -- 名字里带这些就算「让零件坏掉」; holes/onClient 是真机 Damage 里实际调用、但旧名单漏掉的入口
 		local SAFE = { "report", "summary", "card", "callout", "feed", "percent", "ratio", "share", "text", "label", "format", "color", "icon", "sound", "hud", "log", "count", "total", "info" } -- 带这些的是给界面看的, 拦了界面会炸
+		local PRIO = { "parts", "design", "geometry", "wings", "fuselage", "owner", "ownerId", "userId", "player", "groups", "lost", "eject", "body" } -- 先找归属键, 别让大表把预算耗在无关字段
 		local function has(list, n, from) for _, p in ipairs(list) do if n:find(p, from or 1, true) then return true end end end
 		local function starts(list, n) for _, p in ipairs(list) do if n:sub(1, #p) == p then return true end end end
 		local function mutates(n) -- 「让零件坏掉」的意思? (Lua 模式没有「或」, 一项一项找)
@@ -1521,6 +1526,22 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			if type(a) ~= "table" then return true end
 			local stack, seen = { { t = a, d = 0 } }, {}
 			local other, complete, budget = false, true, 256
+			for _, k in ipairs(PRIO) do -- 先看归属键: GC 表的键序随机, parts 可能排在预算外
+				local v = rawget(a, k)
+				if v ~= nil then
+					local ty = typeof(v)
+					if ty == "Instance" then
+						local w = which(v)
+						if w == 1 then return true elseif w == 0 then other = true end
+					elseif type(v) == "table" then
+						stack[#stack + 1] = { t = v, d = 1 }
+					end
+					if k == "owner" or k == "ownerId" or k == "userId" or k == "player" then
+						if v == me then return true end
+						if (ty == "number" and v ~= me.UserId) or (ty == "string" and v ~= me.Name) or (ty == "Instance" and v ~= me) then other = true end
+					end
+				end
+			end
 			while #stack > 0 and budget > 0 do
 				local e = table.remove(stack)
 				if not seen[e.t] then
@@ -1996,7 +2017,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			table.clear(liveT); table.clear(liveOf)
 			for i = #fuel, 1, -1 do holdOff(fuel[i].t) end
 			table.clear(fuel)
-			tankRetryAt = -1e9
+			tankRetryAt, tankNoNew = -1e9, 0
 			tankStale = true -- 143: 新飞机可能换一批油箱表: 下一步重走一遍候选 (分帧, 不卡)
 			warn(`[Selfblox] 飞行增强: {tostring(err)}`)
 		end

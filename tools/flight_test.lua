@@ -292,6 +292,12 @@ local function newWorld(o)
 			for i = #W.gcFalse, 1, -1 do if W.gcFalse[i] == W.tanks["wing:2"] then table.remove(W.gcFalse, i) end end
 		end
 		for _, r in pairs(W.reg) do W.gcFalse[#W.gcFalse + 1] = r end
+		if o.missingTank then -- 油箱表从 GC 和登记项都消失: 只能等待重扫
+			for i = #W.gcFalse, 1, -1 do
+				local v = W.gcFalse[i]
+				if v == W.tanks["wing:2"] or v == W.reg["wing:2"] then table.remove(W.gcFalse, i) end
+			end
+		end
 		if W.cam then W.gcFalse[#W.gcFalse + 1] = W.cam end
 		if W.mirrorB then
 			if o.frameBFirst then table.insert(W.gcFalse, 1, W.mirrorB) else W.gcFalse[#W.gcFalse + 1] = W.mirrorB end
@@ -683,6 +689,11 @@ do
 	Ci.setToggle("pfuel", true)
 	Ci.save(); Ci.run(2)
 	check("A23 油箱表只能从登记项 t 到达时也进入候选并补满", Ci.stat().pins > 0 and near(Ci.W.tanks["wing:2"].liquid, Ci.W.tanks["wing:2"].liquidCapacity, 0.1), `钉 {Ci.stat().pins} 油 {d2(Ci.W.tanks["wing:2"].liquid)}`)
+	local Cj = newCase({ throttle = 0, missingTank = true })
+	Cj.setToggle("pfuel", true)
+	Cj.save(); Cj.run(2)
+	local sj, Lj = Cj.stat()
+	check("A24 无新候选时首次缺口仍保留 15 秒重扫窗口", sj.pins < 13 and Cj.hasIn(Lj, "15s 后重扫 GC"), `钉 {sj.pins}`)
 end
 
 do
@@ -1478,6 +1489,16 @@ do
 		local h12 = W.ds.heat
 		W.dmg.onClient({ parts = { W.otherParts[1] } }, {}, "hit")
 		check("T41 onClient 指向别人飞机时仍放行", W.ds.heat == h12 + 3 and W.ds.n.onClient == 1, tostring(W.ds.heat))
+		local noise = {}
+		for i = 1, 200 do noise["k" .. i] = i end
+		noise.parts = { W.parts[1] }
+		local h13 = W.ds.heat
+		W.dmg.hit(noise, 5)
+		check("T42 大表首参里 parts 在噪声键后仍按自机拦截", W.ds.heat == h13 and W.ds.n.hit == 2, tostring(W.ds.heat))
+		noise.parts = { W.otherParts[1] }
+		local h14 = W.ds.heat
+		W.dmg.hit(noise, 5)
+		check("T42b 大表首参里明确外机 parts 仍放行", W.ds.heat == h14 + 5 and W.ds.n.hit == 3, tostring(W.ds.heat))
 	local C2 = newCase()
 	local W2 = C2.W
 	W2.parts[4].Name = "Bomb" -- 挂架上的弹药模型
