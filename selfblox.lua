@@ -5115,7 +5115,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			local okRestore = pcall(hookfunction, a, o)
 			return okCall and result == 1 and okRestore
 		end
-		local HIT = { "hit", "damage", "hurt", "lose", "break", "destroy", "burn", "blast", "explode", "strike", "ignite", "detach", "sever", "overheat", "scorch", "smash", "shatter", "rupture", "inflict", "collide", "impact", "detonate", "holes" } -- 名字里带这些就算「让零件坏掉」; holes 是真机 Damage 里出现但旧名单漏掉的入口
+		local HIT = { "hit", "damage", "hurt", "lose", "break", "destroy", "burn", "blast", "explode", "strike", "ignite", "detach", "sever", "overheat", "scorch", "smash", "shatter", "rupture", "inflict", "collide", "impact", "detonate", "holes", "onClient" } -- 名字里带这些就算「让零件坏掉」; holes/onClient 是真机 Damage 里实际调用、但旧名单漏掉的入口
 		local SAFE = { "report", "summary", "card", "callout", "feed", "percent", "ratio", "share", "text", "label", "format", "color", "icon", "sound", "hud", "log", "count", "total", "info" } -- 带这些的是给界面看的, 拦了界面会炸
 		local function has(list, n, from) for _, p in ipairs(list) do if n:find(p, from or 1, true) then return true end end end
 		local function starts(list, n) for _, p in ipairs(list) do if n:sub(1, #p) == p then return true end end end

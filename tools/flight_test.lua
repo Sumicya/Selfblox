@@ -332,6 +332,7 @@ local function newWorld(o)
 		cut = function(_, amt) rec("cut"); W.ds.heat += amt end,
 		lose = function() rec("lose"); W.ds.heat += 17 end,
 		holes = function(_, amt) rec("holes"); W.ds.heat += amt end,
+		onClient = function(_, _, what) rec("onClient"); W.ds.heat += 3 end,
 		blast = function() rec("blast"); W.ds.heat += 50 end,
 		onCrash = function() rec("onCrash"); W.ds.heat += 999 end,
 		addHeat = function(_, amt) rec("addHeat"); W.ds.heat += amt end,
@@ -1471,6 +1472,12 @@ do
 		local h10 = W.ds.heat
 		W.dmg.holes({ parts = { W.otherParts[1] } }, 5)
 		check("T39 holes 指向别人飞机时仍放行", W.ds.heat == h10 + 5 and W.ds.n.holes == 1, tostring(W.ds.heat))
+		local h11 = W.ds.heat
+		W.dmg.onClient({ parts = { W.parts[1] } }, {}, "hit")
+		check("T40 真机实际调用的 onClient(table,table,string) 也按自机零件拦截", W.ds.heat == h11 and W.ds.n.onClient == nil, tostring(W.ds.heat))
+		local h12 = W.ds.heat
+		W.dmg.onClient({ parts = { W.otherParts[1] } }, {}, "hit")
+		check("T41 onClient 指向别人飞机时仍放行", W.ds.heat == h12 + 3 and W.ds.n.onClient == 1, tostring(W.ds.heat))
 	local C2 = newCase()
 	local W2 = C2.W
 	W2.parts[4].Name = "Bomb" -- 挂架上的弹药模型

@@ -795,7 +795,7 @@ PY
 - 第一段无限油状态：`油=fill(补满=true 不扣=false) 活表=0张 钉 4 / 油箱表 190张 认387 托0 回填0 不可写0 写失败0 写 油13991 省19238`；钉只覆盖 `wing:1`、`section:4` 等，存档里的 `tanks.wing:4={112.83,0}` 没有对应钉子。
 - 同一会话反复出现 `存档认领: 拒绝 NN 个名称/登记相符但油量不符的候选`（27/49/47/43/45/45/49…）、`4 个油箱未匹配, 将重扫 GC`、`油箱候选 第1遍 176张 / 第2遍 167张 / 释放旧钉子`；这是反复全量重扫和大量候选被拒的直接证据，不是单纯显示问题。
 - 另一段 `飞机不损坏: true 钩子 44 拦 6 放 42182 零件 106 弹药模型 87 已关 349 状态=飞行`；随后仍有 `DamageCallout/... Nose cone HIT 4000`、`Nose cone BROKEN OFF`，说明 44 个钩子里只有少数入口被拦截，其余 Damage 入口仍在改零件状态。
-- 钩子备注同时出现 `认不出首参(表): controls,finArea,finSize,...(扫描到上限)`；`拦下 lose(table,table,table)` 生效，但 `holes(table,table)` 仍被放行。真机 Damage 模块函数表里 `holes` 是损坏/开洞入口，旧 `HIT` 词表漏掉了它，这是 `SHOT OFF`/`BROKEN OFF` 继续出现的可解释入口之一。
+- 钩子备注同时出现 `认不出首参(表): controls,finArea,finSize,...(扫描到上限)`；`拦下 lose(table,table,table)` 生效，但 `holes(table,table)` 和 `onClient(table,table,string)` 仍被放行。真机 Damage 模块函数表里两者都实际被调用，旧 `HIT` 词表漏掉了它们，这是 `SHOT OFF`/`BROKEN OFF` 继续出现的可解释入口之一。
 
 ### 四问
 
@@ -813,17 +813,17 @@ PY
 **三、用什么方法和工具？**
 
 - `tankStep` 在登记项命中 `g/n/t` 后，除登记到 `tankR` 外，把 `t` 也加入 `tankC`（仍要求 `liquid`/`liquidCapacity` 都是数字）；`claimTanks` 的数值、容量、氧化剂、唯一性校验保持不变。
-- `HIT` 增加 `"holes"`；用 T38 验证自机零件表被 `holes` 调用时拦截，T39 验证明确指向外机时仍放行。
+- `HIT` 增加 `"holes"` 与 `"onClient"`；用 T38/T40 验证自机零件表被调用时拦截，T39/T41 验证明确指向外机时仍放行。
 - `planeLines` 调用 `guardLines` 时加 nil 检查与 `pcall`，保护状态异常不能把飞机段 dump 一起打崩；不改变 Damage 放行规则。
-- 运行 build/compile 三档/deadscan/layout/flight/moc/log/plane_log，记录 T38/T39 是否实际执行；未执行的不写成通过。
+- 运行 build/compile 三档/deadscan/layout/flight/moc/log/plane_log，记录 T38–T41 是否实际执行；未执行的不写成通过。
 
 **四、用什么外部指标证明结果正确？**
 
 - 下一份真机日志：`tanks.wing:4` 或同类只有登记项可达的油箱出现 `钉` 行，`油箱候选` 不再因该油箱反复 `未匹配`；`认/托/回填/写失败` 数值可对照。
 - 同一场开关日志：`飞机不损坏` 的 `拦` 增长且 `Nose cone HIT/BROKEN OFF` 不再出现；`holes` 出现在钩子名单或至少不再作为放行入口。若仍有 `BROKEN OFF`，继续按实际函数名补词表，不能宣称完全免伤。
-- 合成测试：T38/T39 必须执行并通过；若 flight runner 仍停在既有 `planeLines` nil 基线，则明确写「已登记、未执行」，不冒充运行证据。
+- 合成测试：T38–T41 必须执行并通过；若 flight runner 仍停在既有 `planeLines` nil 基线，则明确写「已登记、未执行」，不冒充运行证据。
 
 ### 实施边界
 
 - 只改油箱候选收集、`holes` 拦截入口和 dump 容错；不改油箱容量/存档精度/敌机隔离、Damage 放行规则、坠毁流程、CanQuery 语义、飞行姿态写入、武器、日志格式、版本号、依赖或工作流。
-- 不把 `onClient` 等其他未证实函数直接加入拦截；不把 `holes` 的拦截范围扩大到明确外机的调用。
+- 已按真机实际调用补 `onClient`；其他未证实入口不直接加入拦截，不把 `holes`/`onClient` 的拦截范围扩大到明确外机的调用。
