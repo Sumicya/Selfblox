@@ -129,51 +129,51 @@ class ApiScanCliTests(unittest.TestCase):
 
     def test_duplicate_local_name_disables_cross_scope_inference(self):
         result = self.run_scan(
-            'local p = mk("Part")\\n'
-            'do local p = game:GetService("Workspace") end\\n'
-            'local camera = p.CurrentCamera\\n'
+            'local p = mk("Part")\n'
+            'do local p = game:GetService("Workspace") end\n'
+            'local camera = p.CurrentCamera\n'
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("p (Part) 没有成员 CurrentCamera", result.stdout)
 
     def test_function_parameter_shadows_outer_typed_name(self):
         result = self.run_scan(
-            'local p = mk("Part")\\n'
-            'local function read(p) return p.CurrentCamera end\\n'
+            'local p = mk("Part")\n'
+            'local function read(p) return p.CurrentCamera end\n'
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("p (Part) 没有成员 CurrentCamera", result.stdout)
 
     def test_loop_variable_shadows_outer_typed_name(self):
         result = self.run_scan(
-            'local p = mk("Part")\\n'
-            'for p in pairs({}) do print(p.CurrentCamera) end\\n'
+            'local p = mk("Part")\n'
+            'for p in pairs({}) do print(p.CurrentCamera) end\n'
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("p (Part) 没有成员 CurrentCamera", result.stdout)
 
     def test_shadowed_game_does_not_get_treated_as_datamodel(self):
         result = self.run_scan(
-            'local game = mk("Part")\\n'
-            'local ws = game:GetService("Workspace")\\n'
+            'local game = mk("Part")\n'
+            'local ws = game:GetService("Workspace")\n'
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("GetService", result.stdout)
 
     def test_local_function_declaration_shadows_outer_typed_name(self):
         result = self.run_scan(
-            'local p = mk("Part")\\n'
-            'do local function p() return nil end end\\n'
-            'local camera = p.CurrentCamera\\n'
+            'local p = mk("Part")\n'
+            'do local function p() return nil end end\n'
+            'local camera = p.CurrentCamera\n'
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("p (Part) 没有成员 CurrentCamera", result.stdout)
 
     def test_named_function_declaration_invalidates_same_name(self):
         result = self.run_scan(
-            'local p = mk("Part")\\n'
-            'function p() return nil end\\n'
-            'local camera = p.CurrentCamera\\n'
+            'local p = mk("Part")\n'
+            'function p() return nil end\n'
+            'local camera = p.CurrentCamera\n'
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("p (Part) 没有成员 CurrentCamera", result.stdout)
