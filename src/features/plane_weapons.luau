@@ -613,10 +613,14 @@ local function installPlaneWeapons(P) -- ═════════ 武: 无限
 							local psw = nameSw(r.name) or win.sw -- 148: 钉在名字认出来的开关上 (20MM 钉 wammo), 窗口只是「确实掉过」的证据
 							if not r.pinned and not r.bad and psw and F[psw] and r.hits >= ((r.cap or r.own) and 1 or 2) then r.pinned, r.sw = true, psw; shapePinEver += 1 end
 							if r.pinned and not r.cap then r.target = r.max end
-						elseif v < r.last and r.pinned then -- 钉住了还在窗口外自己往下掉: 冷却条 / 计时器, 不是弹药
-							r.strikes += 1
-							if r.strikes >= 2 then r.bad = true end
-							r.pinned = false
+						elseif v < r.last and r.pinned then -- 钉住了还在窗口外往下掉: 自己挂的武器=弹药掉得晚(服务器回包晚于 0.4s 窗口), 不能当冷却条; 无名/别人的才当冷却条
+							if r.own then
+								r.drop, r.verb = r.last - v, "掉(own)" -- 保持钉住, 循环末尾拉回目标
+							else
+								r.strikes += 1
+								if r.strikes >= 2 then r.bad = true end
+								r.pinned = false
+							end
 						end
 						r.last = v
 					end

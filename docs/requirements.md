@@ -1,6 +1,19 @@
 # 需求记录
 
 
+## 2026-12-29（四）：自有武器窗口外掉数不再误判冷却条
+
+### 事实
+- `shapeStep` 旧逻辑：已钉住的表若在开火 0.4s 窗口外掉数 → `strikes+=1`，两次 → `bad=true`、`pinned=false`（当冷却条）。服务器回包晚于窗口时，自有武器（IRIS-T/20MM 等）会被误杀，掉数后再不拉回。
+### 四问
+一、顶尖实践：自有武器名的弹药表掉数就是弹药，不能等同于冷却条；冷却条名（RELOAD/无名）才该判 bad。
+二、入手：`src/features/plane_weapons.luau` `shapeStep` 的 `elseif v < r.last and r.pinned` 分支。
+三、方法：若 `r.own`（表名是自己挂的武器，`ownHit`）→ 保留钉住、记 `掉(own)`、循环末尾拉回；否则维持原冷却条判罚。
+四、外部指标：各测试与基线一致（无回归）；真机需看导弹是否不再掉。
+### 验收
+- compilecheck 三档、deadscan 0、unittest 47 OK、weap 29/8、flight 151/27、moc 43、log 35、plane_log 10 与改前一致。
+- 未验证：真机 IRIS-T 是否拉回（dump 里 `掉过0次` 的 24 属未钉副本，另一类，需结合 `nameSw`/设计 size 再判）。
+
 ## 2026-12-29（三）：无限油认领按「活表是否变化」消歧
 
 ### 问题边界与事实
