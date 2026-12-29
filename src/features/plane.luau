@@ -2057,6 +2057,39 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	end }
 	feature{ kind = "dump", key = "plane", dump = planeLines }
 
+	feature{ kind = "dump", key = "probe", dump = function() -- 飞行探针: 真零件 vs 状态表, 判断"写表"有没有落到飞机物理上
+		local L = { "-- 飞行探针: 真零件 vs 状态表" }
+		local part
+		for _, pl in ipairs(planes) do
+			if pl.mine and typeof(pl.model) == "Instance" then
+				local m = pl.model
+				part = m.PrimaryPart
+				if not (part and part:IsA("BasePart")) then
+					part = nil
+					for _, d in ipairs(m:GetDescendants()) do if d:IsA("BasePart") then part = d; break end end
+				end
+				if part then break end
+			end
+		end
+		if not part then L[#L + 1] = `  没找到自己的飞机零件 (planes {#planes} 张, mine 未确认)`; return L end
+		local lv, av = part.AssemblyLinearVelocity, part.AssemblyAngularVelocity
+		L[#L + 1] = string.format("  真零件 %s 位置=(%.1f,%.1f,%.1f) 线速|%.2f 角速|%.2f (%.2f,%.2f,%.2f)", part:GetFullName(), part.Position.X, part.Position.Y, part.Position.Z, lv.Magnitude, av.Magnitude, av.X, av.Y, av.Z)
+		local shown = 0
+		for _, e in ipairs(liveT) do
+			if not e.b.cam and (e.b.vel or e.b.ang) and shown < 4 then
+				local b, s = e.b, e.t
+				local ptxt, vtxt, atxt = "-", "-", "-"
+				if b.pos then local ok, x, y, z = pcall(get3, s, b.pos); if ok and type(x) == "number" then ptxt = string.format("(%.1f,%.1f,%.1f)", x, y, z) end end
+				if b.vel then local ok, x, y, z = pcall(get3, s, b.vel); if ok and type(x) == "number" then vtxt = string.format("|%.2f", math.sqrt(x * x + y * y + z * z)) end end
+				if b.ang then local ok, x, y, z = pcall(get3, s, b.ang); if ok and type(x) == "number" then atxt = string.format("|%.2f", math.sqrt(x * x + y * y + z * z)) end end
+				L[#L + 1] = string.format("  状态表[%s] 位置=%s 线速%s 角速%s", tostring(e.src), ptxt, vtxt, atxt)
+				shown += 1
+			end
+		end
+		if shown == 0 then L[#L + 1] = "  状态表镜像: 暂无 (还没认到活表)" end
+		L[#L + 1] = "  对照: 相近=表是镜像(写表会被覆盖); 差很多=表不是这架飞机, 必须换引擎原生"
+		return L
+	end }
 	weapStatus = installPlaneWeapons({ F = F, W = W, Http = Http, RS = RS, clock = clock, delay = delay, feature = feature, fmt = fmt, logFns = logFns, me = me, ncAdd = ncAdd, ncDel = ncDel, on = on, ownTbl = ownTbl, planes = planes, say = say, spawn = spawn, toast = toast })
 end
 installPlane(C)

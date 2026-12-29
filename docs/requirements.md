@@ -1,6 +1,18 @@
 # 需求记录
 
 
+## 2026-12-29（七）：飞行探针（真零件 vs 状态表）
+
+### 事实
+- 位移/高机动/翻滚都只改 GC 状态表(b.pos/b.vel/b.ang/b.pqr)，从不碰真飞机零件；历史多次改这条表都“看不出”。
+### 四问
+一、顶尖实践：黑盒反查先装探针取真相，不猜。
+二、入手：`features/plane.luau` 新增 `feature{kind="dump",key="probe"}`。
+三、方法：把 `planes` 里 mine 的 model 取一个 BasePart，读真实 `Position/AssemblyLinearVelocity/AssemblyAngularVelocity`，与 liveT 状态表镜像并排打进写报告。
+四、外部指标：compilecheck 三档、deadscan 0、unittest 47、flight 151/27、weap 29/8、moc 43、log 35、plane_log 10。
+### 验收
+- 写报告含 `probe dump`；真机跑一次即可判定“写表是否落到物理”。真机未验证。
+
 ## 2026-12-29（六）：RCS/氧化剂恢复无限（按首版历史）
 
 ### 事实

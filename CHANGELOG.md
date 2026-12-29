@@ -1,4 +1,5 @@
 ## 2026-12-29
+- **新增飞行探针（真零件 vs 状态表）**：`写报告`里多出 `probe dump`，并排打印「真飞机零件的位置/线速/角速」与「GC 状态表镜像的位置/线速/角速」。若两者相近=状态表只是镜像，写它会被游戏覆盖（高机动/位移“看不出”的根因）；差很多=状态表根本不是这架飞机。用来定位“到底是写表无效还是认错表”，不再靠猜。
 - **RCS/氧化剂恢复无限（按首版历史）**：查 git 首版 `328173a`/`c87b944` 氧化剂是 `pin(...,"oxidiser",..., oc, ...)` 灌满到容量；本会话误改为“接近满才补”，导致空 RCS 目标=0 永不补。已恢复为灌满 `oc`（flight A25 改断言为“灌满 200”）。若灌满致抬头/失速（早前投诉），用「不扣」模式保持开机油量即不掉且不改质量。验证：compilecheck 三档、unittest 47、flight 151/27、weap 29/8、moc 43、log 35、plane_log 10；真机未验证。
 - **写报告按钮消失根因修复**：`core/registry.luau` 功能回调报错时 `scope:close()` 会 Destroy 同作用域下的控件（`写报告` 走 `KIND.btn -> inFeatureScope`，`dumpNow` 抛错即触发）；改为报错不关作用域（保留按钮，仅停用功能），并让 `dumpNow` 整体 pcall、出错只 toast。验证：compilecheck 三档、deadscan 0、unittest 47 OK、flight 151/27、weap 29/8、moc 43、log 35、plane_log 10 与基线一致；真机未验证。
 - **武器：自有武器窗口外掉数不再误判冷却条**：`shapeStep` 里已钉住的自有武器（IRIS-T/20MM）若在 0.4s 开火窗口外掉数（服务器回包晚），旧逻辑两次就 `bad=true` 永久不钉、掉数不拉回。改为 `r.own` 时保持钉住并拉回，仅无名/别人的表判冷却条。验证：compilecheck 三档、deadscan 0、unittest 47 OK、weap 29/8、flight 151/27、moc 43、log 35、plane_log 10 与基线一致；真机未验证。
