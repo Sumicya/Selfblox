@@ -2748,11 +2748,6 @@ local function installPlaneWeapons(P) -- ═════════ 武: 无限
 						end
 					end
 				end
-				for key in pairs(uiItems) do -- 界面武器项 "kind:size" 的 size 就是游戏的叫法 (真机: rockets:hydra)
-					local kd, sz = key:match("^([^:]+):(.+)$")
-					local sw = kd and KIND_SW[kd]
-					if sw and sz then nameSwMap[norm(sz)] = sw end
-				end
 			end
 			local n = norm(nm)
 			local sw = nameSwMap[n]
@@ -5897,7 +5892,7 @@ do
 									end
 									pcall(function() tickConnection:Disconnect() end)
 									if e.off then pcall(function() withinScope(featureScope, e.off) end) end
-									featureScope:close()
+									-- 不 close 该功能作用域: 控件(trackInstance)挂在它下面, close 会把按钮 Destroy -> 一点就「没按钮了」; 停 tick(F 已置 false)即可, 作用域随 rootScope 卸载时再清
 									warn(`[Selfblox] {(e.label or e.key)} tick: {tostring(errTick)}`)
 								end
 							end

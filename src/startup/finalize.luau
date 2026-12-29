@@ -111,7 +111,7 @@ do
 									end
 									pcall(function() tickConnection:Disconnect() end)
 									if e.off then pcall(function() withinScope(featureScope, e.off) end) end
-									featureScope:close()
+									-- 不 close 该功能作用域: 控件(trackInstance)挂在它下面, close 会把按钮 Destroy -> 一点就「没按钮了」; 停 tick(F 已置 false)即可, 作用域随 rootScope 卸载时再清
 									warn(`[Selfblox] {(e.label or e.key)} tick: {tostring(errTick)}`)
 								end
 							end

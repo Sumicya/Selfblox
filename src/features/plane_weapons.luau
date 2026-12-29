@@ -479,11 +479,6 @@ local function installPlaneWeapons(P) -- ═════════ 武: 无限
 						end
 					end
 				end
-				for key in pairs(uiItems) do -- 界面武器项 "kind:size" 的 size 就是游戏的叫法 (真机: rockets:hydra)
-					local kd, sz = key:match("^([^:]+):(.+)$")
-					local sw = kd and KIND_SW[kd]
-					if sw and sz then nameSwMap[norm(sz)] = sw end
-				end
 			end
 			local n = norm(nm)
 			local sw = nameSwMap[n]
