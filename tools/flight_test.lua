@@ -694,7 +694,7 @@ do
 	Cj.save(); Cj.run(2)
 	local sj, Lj = Cj.stat()
 	check("A24 无新候选时首次缺口仍保留 15 秒重扫窗口", sj.pins < 13 and Cj.hasIn(Lj, "15s 后重扫 GC"), `钉 {sj.pins}`)
-	-- 149: 氧化剂 (RCS/火箭推进剂) 不从半满/空强行灌满 (会改质量分布, 空中抬头/失速); 接近满时才补
+	-- 149: 氧化剂 (RCS/火箭推进剂) 与首版一致灌满到容量(RCS 才无限), 燃油照常补满
 	local Ck = newCase({ throttle = 1, tanks = {
 		["wing:9"] = { key = "wing:9", liquid = 50, liquidCapacity = 100, oxidiser = 10, oxidiserCapacity = 200, mixture = 4, system = "rocket", auto = false, spread = 1 },
 	} })
@@ -702,7 +702,7 @@ do
 	local rs = Ck.W.saveState()
 	Ck.invoke("flight", "save", { state = rs, plane = "Trainer copy 2", slot = 12 })
 	Ck.run(2)
-	check("A25 氧化剂从低/空不被强行灌满, 燃油照常补满", Ck.W.tanks["wing:9"].oxidiser == 10 and near(Ck.W.tanks["wing:9"].liquid, 100, 0.1), `氧化剂 {Ck.W.tanks["wing:9"].oxidiser} 燃油 {d2(Ck.W.tanks["wing:9"].liquid)}`)
+	check("A25 RCS/氧化剂灌满到容量(200), 燃油照常补满", Ck.W.tanks["wing:9"].oxidiser == 200 and near(Ck.W.tanks["wing:9"].liquid, 100, 0.1), `氧化剂 {Ck.W.tanks["wing:9"].oxidiser} 燃油 {d2(Ck.W.tanks["wing:9"].liquid)}`)
 end
 
 do

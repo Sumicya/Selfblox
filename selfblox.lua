@@ -4339,8 +4339,8 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 					pin(o, "liquid", `油箱.{name}.liquid`, lc, name, "liquid")
 					hits += 1
 					local oc = tget(o, "oxidiserCapacity")
-					-- 氧化剂 (RCS/火箭推进剂) 只补已经接近满的: 从半满/空强行灌满会改机体质量分布, 空中表现为抬头/失速.
-					if finite(oq) and finite(oc) and oc > 0 then local ot = oq >= oc - tankBand(oc) and oc or oq; pin(o, "oxidiser", `油箱.{name}.oxidiser`, ot, name, "oxidiser"); hits += 1 end
+					-- 氧化剂 (RCS/火箭推进剂) 灌满到容量(与首版一致): RCS 才是无限; 若灌满引起抬头/失速, 用「不扣」模式(保持在开启那刻油量)即不会掉也不改质量.
+					if finite(oq) and finite(oc) and oc > 0 then pin(o, "oxidiser", `油箱.{name}.oxidiser`, oc, name, "oxidiser"); hits += 1 end
 				end
 			end
 		end
@@ -4631,7 +4631,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			local lc, oq, oc = rawget(o, "liquidCapacity"), rawget(o, "oxidiser"), rawget(o, "oxidiserCapacity")
 			if type(lc) == "number" and lc > 0 then
 				pin(o, "liquid", `油箱.{linked[o]}.liquid`, lc, linked[o], "liquid")
-				if type(oq) == "number" and type(oc) == "number" and oc > 0 then local ot = oq >= oc - tankBand(oc) and oc or oq; pin(o, "oxidiser", `油箱.{linked[o]}.oxidiser`, ot, linked[o], "oxidiser") end
+				if type(oq) == "number" and type(oc) == "number" and oc > 0 then pin(o, "oxidiser", `油箱.{linked[o]}.oxidiser`, oc, linked[o], "oxidiser") end
 				hits += 1
 				if #tnote < 16 then tnote[#tnote + 1] = `认领#{scanN}: 油箱 {linked[o]} liquid={rawget(o, "liquid")} → {lc}; oxidiser={tostring(oq)}/{tostring(oc)}` end
 			end

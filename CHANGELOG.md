@@ -1,4 +1,5 @@
 ## 2026-12-29
+- **RCS/氧化剂恢复无限（按首版历史）**：查 git 首版 `328173a`/`c87b944` 氧化剂是 `pin(...,"oxidiser",..., oc, ...)` 灌满到容量；本会话误改为“接近满才补”，导致空 RCS 目标=0 永不补。已恢复为灌满 `oc`（flight A25 改断言为“灌满 200”）。若灌满致抬头/失速（早前投诉），用「不扣」模式保持开机油量即不掉且不改质量。验证：compilecheck 三档、unittest 47、flight 151/27、weap 29/8、moc 43、log 35、plane_log 10；真机未验证。
 - **写报告按钮消失根因修复**：`core/registry.luau` 功能回调报错时 `scope:close()` 会 Destroy 同作用域下的控件（`写报告` 走 `KIND.btn -> inFeatureScope`，`dumpNow` 抛错即触发）；改为报错不关作用域（保留按钮，仅停用功能），并让 `dumpNow` 整体 pcall、出错只 toast。验证：compilecheck 三档、deadscan 0、unittest 47 OK、flight 151/27、weap 29/8、moc 43、log 35、plane_log 10 与基线一致；真机未验证。
 - **武器：自有武器窗口外掉数不再误判冷却条**：`shapeStep` 里已钉住的自有武器（IRIS-T/20MM）若在 0.4s 开火窗口外掉数（服务器回包晚），旧逻辑两次就 `bad=true` 永久不钉、掉数不拉回。改为 `r.own` 时保持钉住并拉回，仅无名/别人的表判冷却条。验证：compilecheck 三档、deadscan 0、unittest 47 OK、weap 29/8、flight 151/27、moc 43、log 35、plane_log 10 与基线一致；真机未验证。
 - **无限油认领消歧**：日志 `认46 / 钉≤2 / 拒绝24 油量不符`。`claimTanks.keyClaim` 在同 key 多候选（活表+目录模板）时改为优先「liquid 变过」的候选（`tankPrev` 记录上轮值，活油箱会变、模板不动），仍唯一才认，避免串线；首次运行行为不变。验证：build bytes=343179 sha256=`38ccf732…`；compilecheck 三档、deadscan 0、unittest 47 OK、flight 151/27、weap 29/8、moc 43、log 35、plane_log 10 与基线一致；真机 `钉` 是否上升未验证。
