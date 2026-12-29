@@ -1,5 +1,23 @@
 # 需求记录
 
+
+## 2026-12-29（二）：移除配置 `.bak` 备份文件
+
+### 问题边界与事实
+- 观测：`src/core/config.luau` 用 `BACKUP_FILE="Selfblox.json.bak"`，`persistConfig` 先写备份再写主文件（第 153-155 行），启动时 `readConfig(BACKUP_FILE)` 兜底（第 28-38 行）。
+- 用户决定：去掉该 `.bak`。这是需求方取舍，不是缺陷；去掉后若主文件写入中途失败，不再有备份回退。
+
+### 四问
+一、顶尖实践还会补什么：配置只需一个文件；若担心写坏，可保留「写失败保留上次文件」的报错，但不额外落一个 `.bak`。
+二、从哪入手：`src/core/config.luau` 的 `BACKUP_FILE`、启动读取分支、`persistConfig`。
+三、方法和工具：删 `BACKUP_FILE` 与备份读取分支、`persistConfig` 去掉备份写；删仅服务备份的 `diskSnapshot`；保留 `configReadOnly`（未来 schema 只读）与整套 `validConfig` 校验。
+四、外部指标：构建/三档编译/死码扫描（确认 `diskSnapshot` 无残留）/单元测试/各 Lua 自测与改前一致；`grep -r "BACKUP_FILE\|Selfblox.json.bak" src` 为空。
+
+### 验收
+- 改动后 `grep -rn "BACKUP_FILE\|Selfblox.json\.bak" src/` 无输出。
+- `tools/build.py`、`compilecheck.py`、`deadscan.py`、`unittest discover`、`run_moc/log/plane_log/weap/flight` 读数与改前基线一致。
+- 未验证：真机写入失败时的回退行为（已按需求放弃备份，不再回退）。
+
 ## 2026-12-29：无限油状态失常（不扣语义）与本会话其余四项
 
 状态：本会话早先的 pmaneuver / 氧化剂 / 撞地认毁 / 无限武器 / 质量显示 改动**先于四问落地**，违反「实施前先登记四问」，此处为补登记，不能追溯合规；`不扣` 语义这一项的四问在下文，作为后续同类改动的模板。

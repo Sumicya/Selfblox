@@ -35,7 +35,7 @@ local ROOT = (rootOk and typeof(rootValue) == "Instance" and rootValue) or game:
 
 -- ───────── 配置: _G.SB 覆盖 > JSON > 默认 ─────────
 local O = type(rawget(_G, "SB")) == "table" and _G.SB or {}
-local FILE, BACKUP_FILE, saved = "Selfblox.json", "Selfblox.json.bak", {}
+local FILE, saved = "Selfblox.json", {}
 local function readConfig(path)
 	if type(isfile) ~= "function" or type(readfile) ~= "function" then return nil end
 	local okExists, exists = pcall(isfile, path)
@@ -60,24 +60,18 @@ local function readConfig(path)
 	return decoded, 0, true -- 旧版直接保存配置对象
 end
 local mainData, mainRevision, mainLegacy, mainFuture = readConfig(FILE)
-local backupData, backupRevision, backupLegacy, backupFuture = readConfig(BACKUP_FILE)
 local configRevision, needsConfigMigration = 0, false
-local configReadOnly = mainFuture == true or backupFuture == true -- 任一文件来自未来 schema 都不覆盖, 避免写盘时抹掉较新的备份
+local configReadOnly = mainFuture == true -- 来自更新 schema 的配置不被旧脚本覆盖
 if mainData and not mainLegacy then
 	saved, configRevision = mainData, mainRevision
-elseif backupData and not backupLegacy then
-	saved, configRevision, needsConfigMigration = backupData, backupRevision, true
 elseif mainData then
 	saved, configRevision, needsConfigMigration = mainData, mainRevision, true
-elseif backupData then
-	saved, configRevision, needsConfigMigration = backupData, backupRevision, true
 end
 local function cloneConfig(data)
 	local copy = {}
 	for k, v in pairs(data) do copy[k] = v end
 	return copy
 end
-local diskSnapshot = cloneConfig(saved)
 local CONFIG_SCHEMA = {
 	clock = { kind = "enum", values = { "12", "24" } },
 	pos = { kind = "pair" },
@@ -178,18 +172,13 @@ local function persistConfig()
 	if configReadOnly then warn("[Selfblox] 配置来自更新版本，只读运行，不覆盖配置文件"); return false end
 	if type(writefile) ~= "function" then return false end
 	local nextRevision = configRevision + 1
-	local okBackupEncode, backupText = pcall(encodeConfig, diskSnapshot, configRevision)
 	local okMainEncode, mainText = pcall(encodeConfig, saved, nextRevision)
-	if not okBackupEncode or not okMainEncode then
+	if not okMainEncode then
 		warn("[Selfblox] 配置编码失败，保留上次有效文件")
 		return false
 	end
-	-- 先写入上次确认有效的数据作为备份；备份失败时不覆盖主文件。
-	local okBackup, backupError = pcall(writefile, BACKUP_FILE, backupText)
-	if not okBackup then warn(`[Selfblox] 配置备份失败: {tostring(backupError)}`); return false end
 	local okMain, mainError = pcall(writefile, FILE, mainText)
 	if not okMain then warn(`[Selfblox] 配置保存失败: {tostring(mainError)}`); return false end
-	diskSnapshot = cloneConfig(saved)
 	configRevision, needsConfigMigration = nextRevision, false
 	return true
 end
@@ -262,7 +251,7 @@ local function trackInstance(instance)
 	currentScope():defer(function() pcall(function() instance:Destroy() end) end)
 	return instance
 end
-local ownTbl = setmetatable({ [O] = true, [saved] = true, [diskSnapshot] = true, [DUMP] = true, [KNOWN] = true, [CONFIG_SCHEMA] = true, [CONFIG_WARNED] = true, [rootScope] = true, [activeScopes] = true, [MAIN_THREAD] = true }, { __mode = "k" }) -- 自家表登记: 避免 GC 扫到 Selfblox 自己的状态表
+local ownTbl = setmetatable({ [O] = true, [saved] = true, [DUMP] = true, [KNOWN] = true, [CONFIG_SCHEMA] = true, [CONFIG_WARNED] = true, [rootScope] = true, [activeScopes] = true, [MAIN_THREAD] = true }, { __mode = "k" }) -- 自家表登记: 避免 GC 扫到 Selfblox 自己的状态表
 local function dumpKeys() local ks = {}; for k in pairs(DUMP) do ks[#ks + 1] = k end; table.sort(ks); return ks end
 local function on(sig, fn)
 	local owner = currentScope()
