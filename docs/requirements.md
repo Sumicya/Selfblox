@@ -1,5 +1,34 @@
 # 需求记录
 
+## 2026-12-29：无限油状态失常（不扣语义）与本会话其余四项
+
+状态：本会话早先的 pmaneuver / 氧化剂 / 撞地认毁 / 无限武器 / 质量显示 改动**先于四问落地**，违反「实施前先登记四问」，此处为补登记，不能追溯合规；`不扣` 语义这一项的四问在下文，作为后续同类改动的模板。
+
+### 问题边界与事实
+
+1. 观测（用户真机）：`Selfblox_log.txt` 版本 `26.12.20.3.179`，575,879 B；同一场只开无限油时 `写 速0 气0 姿0 坡0 角0 移0 油N`，脚本只写油；`质量` 出现 `inf`（速=0 的帧）与 `11318838/12579555`（飞行帧）。用户实测「脚本关=正常」，据此锁定状态失常来自无限油写入，非飞机设计。
+2. 推断（代码 + changelog 历史）：`质量` 巨大是 `inspectPlane` 对每个零件累加 `AssemblyMass`（每条装配体同一数值）导致按件数翻倍（11318838/407≈27810、12579555/407≈30908），`inf` 是锚定装配体 `AssemblyMass=inf`；两者皆为显示口径问题，已在 `plane.luau` 按根件去重并单列 `锚组/∞组`。
+3. 推断（代码 + `git show adffb63`）：`补满` 自 adffb63（2026-12-25）起会按 key 认领空/mono 油箱并贴满容量（凭空注入质量）；`不扣` 在元表接管装不上时回填到**容量**（`plane.luau:1171` 旧），等于退化成补满，故用户「不扣疑似没用」。
+4. 不知道：`不扣` 关闭时飞机是否完全正常；真机油箱是否大量带元表导致接管失败。需下一份真机日志。
+
+### 四问（不扣语义）
+
+一、顶尖实践还会补什么：无限油不得改变机体质量/姿态；「不扣」必须真正「保持」而非退化为「补满」；诊断行要能直接区分不扣（保持 X）与补满（到容量）。
+
+二、从哪份原始材料入手：用户 `Selfblox_log.txt`（`26.12.20.3.179`，575,879 B）的 `质量`/`钉[i]`/`形钉`/`高机动=待识别方向标志`/`发 downed crash` 行；`CHANGELOG.md` 历史条目；`git show adffb63`。
+
+三、用什么方法和工具：逐行解析日志（Python）；`git` 历史定位 adffb63；官方 Luau 0.751（`~/luau_bin`）；修改 `src/features/plane.luau` 的 `fuelTick`/`setHold`；`tools/flight_test.lua` 加 `V16` 并在回退版本上对比失败集合。
+
+四、用什么外部指标证明结果正确：`run_flight_test` 中 `V16` 通过（不扣 87.54 / 补满 216.79 / 容量 216.86）；回退「本次改动」后重编，与改动后的失败集合 diff 为空（仅 V11b 转通过），即无新增失败；`compilecheck` 三档、`deadscan` 0、`unittest discover` 47 OK。
+
+### 验收与复验
+
+- `python3 tools/build.py` → `selfblox.lua` bytes=343443 sha256=`9bbf2def…`（对象=工作树产物，采样 2026-12-29 +08:00）。
+- `python3 tools/compilecheck.py` → 三档通过；`python3 tools/deadscan.py` → 问题 0；`python3 -m unittest discover -s tools/tests` → 47 OK。
+- `python3 tools/run_flight_test.py`：改前 ok149/fail28 → 改后 ok151/fail27；复算 `… | grep -c '  ok '` 与 `'  FAIL '`。`run_weap_test` 29/8、`run_moc_test` 43、`run_log_test` 35、`run_plane_log_test` 10 与基线一致。
+- 盲区：`tools/apiscan.py` 直接运行需 `ROBLOX_API_DUMP`，本轮未跑，由 `tools/tests/test_apiscan.py`（含于 47）覆盖；真机不扣是否消除状态失常，需下一份日志证明。
+
+
 ## 2026-12-20：Selfblox 菜单、飞机保护与日志去重
 
 状态：本记录在本轮代码修改后补写，不能追溯替代修改前的四问记录流程；后续改动必须在实施前先登记四问。

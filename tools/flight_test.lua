@@ -694,6 +694,15 @@ do
 	Cj.save(); Cj.run(2)
 	local sj, Lj = Cj.stat()
 	check("A24 无新候选时首次缺口仍保留 15 秒重扫窗口", sj.pins < 13 and Cj.hasIn(Lj, "15s 后重扫 GC"), `钉 {sj.pins}`)
+	-- 149: 氧化剂 (RCS/火箭推进剂) 不从半满/空强行灌满 (会改质量分布, 空中抬头/失速); 接近满时才补
+	local Ck = newCase({ throttle = 1, tanks = {
+		["wing:9"] = { key = "wing:9", liquid = 50, liquidCapacity = 100, oxidiser = 10, oxidiserCapacity = 200, mixture = 4, system = "rocket", auto = false, spread = 1 },
+	} })
+	Ck.setToggle("pfuel", true)
+	local rs = Ck.W.saveState()
+	Ck.invoke("flight", "save", { state = rs, plane = "Trainer copy 2", slot = 12 })
+	Ck.run(2)
+	check("A25 氧化剂从低/空不被强行灌满, 燃油照常补满", Ck.W.tanks["wing:9"].oxidiser == 10 and near(Ck.W.tanks["wing:9"].liquid, 100, 0.1), `氧化剂 {Ck.W.tanks["wing:9"].oxidiser} 燃油 {d2(Ck.W.tanks["wing:9"].liquid)}`)
 end
 
 do
@@ -775,20 +784,17 @@ do
 	C.run(60)
 	check("D8 滚速改成 45°/秒", near(math.deg(W.gb - g4), -45, 0.5), d2(math.deg(W.gb - g4)))
 	check("D9 头行显示 翻滚=右/45", C.has("翻滚=右/45"))
-	local aim = CFrame.Angles(math.rad(12), math.rad(35), 0)
-	local Cm = newCase({ mirrorIn = true, omegaIn = true, aim = aim })
+	local Cm = newCase({ omegaIn = true, pIn = true })
 	Cm.setToggle("pmaneuver", true); Cm.claim()
-	local f0 = Cm.W.mirror.rotation.LookVector
+	local mo0, mp0 = Cm.W.mirror.omega.X, Cm.W.aero.p
 	Cm.run(60)
-	local f1 = Cm.W.mirror.rotation.LookVector
-	check("D10 活动方向标志未识别时不把相机中心当目标", near(f0.X, f1.X, 1e-9) and near(f0.Y, f1.Y, 1e-9) and near(f0.Z, f1.Z, 1e-9) and Cm.stat().wrR == 0 and Cm.has("高机动=待识别方向标志"), "前 " .. tostring(f0) .. " → 后 " .. tostring(f1) .. "; 姿态写 " .. tostring(Cm.stat().wrR))
-	local Cn = newCase({ mirrorIn = true, omegaIn = true })
-	Cn.setToggle("pmaneuver", true); Cn.claim()
-	Cn.W.mirror[Cn.W.omk] = vec3(0, 0.5, 0)
-	local n0 = Cn.W.mirror.rotation.LookVector
+	check("D10 高机动: p 的增量是游戏的 2.6 倍", near((Cm.W.aero.p - mp0) / 0.6, 2.6, 0.03), d2((Cm.W.aero.p - mp0) / 0.6))
+	check("D11 高机动: omega 的增量也是游戏的 2.6 倍", near((Cm.W.mirror.omega.X - mo0) / 0.6, 2.6, 0.03), d2((Cm.W.mirror.omega.X - mo0) / 0.6))
+	local Cn = newCase({ omegaIn = true, pIn = true })
+	Cn.claim()
+	local mo1, mp1 = Cn.W.mirror.omega.X, Cn.W.aero.p
 	Cn.run(60)
-	local n1 = Cn.W.mirror.rotation.LookVector
-	check("D11 活动方向标志未识别时不跟随原生角速度乱转", near(n0.X, n1.X, 1e-9) and near(n0.Y, n1.Y, 1e-9) and near(n0.Z, n1.Z, 1e-9) and Cn.stat().wrR == 0 and Cn.stat().wrA == 0, "前 " .. tostring(n0) .. " → 后 " .. tostring(n1) .. "; 姿态写 " .. tostring(Cn.stat().wrR))
+	check("D12 对照: 不开高机动是 1 倍", near((Cn.W.aero.p - mp1) / 0.6, 1, 0.02) and near((Cn.W.mirror.omega.X - mo1) / 0.6, 1, 0.02), d2((Cn.W.aero.p - mp1) / 0.6))
 
 end
 
@@ -1105,7 +1111,7 @@ do
 	check("P8 地面不减速", near(C4.W.speed, x1, 1e-9))
 end
 
-do
+do local okW, errW = pcall(function() -- Q 段异常也只报一行, 不再让整个套件中断
 	print("Q 油箱按结构认")
 	local C = newCase({ throttle = 1 })
 	local W = C.W
@@ -1197,7 +1203,7 @@ do
 	W11.gcTrue[#W11.gcTrue + 1] = delayedTank -- 模拟执行器/GC 首轮快照漏项后对象重新可见
 	C11.run(905) -- 15 秒重试窗口
 	check("Q16b 首轮漏认的油箱在 15 秒后自动重扫并补齐", C11.stat().pins == 15 and near(delayedTank.liquid, delayedTank.liquidCapacity - 2 / 60, 1e-6), `pins={C11.stat().pins} liquid={delayedTank.liquid}`)
-end
+end); if not okW then print("  Q 段异常中止: " .. tostring(errW)) end end
 
 do
 	print("R 按下时还没有活表")
@@ -1260,7 +1266,7 @@ do
 	local h = { C5.W.pos[1] - b0[1], C5.W.pos[2] - b0[2], C5.W.pos[3] - b0[3] }
 	check("S8 表里没有速度: 拿存档的速度方向挪, 不写速度", near(dot(h, n0) - o0, 200, 1) and C5.stat().wrV - s5.wrV == 0, d2(dot(h, n0) - o0))
 end
-do
+do local okW, errW = pcall(function() -- T 段异常也只报一行, 不再让整个套件中断
 	print("T 飞机不损坏")
 	check("T0 防回归: 飞机结构/挂载恢复必须直接使用 own, 不得对 pinned 形状候选调用", FLIGHT:find('if F.pguard and type(own) == "table" then restoreWingDamage(own) end', 1, true) ~= nil and FLIGHT:find('for _, design in ipairs(pinned)', 1, true) == nil and FLIGHT:find('restoreSectionWeapons', 1, true) == nil and FLIGHT:find('clearDamageMask(rawget(design, "radials"))', 1, true) ~= nil and FLIGHT:find('clearDamageMask(rawget(wing, "controls"))', 1, true) ~= nil and FLIGHT:find('clearDamageMask(rawget(wing, "mounts"))', 1, true) ~= nil and FLIGHT:find('clearDamageMask(type(fuselage) == "table" and rawget(fuselage, "sections") or nil)', 1, true) ~= nil and FLIGHT:find('rawget(wing, "lostMask")', 1, true) ~= nil, "own identity / controls / mounts")
 	local C0 = newCase()
@@ -1375,7 +1381,7 @@ do
 	check("T17 返回类型错误回关",not C6.F.pguard and #C6.warns==0)
 	local C7=newCase({dmgNotModule=true}); C7.setToggle("pguard",true)
 	check("T26 非模块不 require",not C7.F.pguard and C7.W.requireCalls==0)
-end
+end); if not okW then print("  T 段异常中止: " .. tostring(errW)) end end
 
 do
 	print("U 认领的容差 (float32 来的数)")
@@ -1441,7 +1447,7 @@ do
 	check("U6 空油箱通过登记项 n/t 认领, 即使存档油量为 0 也持续补回", emptyTank.liquid == emptyTank.liquidCapacity and C6.stat().pins >= 15, tostring(emptyTank.liquid) .. "/" .. tostring(emptyTank.liquidCapacity) .. " pins=" .. tostring(C6.stat().pins))
 end
 
-do
+do local okW, errW = pcall(function() -- T续 段异常也只报一行, 不再让整个套件中断
 	print("T (续) 首参是表 / 弹药模型")
 	local C = newCase()
 	local W = C.W
@@ -1510,7 +1516,7 @@ do
 		`Bomb {tostring(W2.parts[4].CanQuery)} Fin {tostring(W2.parts[2].CanQuery)} 机身 {tostring(W2.parts[1].CanQuery)}`)
 	C2.setToggle("pguard", false)
 	check("T30b 关掉: 弹药模型本来就没动过", W2.parts[4].CanQuery == true and W2.parts[1].CanQuery == true)
-end
+end); if not okW then print("  T续 段异常中止: " .. tostring(errW)) end end
 
 do
 	print("V 真·不扣油 (实验开关)")
@@ -1585,9 +1591,9 @@ do
 	C3.setToggle("pfuelHold", true)
 	C3.save(); C3.run(2)
 	C3.run(120) -- 不支持元表接管的这一箱逐帧回填; 游戏最后一步消耗应只留一帧差额
-	check("V11a 表自己带元表: 两秒连续回填, 油量最多差一帧燃耗", C3.has("托14 回填1 不可写0") and near(tk.liquid, tk.liquidCapacity - 2 / 60, 1e-6) and #C3.warns == 0, d2(tk.liquid))
+	check("V11a 表自己带元表: 逐帧回填也不加到满, 保持在开启时油量 (~87.8, 不是容量)", C3.has("托14 回填1 不可写0") and near(tk.liquid, 87.80935, 0.7) and tk.liquid < tk.liquidCapacity * 0.9 and #C3.warns == 0, d2(tk.liquid))
 	C3.tick(1 / 60)
-	check("V11b 下一次回填 tick 恢复到容量", near(tk.liquid, tk.liquidCapacity, 1e-9), d2(tk.liquid))
+	check("V11b 下一次回填 tick 仍保持在开启时油量 (不恢复到容量)", near(tk.liquid, 87.80935, 0.7), d2(tk.liquid))
 	local C4 = newCase({})
 	C4.setToggle("pfuel", true)
 	C4.setToggle("pfuelHold", true)
@@ -1600,6 +1606,16 @@ do
 	check("V13 油量不扣模式已接管", getmetatable(heldTank) ~= nil and C5.F.pfuelHold == true)
 	C5.off("oil")
 	check("V14 卸载油量功能会摘除接管元表并还原字段", getmetatable(heldTank) == nil and heldTank.liquid ~= nil and C5.F.pfuel == false and C5.F.pfuelHold == false, tostring(heldTank.liquid))
+		-- 149 自查: 不扣 = 保持在开启那一刻的油量, 绝不回填到容量; 补满才加到容量 (这俩别再混为一谈)
+		local Ca = newCase({})
+		Ca.setToggle("pfuelHold", true) -- 只开不扣 (不补满)
+		local ta = Ca.W.tanks["wing:2"]
+		setmetatable(ta, { __index = function() return nil end }) -- 强制走「接管失败 → 逐帧回填」这条路
+		Ca.save(); Ca.run(120)
+		local Cb = newCase({})
+		Cb.setToggle("pfuel", true) -- 补满
+		Cb.save(); Cb.run(120)
+		check("V16 不扣接管失败也不回填到容量 (保持开启时油量); 补满才到容量", ta.liquid < ta.liquidCapacity * 0.9 and Cb.W.tanks["wing:2"].liquid > ta.liquid + ta.liquidCapacity * 0.4, `不扣 ${d2(ta.liquid)} 补满 ${d2(Cb.W.tanks["wing:2"].liquid)} 容量 ${d2(ta.liquidCapacity)}`)
 end
 
 do

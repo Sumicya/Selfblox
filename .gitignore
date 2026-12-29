@@ -6,3 +6,6 @@ Selfblox_log_*.txt
 Selfblox_log*.zip
 selfblox_dump.txt
 __pycache__/
+
+# 会话记忆 (agent 本地, 不入库)
+.openhands/

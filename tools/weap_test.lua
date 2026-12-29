@@ -393,6 +393,7 @@ local WRAP = table.concat({
 	"return function(P)",
 	"local F, S, W, feature, ownTbl, ncAdd, ncDel, toast, fmt, say, weapStatus, planes, logFns = P.F, P.S, P.W, P.feature, P.ownTbl, P.ncAdd, P.ncDel, P.toast, P.fmt, P.say, nil, P.planes, P.logFns",
 	"local RS, Http, warn, os, getgc, task, typeof, clock = P.RS, P.Http, P.warn, P.os, P.getgc, P.task, P.typeof, P.clock",
+	"local delay = task.delay -- 段里用 P.delay; 假环境只给了 task, 这里补上 (开火后的延迟补钉/拍快照要用)",
 	"local me, debug, getconnections, getconstants, on = P.me, P.debug, P.getconnections, P.getconstants, P.on",
 	WEAP,
 	"return weapStatus",
@@ -645,6 +646,26 @@ do
 	for _, e in ipairs(C.W.uiLog) do if e.key == "wall" then nWall += 1; if e.quiet then nQuiet += 1 end end end
 	check("C5 总开关的按钮只在段里以安静模式跟着翻 (不重入)", nWall == 6 and nQuiet == 6, nWall .. "/" .. nQuiet)
 end
+do -- 149: 无限武器「开火即钉」+ 飞机不损坏时拦下自己发出去的坠落上报
+	local C = newCase()
+	local W = C.W
+	C.fire(W.designRem, W.json, nil, nil)
+	C.setToggle("wmissile", true); C.setToggle("wammo", true); C.setToggle("wbomb", true)
+	C.run(60)
+	W.shootShape("launch")
+	C.tick()
+	check("X1 开火即钉: 有上限的导弹表一掉就拉回 (形钉1)", W.shMissile.left == 2 and C.has("weap", "形钉1"), W.shMissile.left .. " | " .. table.concat(C.lines("weap"), " "):sub(1, 220))
+	W.shootShape("launch"); C.tick()
+	check("X2 连打仍然满", W.shMissile.left == 2, W.shMissile.left)
+	C.F.pguard = true
+	local before = #W.weapRem.calls
+	local r = C.fire(W.weapRem, "downed", "crash")
+	check("X3 飞机不损坏: 拦下自己的 downed (返回值非 nil = 顶替了原调用)", r ~= nil and #W.weapRem.calls == before, tostring(r) .. " / " .. #W.weapRem.calls)
+	C.F.pguard = false
+	C.fire(W.weapRem, "downed", "crash")
+	check("X4 关掉不损坏: downed 照常放行", #W.weapRem.calls == before + 1, #W.weapRem.calls)
+end
+
 
 print("── E 补弹按钮 (146: 只剩这一个, 按一下只问一次服务器; 重放只在自动补弹里)")
 do -- 每次实际开火都独立记录本地时刻, 连续相同动词不合并

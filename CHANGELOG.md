@@ -1,3 +1,10 @@
+## 2026-12-29
+- **无限油「不扣」语义修正（本轮核心）**：真机确认「脚本关=正常」，锁定状态失常来自无限油写入。定位两处：`src/features/plane.luau:1171`（旧）接管失败时回填到容量，`setHold` 只接管不设保持目标。改为「不扣=保持在开启那一刻的油量，永不回填到容量」：`setHold(true)` 把每颗钉目标抓成当前油量 `e.hold`（`:1185`），`fuelTick` 接管失败回填目标由 `e.g`(容量) 改为 `e.hold`（`:1167-1173`）；钉行新增 ` 不扣保持 X`（`:1871`）。`补满` 分支未动（仍加到容量）。
+- **上一轮起落的其它修复（本会话一并提交）**：高机动 `pmaneuver` 由空改变为放大原生角速度（`resp=max(presp-1,1.6)`，状态行 `高机动=开×2.6`，`needLive` 纳入 pmaneuver）；无限油氧化剂不再从低/半满强行灌满（`ot=oq>=oc-tankBand(oc) and oc or oq`）；飞机不损坏拦下自身 `downed/crashed/destroyed/wreck` 与 `Crashed` Remote 上报（`DOWN_VERBS`）；无限武器新增开火即钉 `pinShapeFor` 与口径别名 25/30/23/37/57/127mm；飞机质量按装配体根件去重并单独统计锚定/非有限组（`plane.luau` `inspectPlane`），修正「1100 万/∞」显示。
+- **回归覆盖**：`tools/flight_test.lua` 新增 `V16`（不扣 vs 补满 直接对比）、`A25`（氧化剂不灌满）、`D10/D11/D12`（高机动 2.6×）、`A25`；`tools/weap_test.lua` 新增 `X1–X4`（开火即钉 + 撞地认毁拦截），WRAP 补 `P.delay`。
+- **验证**：`tools/build.py` 输出 `selfblox.lua` bytes=343443 sha256=`9bbf2def992ce61b0df21084a70e53acd900cd02d49fd1969d979d54e2ae5050`；`compilecheck.py` -O0/-O1/-O2 通过；`deadscan.py` 问题 0；`python3 -m unittest discover -s tools/tests` 47 OK；`run_flight_test` 改前 ok149/fail28 → 改后 ok151/fail27（仅 V11b 转通过、新增 V16 通过，失败集合 diff 无新增，采样 2026-12-29 18:5x +08:00）；`run_weap_test` 29/8、`run_moc_test` 43、`run_log_test` 35、`run_plane_log_test` 10 与既有基线一致。V 段其余失败为既有夹具漂移（用例按 15 钉、实际 13 钉），与本次无关。
+- **未验证**：Delta 真机下一份日志需证明「不扣」打开后质量/姿态不再变化、油停在开启时油量而不回填到满。VERSION 保持 `26.12.20.3.179`，未出包。
+
 ## 2026-12-26
 - **短页底部剩余 4px 空白**：新日志各页 `页诊断` 的内容高与页高一致（`log` 104/104、`drift` 26/26、`plane` 368/368），页面内部没有缺控件；剩余空白来自菜单视口：`fitActivePage` 额外加 4px，`SB_MenuScroll` 又有 `PaddingBottom = 4`。现改为菜单高 `ROW + 内容高`，删除滚动内容底部 `UIPadding`；长页仍受 `BODY_MAX_H`/视口约束，滚动条和切页不变。布局测试改为断言不再保留独立 4px 空白。
 - **验证**：`build.py` 340,650 B / sha256 `09d2e21b…`；compilecheck 三档、deadscan、layout、moc、log、plane_log 通过；flight A1–A24 通过（既有 `planeLines` nil 与 T42 未执行边界不变）。真机短页底部视觉仍需下一份日志/截图确认。

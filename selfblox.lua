@@ -2300,6 +2300,7 @@ local function installPlaneWeapons(P) -- ═════════ 武: 无限
 		--    ④ 形钉计数改成「现在钉着 / 累计钉过」, 形状行低于目标的排前面 + 按名汇总, 漏钉的不再被按名字排序埋掉。
 		local KIND_SW = { missile = "wmissile", missiles = "wmissile", gun = "wammo", guns = "wammo", gunpod = "wammo", rocketpod = "wammo", rockets = "wammo", rocket = "wammo", bomb = "wbomb", bombs = "wbomb" } -- 设计表里的 kind → 哪个开关管它 (火箭巢算子弹; 复数形式真机没见过, 备着)。148 重构: 不叫 KIND —— 外面同名的 KIND 是控件分发表 (toggle/hold/btn/…), 同名遮蔽过
 		local SUB = { "wmissile", "wammo", "wbomb" } -- 三个分开关; 总开关 wall = 三个都开 (167: 总开关不再占控件, 只当内部状态)
+		local DOWN_VERBS = { downed = true, crashed = true, destroyed = true, wreck = true } -- 自己发出去的「已坠毁/已摧毁」上报: 开着飞机不损坏时拦下, 撞地不再被服务器认毁
 		-- ── 167 武器全录: 「全录」原来只记 Remote 清单 / 设计参数 / 界面读数, 武器收发一条都没进日志 ——
 		--    主人问「为什么武器不在全录里面录」, 答案就是这个。现在不管开关开没开, 只要录制 (或录明细) 开着,
 		--    PlaneNet 的武器往来 (自己发出去的开火 / 补弹, 服务器推回来的广播) 就逐条写进日志, 也进 weap dump。
@@ -2729,7 +2730,7 @@ local function installPlaneWeapons(P) -- ═════════ 武: 无限
 		local SHAPE_WIN, SHAPE_STEP, SHAPE_BUDGET, SHAPE_MAX, SHAPE_DROP = 0.4, 6000, 0.004, 4000, 4096 -- 开炮后多久之内掉下来才算数 (秒) / 一帧最多过这么多张表 / 这么多秒 / 候选最多这么多张 / 一次最多掉多少还算弹药
 		local SHAPE_SW = { trigger = "wammo" } -- trigger (按住 / 松开机炮) 也算开了一炮, 按机炮算
 		-- 148: 游戏弹药表上的名字跟挂点 size 对不上 —— 机炮弹药叫 20MM (挂点是 mg151 / m61), 火箭叫 HYDRA (挂点是 lau68), 只认 size 就全漏。
-		local GAME_SW = { mg151 = "wammo", ["20mm"] = "wammo", m61 = "wammo", vulcan = "wammo", lau68 = "wammo", hydra = "wammo", hydra70 = "wammo", ffar = "wammo" } -- 游戏弹药表名字 → 开关 (名字本身就说清了武器种类, 不用等开火窗口)
+		local GAME_SW = { mg151 = "wammo", ["20mm"] = "wammo", m61 = "wammo", vulcan = "wammo", lau68 = "wammo", hydra = "wammo", hydra70 = "wammo", ffar = "wammo", ["25mm"] = "wammo", ["30mm"] = "wammo", ["23mm"] = "wammo", ["37mm"] = "wammo", ["57mm"] = "wammo", ["127mm"] = "wammo" } -- 游戏弹药表名字 → 开关 (名字本身就说清了武器种类, 不用等开火窗口)
 		local nameSwFor, nameSwMap, nameGen = nil, {}, -1 -- 名字对照表 / 建表时的界面世代: 换飞机 / 界面重建了就再建一遍
 		local function nameSw(nm) -- 148: 表上的名字 → 哪个开关管它 (nil = 不是自己挂的武器); 规整后对不上再按包含关系 (aim9b2 含 aim9b 算一个)
 			if type(nm) ~= "string" then return nil end
@@ -3023,7 +3024,14 @@ local function installPlaneWeapons(P) -- ═════════ 武: 无限
 			end
 			if n > 0 then fireFixN += n end
 		end
+		local function pinShapeFor(sw) -- 开火那一刻先把这一类武器「有容量上限」的弹药表钉住 (哪怕现在还是满的): 之后一掉就拉回, 不依赖恰好抓到窗口里的减量
+			if not (sw and F[sw]) then return end
+			for o, r in pairs(cand) do
+				if r.cap and not r.bad and not r.pinned and nameSw(r.name) == sw then r.pinned, r.sw = true, sw; shapePinEver += 1 end
+			end
+		end
 		local function onCall(self, m, ...)
+			if F.pguard and m == "FireServer" and (self.Name == "Crashed" or self.Name == "Crash") then return table.pack(true) end -- 撞地认毁: 拦下客户端上报的坠毁事件, 本地残骸/动画仍由游戏自己演
 			if self.Name == "Design" then
 				local ok, d = pcall(Http.JSONDecode, Http, (...))
 				if ok and type(d) == "table" then
@@ -3034,6 +3042,7 @@ local function installPlaneWeapons(P) -- ═════════ 武: 无限
 				local a = table.pack(...)
 				local v = a[1]
 				local verbText, verbKey, isShot = shotInfo(v)
+				if F.pguard and DOWN_VERBS[verbKey] then return table.pack(true) end -- 撞地认毁: 自己的 downed/destroyed 不上报服务器
 				local parts = {}
 				for i = 2, math.min(a.n, 12) do parts[#parts + 1] = wArg(a[i]) end
 				if a.n > 12 then parts[#parts + 1] = `…另有 {a.n - 12} 个参数` end
@@ -3043,6 +3052,7 @@ local function installPlaneWeapons(P) -- ═════════ 武: 无限
 				if isShot then wShot(verbText, table.concat(parts, " ")) end -- 每次开火独立计时, 不受参数类型影响
 				if sw and F[sw] then pcall(learnWalk, sw) end
 				local ssw = sw or SHAPE_SW[verbKey]
+				if isShot and ssw then pcall(pinShapeFor, ssw) end
 				if isShot and ((ssw and F[ssw]) or F.wdiag) then shotWin = { till = os.clock() + SHAPE_WIN, sw = ssw, verb = verbKey }; shotAt = os.clock() end
 				if ssw and F[ssw] then
 					delay(0.03, function() pcall(fireFix, ssw) end)
@@ -3654,6 +3664,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			if (k:lower():find("owner", 1, true) or k:lower():find("pilot", 1, true)) and (v == me or v == me.Name or v == me.UserId) then p.mine = true end
 		end
 		table.sort(p.attrs)
+		local seenAsm = {} -- 同一装配体每个零件的 AssemblyMass 都=整条装配体质量, 逐个加会按零件数翻倍; 按根件去重, 锚定/非有限单独计数
 		for _, d in ipairs(m:GetDescendants()) do
 			if d:IsA("Seat") or d:IsA("VehicleSeat") then
 				p.seat = true
@@ -3664,7 +3675,14 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				p.remotes[#p.remotes + 1] = d
 			elseif d:IsA("BasePart") then
 				p.parts += 1
-				if not d.Anchored then p.mass += nn(d.AssemblyMass) end
+				local root = d.AssemblyRootPart or d
+				if not seenAsm[root] then
+					seenAsm[root] = true
+					local am = root.AssemblyMass
+					if root.Anchored then p.anchAsm = (p.anchAsm or 0) + 1 -- 锚定装配体: 转动惯量=inf, 拖/转无效
+					elseif type(am) == "number" and am == am and am ~= math.huge and am ~= -math.huge then p.mass += am
+					else p.infAsm = (p.infAsm or 0) + 1 end
+				end
 				if hint(d.Name, WING_PARTS) then p.wings += 1 end
 				p.counts[d.Name] = (p.counts[d.Name] or 0) + 1
 				local moving = not d.Anchored and d.Position.Magnitude > 1
@@ -3961,6 +3979,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	local vNow = 0 -- 实速: 位置表两帧之间实际挪了多远 (位移有没有真生效看它)
 	local armed = false -- 刚按过飞行按钮 (哪怕已松开): 下一次存档顺手把活表找好
 	local THRUST_MAX = 3000 -- 力度上限: 3000 格/秒 再大飞机就飞出地图了
+	local PMAN_BOOST = 1.6 -- 高机动: 把游戏原生角速度的帧间增量放大 1.6 倍 (即总角速度 2.6×), 不用设数值
 	local STATE_NUM = { "x", "y", "z", "vx", "vy", "vz", "wx", "wy", "wz", "clock" }
 	local DKEYS = { "tanks", "airborne", "flapStage", "gearDown", "twister", "afloat", "throttle", "levels", "airbrakes", "clock" } -- 存档 state 的门面键: 活表键名不同也能靠它认出来
 	local FMKEYS = { p = true, q = true, r = true, alpha = true, beta = true, bank = true, heading = true, speed = true } -- 气动表的数字键: 八个里至少五个才当它是飞行模型
@@ -4025,7 +4044,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		return b
 	end
 	local function flightOn() return F.paccel or F.pdecel or F.pshiftL or F.pshiftR or F.presp or F.prollL or F.prollR or F.pmaneuver or F.pfuel end
-	local function needLive() return F.paccel or F.pdecel or F.pshiftL or F.pshiftR or F.presp or F.prollL or F.prollR end
+	local function needLive() return F.paccel or F.pdecel or F.pshiftL or F.pshiftR or F.presp or F.prollL or F.prollR or F.pmaneuver end -- 高机动也要活表 (放大原生角速度), 不能漏
 	local function isState(o) -- 存档里那张表的形状: 油量/油箱/姿态是表, 位置/线速度/角速度/时钟是数字
 		if type(o) ~= "table" or type(rawget(o, "levels")) ~= "table" or type(rawget(o, "tanks")) ~= "table" or type(rawget(o, "r")) ~= "table" then return false end
 		for _, k in ipairs(STATE_NUM) do if type(rawget(o, k)) ~= "number" then return false end end
@@ -4326,7 +4345,8 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 					pin(o, "liquid", `油箱.{name}.liquid`, lc, name, "liquid")
 					hits += 1
 					local oc = tget(o, "oxidiserCapacity")
-					if finite(oq) and finite(oc) and oc > 0 then pin(o, "oxidiser", `油箱.{name}.oxidiser`, oc, name, "oxidiser"); hits += 1 end
+					-- 氧化剂 (RCS/火箭推进剂) 只补已经接近满的: 从半满/空强行灌满会改机体质量分布, 空中表现为抬头/失速.
+					if finite(oq) and finite(oc) and oc > 0 then local ot = oq >= oc - tankBand(oc) and oc or oq; pin(o, "oxidiser", `油箱.{name}.oxidiser`, ot, name, "oxidiser"); hits += 1 end
 				end
 			end
 		end
@@ -4616,7 +4636,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			local lc, oq, oc = rawget(o, "liquidCapacity"), rawget(o, "oxidiser"), rawget(o, "oxidiserCapacity")
 			if type(lc) == "number" and lc > 0 then
 				pin(o, "liquid", `油箱.{linked[o]}.liquid`, lc, linked[o], "liquid")
-				if type(oq) == "number" and type(oc) == "number" and oc > 0 then pin(o, "oxidiser", `油箱.{linked[o]}.oxidiser`, oc, linked[o], "oxidiser") end
+				if type(oq) == "number" and type(oc) == "number" and oc > 0 then local ot = oq >= oc - tankBand(oc) and oc or oq; pin(o, "oxidiser", `油箱.{linked[o]}.oxidiser`, ot, linked[o], "oxidiser") end
 				hits += 1
 				if #tnote < 16 then tnote[#tnote + 1] = `认领#{scanN}: 油箱 {linked[o]} liquid={rawget(o, "liquid")} → {lc}; oxidiser={tostring(oq)}/{tostring(oc)}` end
 			end
@@ -4793,11 +4813,13 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				table.remove(fuel, i)
 				tankStale, tankRetryAt, tankNoNew = true, -1e9, 0 -- 字段被换掉/暂时不可读: 触发分帧重扫, 不把丢失油箱静默留到 180 秒后
 			else
-				local band = hold and tankBand(e.g) or fullEps(e.g)
+				if hold and type(e.hold) ~= "number" then e.hold = v end -- 不扣目标=不扣那一刻的油量(首次回填抓), 不是容量
+				local band = hold and tankBand(e.hold or e.g) or fullEps(e.g)
 				if hold then
 					local current = held[e.t]
 					if not (current and current[e.k] ~= nil) then
-						if v < e.g - band then fuelWrite(e, e.g) else fuelNear += 1 end -- 接管失败时才逐帧回填, 同样走死区
+						local tgt = e.hold or e.g
+						if v < tgt - band then fuelWrite(e, tgt) else fuelNear += 1 end -- 接管失败回填也不加到满, 只回到不扣时的油量
 					end
 				elseif v < e.g - band then fuelWrite(e, e.g)
 				elseif v < e.g then fuelNear += 1
@@ -4807,7 +4829,11 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	end
 	local function setHold(v) -- 143「真·不扣油」开关: 钉住的油箱表接管读写 (往小里写就丢掉); 关掉 / 清档时还原
 		if v then
-			for _, e in ipairs(fuel) do holdOn(e.t, e.k) end
+			for _, e in ipairs(fuel) do
+				local okRead, cv = pcall(function() return e.t[e.k] end)
+				if okRead and type(cv) == "number" then e.hold = cv end -- 不扣的目标 = 不扣那一刻的油量
+				holdOn(e.t, e.k)
+			end
 			local active, fallback, blocked = 0, 0, 0
 			for _, e in ipairs(fuel) do
 				local h = held[e.t]
@@ -4973,7 +4999,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 
 		local str = math.clamp(nn(S.pthrust), 0, THRUST_MAX) -- 力度: 每秒多走 (加速) / 少走 (减速) / 横着走 (左右移) 多少格
 		local rate = math.clamp(nn(S.proll), 5, 720) * math.pi / 180 * dt -- 翻滚: 这一帧转多少弧度
-		local resp = F.presp and math.clamp(nn(S.presp), 1, 1.9) - 1 or 0
+		local resp = math.max(F.presp and math.clamp(nn(S.presp), 1, 1.9) - 1 or 0, F.pmaneuver and PMAN_BOOST or 0) -- 响应与高机动叠加时取大的: 高机动 = 固定 2.6× 原生角速度
 		local air = not snap or snap.airborne ~= false -- 气动表没有 airborne, 拿存档的
 		local gb, gp -- 先拿一张带姿态的镜像把坡度算出来给 bank 校准: 优先位置表
 		for i = 1, #liveT do
@@ -5394,7 +5420,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			local pL = {}
 			for _, p in ipairs(planes) do
 				local pos, vel = p.ref and fmt(p.ref.Position) or "?", p.ref and string.format("%.1f", p.ref.AssemblyLinearVelocity.Magnitude) or "?"
-				pL[#pL + 1] = `  [{p.tag}] {p.path}{(p.mine and " ★我" or "")} | 件:{p.parts} 翼:{p.wings} 质量:{string.format("%.0f", p.mass)} 位置:{pos} 速:{vel}{(p.occ and " 乘员:" .. p.occ.Name or "")}`
+				pL[#pL + 1] = `  [{p.tag}] {p.path}{(p.mine and " ★我" or "")} | 件:{p.parts} 翼:{p.wings} 质量:{string.format("%.0f", p.mass)}{p.anchAsm and (" 锚组:" .. p.anchAsm) or ""}{p.infAsm and (" ∞组:" .. p.infAsm) or ""} 位置:{pos} 速:{vel}{(p.occ and " 乘员:" .. p.occ.Name or "")}`
 				if #p.attrs > 0 then pL[#pL + 1] = `    attr: {table.concat(p.attrs, ", ")}` end
 				if #p.vals > 0 then pL[#pL + 1] = `    vals: {table.concat(p.vals, ", ")}` end
 				local hist = {}
@@ -5448,7 +5474,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		if flightOn() then -- 开着才打, 关着不给日志添字节
 			local c = snap
 			local roll = (F.prollR and "右" or "") .. (F.prollL and "左" or "")
-			local maneuver = F.pmaneuver and "高机动=待识别方向标志" or "高机动=关"
+			local maneuver = F.pmaneuver and string.format("高机动=开×%.1f", 1 + PMAN_BOOST) or "高机动=关"
 			local holdActive, holdFallback, holdBlocked = 0, 0, 0
 			if F.pfuelHold then
 				for _, e in ipairs(fuel) do
@@ -5491,7 +5517,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			end
 			for i = 1, math.min(#fuel, 10) do
 				local e = fuel[i]
-				L[#L + 1] = `  钉[{i}] {e.n} = {tostring(e.t[e.k])} (目标 {e.g}){held[e.t] and " 接管" or ""}`
+				L[#L + 1] = `  钉[{i}] {e.n} = {tostring(e.t[e.k])} (目标 {e.g}){held[e.t] and " 接管" or ""}{F.pfuelHold and type(e.hold) == "number" and (" 不扣保持 " .. e.hold) or ""}`
 			end
 			if sumNote then L[#L + 1] = `  {sumNote}` end
 			for i = 1, math.min(#notes, 18) do L[#L + 1] = `  {notes[i]}` end

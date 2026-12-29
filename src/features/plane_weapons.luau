@@ -20,6 +20,7 @@ local function installPlaneWeapons(P) -- ═════════ 武: 无限
 		--    ④ 形钉计数改成「现在钉着 / 累计钉过」, 形状行低于目标的排前面 + 按名汇总, 漏钉的不再被按名字排序埋掉。
 		local KIND_SW = { missile = "wmissile", missiles = "wmissile", gun = "wammo", guns = "wammo", gunpod = "wammo", rocketpod = "wammo", rockets = "wammo", rocket = "wammo", bomb = "wbomb", bombs = "wbomb" } -- 设计表里的 kind → 哪个开关管它 (火箭巢算子弹; 复数形式真机没见过, 备着)。148 重构: 不叫 KIND —— 外面同名的 KIND 是控件分发表 (toggle/hold/btn/…), 同名遮蔽过
 		local SUB = { "wmissile", "wammo", "wbomb" } -- 三个分开关; 总开关 wall = 三个都开 (167: 总开关不再占控件, 只当内部状态)
+		local DOWN_VERBS = { downed = true, crashed = true, destroyed = true, wreck = true } -- 自己发出去的「已坠毁/已摧毁」上报: 开着飞机不损坏时拦下, 撞地不再被服务器认毁
 		-- ── 167 武器全录: 「全录」原来只记 Remote 清单 / 设计参数 / 界面读数, 武器收发一条都没进日志 ——
 		--    主人问「为什么武器不在全录里面录」, 答案就是这个。现在不管开关开没开, 只要录制 (或录明细) 开着,
 		--    PlaneNet 的武器往来 (自己发出去的开火 / 补弹, 服务器推回来的广播) 就逐条写进日志, 也进 weap dump。
@@ -449,7 +450,7 @@ local function installPlaneWeapons(P) -- ═════════ 武: 无限
 		local SHAPE_WIN, SHAPE_STEP, SHAPE_BUDGET, SHAPE_MAX, SHAPE_DROP = 0.4, 6000, 0.004, 4000, 4096 -- 开炮后多久之内掉下来才算数 (秒) / 一帧最多过这么多张表 / 这么多秒 / 候选最多这么多张 / 一次最多掉多少还算弹药
 		local SHAPE_SW = { trigger = "wammo" } -- trigger (按住 / 松开机炮) 也算开了一炮, 按机炮算
 		-- 148: 游戏弹药表上的名字跟挂点 size 对不上 —— 机炮弹药叫 20MM (挂点是 mg151 / m61), 火箭叫 HYDRA (挂点是 lau68), 只认 size 就全漏。
-		local GAME_SW = { mg151 = "wammo", ["20mm"] = "wammo", m61 = "wammo", vulcan = "wammo", lau68 = "wammo", hydra = "wammo", hydra70 = "wammo", ffar = "wammo" } -- 游戏弹药表名字 → 开关 (名字本身就说清了武器种类, 不用等开火窗口)
+		local GAME_SW = { mg151 = "wammo", ["20mm"] = "wammo", m61 = "wammo", vulcan = "wammo", lau68 = "wammo", hydra = "wammo", hydra70 = "wammo", ffar = "wammo", ["25mm"] = "wammo", ["30mm"] = "wammo", ["23mm"] = "wammo", ["37mm"] = "wammo", ["57mm"] = "wammo", ["127mm"] = "wammo" } -- 游戏弹药表名字 → 开关 (名字本身就说清了武器种类, 不用等开火窗口)
 		local nameSwFor, nameSwMap, nameGen = nil, {}, -1 -- 名字对照表 / 建表时的界面世代: 换飞机 / 界面重建了就再建一遍
 		local function nameSw(nm) -- 148: 表上的名字 → 哪个开关管它 (nil = 不是自己挂的武器); 规整后对不上再按包含关系 (aim9b2 含 aim9b 算一个)
 			if type(nm) ~= "string" then return nil end
@@ -743,7 +744,14 @@ local function installPlaneWeapons(P) -- ═════════ 武: 无限
 			end
 			if n > 0 then fireFixN += n end
 		end
+		local function pinShapeFor(sw) -- 开火那一刻先把这一类武器「有容量上限」的弹药表钉住 (哪怕现在还是满的): 之后一掉就拉回, 不依赖恰好抓到窗口里的减量
+			if not (sw and F[sw]) then return end
+			for o, r in pairs(cand) do
+				if r.cap and not r.bad and not r.pinned and nameSw(r.name) == sw then r.pinned, r.sw = true, sw; shapePinEver += 1 end
+			end
+		end
 		local function onCall(self, m, ...)
+			if F.pguard and m == "FireServer" and (self.Name == "Crashed" or self.Name == "Crash") then return table.pack(true) end -- 撞地认毁: 拦下客户端上报的坠毁事件, 本地残骸/动画仍由游戏自己演
 			if self.Name == "Design" then
 				local ok, d = pcall(Http.JSONDecode, Http, (...))
 				if ok and type(d) == "table" then
@@ -754,6 +762,7 @@ local function installPlaneWeapons(P) -- ═════════ 武: 无限
 				local a = table.pack(...)
 				local v = a[1]
 				local verbText, verbKey, isShot = shotInfo(v)
+				if F.pguard and DOWN_VERBS[verbKey] then return table.pack(true) end -- 撞地认毁: 自己的 downed/destroyed 不上报服务器
 				local parts = {}
 				for i = 2, math.min(a.n, 12) do parts[#parts + 1] = wArg(a[i]) end
 				if a.n > 12 then parts[#parts + 1] = `…另有 {a.n - 12} 个参数` end
@@ -763,6 +772,7 @@ local function installPlaneWeapons(P) -- ═════════ 武: 无限
 				if isShot then wShot(verbText, table.concat(parts, " ")) end -- 每次开火独立计时, 不受参数类型影响
 				if sw and F[sw] then pcall(learnWalk, sw) end
 				local ssw = sw or SHAPE_SW[verbKey]
+				if isShot and ssw then pcall(pinShapeFor, ssw) end
 				if isShot and ((ssw and F[ssw]) or F.wdiag) then shotWin = { till = os.clock() + SHAPE_WIN, sw = ssw, verb = verbKey }; shotAt = os.clock() end
 				if ssw and F[ssw] then
 					delay(0.03, function() pcall(fireFix, ssw) end)
