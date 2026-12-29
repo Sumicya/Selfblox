@@ -1,4 +1,5 @@
 ## 2026-12-29
+- **新增触地/坠毁探针并并入自动录制**：namecall 记录 `Crashed/Crash/downed/Down/Destroy/BreakJoints/Explode` 等调用的次数与首参类型（只记录放行、不改行为），随「录制」自动写日志（`-- crash 探针`）。用来确定触地到底走哪个调用，好精准拦+复位。验证：log 34/0、flight 151/27、weap 29/8、moc 43、plane_log 10、unittest 47、compilecheck 三档、deadscan 0；真机未验证。
 - **删除「写报告」按钮；探针并入自动录制**：`写报告` 按钮整体移除；`recorder.logTick` 现在默认（开「录制」即生效）把 `probe`(飞行:真零件vs状态表) 与 `weap`(武器诊断) 两个探针写进长时日志，去重后按变化记录，无需点任何按钮。`run_log_test.py`/`log_test.lua` 同步去掉写报告断言、改为「已删」。验证：log 34/0、flight 151/27、weap 29/8、moc 43、plane_log 10、unittest 47、compilecheck 三档、deadscan 0；真机未验证。
 - **新增飞行探针（真零件 vs 状态表）**：`写报告`里多出 `probe dump`，并排打印「真飞机零件的位置/线速/角速」与「GC 状态表镜像的位置/线速/角速」。若两者相近=状态表只是镜像，写它会被游戏覆盖（高机动/位移“看不出”的根因）；差很多=状态表根本不是这架飞机。用来定位“到底是写表无效还是认错表”，不再靠猜。
 - **RCS/氧化剂恢复无限（按首版历史）**：查 git 首版 `328173a`/`c87b944` 氧化剂是 `pin(...,"oxidiser",..., oc, ...)` 灌满到容量；本会话误改为“接近满才补”，导致空 RCS 目标=0 永不补。已恢复为灌满 `oc`（flight A25 改断言为“灌满 200”）。若灌满致抬头/失速（早前投诉），用「不扣」模式保持开机油量即不掉且不改质量。验证：compilecheck 三档、unittest 47、flight 151/27、weap 29/8、moc 43、log 35、plane_log 10；真机未验证。

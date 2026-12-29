@@ -2153,7 +2153,7 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 				end
 			end
 		end
-		for _, pk in ipairs({ "probe", "weap" }) do -- 录制默认就收飞行/武器探针, 不用点写报告
+		for _, pk in ipairs({ "probe", "weap", "crash" }) do -- 录制默认就收飞行/武器探针, 不用点写报告
 			local pfn = DUMP[pk]
 			if pfn then
 				local pok, plines, psig = pcall(pfn, true)
@@ -5707,6 +5707,27 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	end }
 	feature{ kind = "dump", key = "plane", dump = planeLines }
 
+	do -- 触地/坠毁探针: 记录 crash/downed/destroy 类调用(只记录+放行, 不改行为), 并入自动录制
+		local pcnt, pord = {}, {}
+		if ncAdd then
+			pcall(ncAdd, "crashprobe", { Crashed = true, Crash = true, downed = true, Down = true, Destroy = true, BreakJoints = true, Explode = true, Explosion = true, BreakJoint = true }, function(_, method, ...)
+				local r = pcnt[method]
+				if not r then
+					local a, n = {}, math.min(select("#", ...), 4)
+					for i = 1, n do a[i] = typeof((select(i, ...))) end
+					r = { 0, table.concat(a, ",") }; pcnt[method] = r; pord[#pord + 1] = method
+				end
+				r[1] += 1
+				return nil
+			end)
+		end
+		feature{ kind = "dump", key = "crash", dump = function()
+			local L = { "-- 触地/坠毁探针: crash/downed/destroy 类调用(仅记录, 放行); 哪个出现、首参类型" }
+			if #pord == 0 then L[#L + 1] = "  (还没见到同类调用)" end
+			for _, m in ipairs(pord) do L[#L + 1] = "  " .. m .. " ×" .. pcnt[m][1] .. " 首参(" .. pcnt[m][2] .. ")" end
+			return L
+		end }
+	end
 	feature{ kind = "dump", key = "probe", dump = function() -- 飞行探针: 真零件 vs 状态表, 判断"写表"有没有落到飞机物理上
 		local L = { "-- 飞行探针: 真零件 vs 状态表" }
 		local part

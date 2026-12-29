@@ -1,6 +1,18 @@
 # 需求记录
 
 
+## 2026-12-29（九）：触地/坠毁探针并入自动录制
+
+### 事实
+- 不损坏“触地还炸”：guard 明写不拦 crash/wreck/touch，需先知道触地走哪个调用。
+### 四问
+一、顶尖实践：先记录再拦截，别盲拦（盲拦会卡“已判坠毁无残骸”）。
+二、入手：`features/plane.luau` 加 `ncAdd("crashprobe", …)` + `feature{kind="dump",key="crash"}`；`recorder` 列表加 "crash"。
+三、方法：按方法名聚合记录次数+首参类型，放行不改行为；随录制自动落盘。
+四、外部指标：log 34/0、flight 151/27、weap 29/8、moc 43、plane_log 10、unittest 47、三档编译、deadscan 0。
+### 验收
+- 日志含 `-- crash 探针`；真机未验证。
+
 ## 2026-12-29（八）：删除写报告按钮，探针并入自动录制
 
 ### 事实
