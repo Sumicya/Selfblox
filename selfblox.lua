@@ -3976,6 +3976,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	local lastScan = -1e9 -- 两次全量扫描至少隔 2 秒: 反复开关会把 lastFind 清零, 不能让它们连着扫
 	local resetWhy = "首扫" -- 下一次扫描的触发原因 (首扫 / 开关 / clear / resume / 换表), 扫完清掉
 	local tankC, tankR = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" }) -- 143: 油箱表 / 登记项候选: 分帧过 GC 收下来的 (弱键: 游戏把表换掉就自己没了)
+	local tankPrev = setmetatable({}, { __mode = "k" }) -- 各油箱表上一轮的 liquid: 区分「活表(会烧/会变)」和「模板/目录(不动)」的同名副本
 	local tankJob, tankAt, tankStale, tankWalks, tankHits, tankN = nil, -1e9, true, 0, 0, 0 -- 143: 正在分帧过的 GC 名单 / 上次走完的时刻 / 该重走了 / 走了几遍 / 存档认领累计几处 / 手上几张油箱表
 	local tankRetryAt, tankNoNew = -1e9, 0 -- 下次允许重扫的时刻; 连续没有新增候选的次数
 	local held = setmetatable({}, { __mode = "k" }) -- 143: 真·不扣油接管中的表 → { [键] = 值 }
@@ -4220,7 +4221,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			end
 		end
 		local function keyClaim(name, savedValue, savedOx) -- 非满/空油箱: 只按 key/登记关系，且必须唯一
-			local found, best, bestN = nil, 4, 0
+			local found, best, bestN, bestMoved = nil, 4, 0, false
 			for o in pairs(tankC) do
 				if not (table.isfrozen and table.isfrozen(o)) then
 					local keyHit, regHit = rawget(o, "key") == name, regNames[name] and regNames[name][o]
@@ -4237,8 +4238,13 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 						end
 						if capOk and nowOk and oxOk then
 							local score = (keyHit and 1 or 0) + (regHit and 2 or 0) -- 登记优先, key 兜底
-							if score < best then found, best, bestN = o, score, 1
-							elseif score == best then bestN += 1 end
+							local pv = tankPrev[o]
+							local moved = type(pv) == "number" and math.abs(lq - pv) > math.max(1e-4, lc * 0.002) -- 变过=活油箱, 模板不动
+							if score < best then found, best, bestN, bestMoved = o, score, 1, moved
+							elseif score == best then
+								if moved and not bestMoved then found, bestMoved, bestN = o, true, 1
+								elseif moved == bestMoved then bestN += 1 end
+							end
 						end
 					end
 				end
@@ -4375,6 +4381,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		if rejected > 0 and #notes < 20 then notes[#notes + 1] = `存档认领: 拒绝 {rejected} 个名称/登记相符但油量不符的候选` end
 		if softHits > 0 and #notes < 20 then notes[#notes + 1] = `存档认领: 接受 {softHits} 个满油漂移的旧油箱` end
 		if keyHits > 0 and #notes < 20 then notes[#notes + 1] = `存档认领: 按 key 认领 {keyHits} 个非满油箱` end
+		for o in pairs(tankC) do local ok, v = pcall(tget, o, "liquid"); if ok and type(v) == "number" then tankPrev[o] = v end end
 		tankHits += hits
 		return hits
 	end
