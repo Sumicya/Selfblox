@@ -19,7 +19,7 @@ MARK = "--@@LOG@@"
 PAGE = re.compile(r'\s*feature\{ kind = "page", id = "(\w+)"')
 FEAT = re.compile(r'\s*feature\{(.*)')
 LABEL = re.compile(r'label = "([^"]*)"')
-MOVED = ["写报告", "武器探针"]
+MOVED = ["武器探针"]
 
 
 def check_moved(lines):

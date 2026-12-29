@@ -1998,7 +1998,6 @@ installDrift(C)
 local function installRecorder(C) -- ═════════ 志: 统一长时录制 / 25MB 自动切片 / 写报告 / 各页的录制控件 ═════════
 	local DUMP, F, Http, LOGFILE, PREVLOG, S, VERSION, btn, clock, dumpKeys, feature, flat, logFns, nn, num, pos, save, saved, say, text, runtimeHooks = C.DUMP, C.F, C.Http, C.LOGFILE, C.PREVLOG, C.S, C.VERSION, C.btn, C.clock, C.dumpKeys, C.feature, C.flat, C.logFns, C.nn, C.num, C.pos, C.save, C.saved, C.say, C.text, C.runtimeHooks
 	local pageInfos = function(...) local fn = runtimeHooks.pageInfos; if fn then return fn(...) end; return {} end
-	local dumpNow = function(...) local fn = runtimeHooks.dumpNow; if fn then return fn(...) end end
 	local SLICE_KB = 24000 -- 24000 KiB = 24,576,000 B, 严格低于 25MB 上传上限
 	local count, written, sliceIdx, inited, lastCfg, lastPage, lastDump = 0, 0, 0, false, nil, nil, {}
 	local cleanupStatus, autoPrev = "旧日志尚未清理", nil
@@ -2154,6 +2153,21 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 				end
 			end
 		end
+		for _, pk in ipairs({ "probe", "weap" }) do -- 录制默认就收飞行/武器探针, 不用点写报告
+			local pfn = DUMP[pk]
+			if pfn then
+				local pok, plines, psig = pcall(pfn, true)
+				if not pok then L[#L + 1] = `-- {pk} 探针报错: {tostring(plines)}`
+				elseif type(plines) == "table" and #plines > 0 then
+					local pkey = psig or table.concat(plines, "\n")
+					if pkey ~= lastDump[pk] then
+						lastDump[pk] = pkey
+						L[#L + 1] = `-- {pk} 探针`
+						for _, x in ipairs(plines) do L[#L + 1] = "  " .. tostring(x) end
+					end
+				end
+			end
+		end
 		local txt = `{table.concat(L, "\n")}\n`
 		local cap = sliceCap()
 		if cap > 0 and written > 0 and written + #txt > cap then -- 满片前先归档为 Selfblox_log_001.txt... 再续写新卷
@@ -2253,7 +2267,6 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 		writeLog(`\n── 页面参数(自动) {os.date("%Y-%m-%d ")}{clock(true)} {what} ──\n` .. (#diff > 0 and (table.concat(diff, "\n") .. "\n") or "") .. table.concat(lines, "\n") .. "\n" .. js, false)
 	end
 	-- 157: 「抓参数」按钮去掉了 (153 起自动抓, 主人原话「不用按按钮」); 要全量+原始 JSON 就翻日志里的「页面参数(自动)」段
-	feature{ group = "录制",  kind = "btn", w = 1, label = "写报告", fn = function() if dumpNow then dumpNow() end end }
 	feature{ group = "录制",  kind = "num", key = "logint", def = 2, label = "间隔s" }
 	feature{ group = "录制",  key = "rec", save = "rec", label = "录制", set = function(v) if v then inited = false; count, written, sliceIdx = 0, 0, 0; cleanupStatus = "新会话待启动" end end, loop = logTick, every = function() return math.max(0.2, nn(S.logint)) end,
 		onerr = function(err) say("log_status", `记录出错 (下一轮再试): {tostring(err)}`) end }

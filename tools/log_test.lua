@@ -123,11 +123,10 @@ do
 	local pg
 	for _, e in ipairs(FEATS) do if e.kind == "page" then pg = e end end
 	check("A1 页行: id=log tab=志", pg ~= nil and pg.id == "log" and pg.tab == "志", pg and pg.id)
-	check("报告独占一行", feat("写报告").w == 1)
+	check("写报告已删(无按钮)", feat("写报告") == nil)
 	local lw = feat("日志写入")
 	check("A2 日志写入: 标准循环钮 覆盖/追加, 默认覆盖, 存盘键 logwrite", lw ~= nil and lw.kind == "cycle" and lw.save == "logwrite" and lw.def == "overwrite" and lw.cycle[1] == "overwrite" and lw.cycle[2] == "append" and lw.text.overwrite == "写入 覆盖" and lw.text.append == "写入 追加", lw and table.concat(lw.cycle, "/"))
 	for _,name in ipairs({"重扫","探针","全录","抓界面","发侦听","收侦听","抓GC表","清空记录","自动 5s","上限KB(0自动)"}) do check("无旧控件 "..name,feat(name)==nil) end
-	feat("写报告").fn(); check("报告回调",take()=="dumpNow")
 	local wd=feat("武器探针"); check("诊断回调",wd.set(true)==true and wd.set("bad")==false)
 	take()
 	-- 153 自动抓参数: 游戏每发一份设计自动记参数 + 跟上次的差 (不用按按钮)
