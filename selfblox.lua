@@ -5652,7 +5652,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		toast("飞测开始 (8 秒): 期间做 加速/减速/转弯 动作, 到点自动把速度和转弯率写进日志")
 	end }
 	feature{ group = "飞行",  key = "presp", label = "响应", num = { "presp", 1.5 }, set = setFlight }
-	feature{ group = "飞行", layout = "important", key = "pmaneuver", label = "高机动", set = setFlight }
+	feature{ group = "飞行", layout = "pair", key = "pmaneuver", label = "高机动", set = setFlight }
 	-- 167 去重: 「无限油」+「不扣油*」两个开关说同一件事 → 一个三档钮 (关 / 补满 / 不扣)。
 		-- 内部仍用 F.pfuel (补满) 和 F.pfuelHold (接管写入), 只是不再各占一个控件。
 		local function setOil(v)
@@ -5664,7 +5664,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			if hold ~= not not F.pfuelHold then F.pfuelHold = hold; setHold(hold) end
 			return true
 		end
-		feature{ group = "保护", layout = "important", kind = "cycle", key = "oil", save = "oil", def = "hold", cycle = { "off", "fill", "hold" },
+		feature{ group = "保护", layout = "pair", kind = "cycle", key = "oil", save = "oil", def = "hold", cycle = { "off", "fill", "hold" },
 			text = { off = "油 关", fill = "油 补满", hold = "油 不扣" }, lit = true, set = setOil, off = function() setOil("off") end,
 			init = function()
 				local ok, applied = pcall(setOil, F.oil or "fill")
@@ -5678,7 +5678,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			end } -- 启动失败回退; 卸载时先解除油量表接管并恢复原元表
 		feature{ group = "保护",  hidden = true, key = "pfuel", def = true, set = setFlight }
 		feature{ group = "保护",  hidden = true, key = "pfuelHold", set = setHold }
-	feature{ group = "保护", layout = "important", key = "pguard", label = "飞机不损坏", set = setGuard, off = function() setGuard(false) end }
+	feature{ group = "保护", layout = "pair", key = "pguard", label = "飞机不损坏", set = setGuard, off = function() setGuard(false) end }
 	feature{ kind = "tick", tick = function(dt)
 		local fok = pcall(flyTick) -- 154 飞测采样/汇报: 出错就作废本轮, 不影响飞行增强
 		if not fok then flyS = nil end

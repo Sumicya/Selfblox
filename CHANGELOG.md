@@ -1,4 +1,5 @@
 ## 2026-12-29
+- **飞机页三个全宽按钮改双列**：`高机动 / 油 / 飞机不损坏` 由 `layout="important"`(整行单列) 改为 `layout="pair"`(半宽), 两列并排; 其余页面布局不动。验证: layout 测试 OK、flight 151/27、weap 29/8、moc 43、log 34/0、plane_log 10、unittest 47、三档编译、deadscan 0。
 - **新增触地/坠毁探针并并入自动录制**：namecall 记录 `Crashed/Crash/downed/Down/Destroy/BreakJoints/Explode` 等调用的次数与首参类型（只记录放行、不改行为），随「录制」自动写日志（`-- crash 探针`）。用来确定触地到底走哪个调用，好精准拦+复位。验证：log 34/0、flight 151/27、weap 29/8、moc 43、plane_log 10、unittest 47、compilecheck 三档、deadscan 0；真机未验证。
 - **删除「写报告」按钮；探针并入自动录制**：`写报告` 按钮整体移除；`recorder.logTick` 现在默认（开「录制」即生效）把 `probe`(飞行:真零件vs状态表) 与 `weap`(武器诊断) 两个探针写进长时日志，去重后按变化记录，无需点任何按钮。`run_log_test.py`/`log_test.lua` 同步去掉写报告断言、改为「已删」。验证：log 34/0、flight 151/27、weap 29/8、moc 43、plane_log 10、unittest 47、compilecheck 三档、deadscan 0；真机未验证。
 - **新增飞行探针（真零件 vs 状态表）**：`写报告`里多出 `probe dump`，并排打印「真飞机零件的位置/线速/角速」与「GC 状态表镜像的位置/线速/角速」。若两者相近=状态表只是镜像，写它会被游戏覆盖（高机动/位移“看不出”的根因）；差很多=状态表根本不是这架飞机。用来定位“到底是写表无效还是认错表”，不再靠猜。

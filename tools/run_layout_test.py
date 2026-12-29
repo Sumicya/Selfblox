@@ -171,7 +171,7 @@ assert(found["speed:toggle"][4]=="triple" and found["spdmode:cycle"][4]=="triple
 assert(found["wmissile:toggle"][4]=="triple" and found["wbomb:toggle"][4]=="triple")
 for _,key in ipairs({"pmaneuver:toggle","oil:cycle","pguard:toggle"}) do
  local item=assert(found[key],key)
- assert(item[2]==1,key.." important full-width")
+ assert(item[2]==1/2,key.." 双列 1/2")
 end
 assert(found["pmYawL:hold"]==nil and found["pmPitchUp:hold"]==nil and found["pmanrate:num"]==nil)
 assert(found["carmode:cycle"] and found["oil:cycle"])
