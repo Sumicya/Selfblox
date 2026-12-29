@@ -48,7 +48,7 @@ local function inFeatureScope(e, fn, ...)
 	if not result[1] then
 		if state then state.failed = true end
 		cleanupFeature(e)
-		scope:close()
+		-- 不 close 作用域: 控件(trackInstance)挂在它下面, 回调出错就 close 会把按钮 Destroy -> 一点就「没按钮了」; 已 F=false 停用, 作用域随 rootScope 卸载再清
 		if e.key then
 			if e.kind == "cycle" then
 				F[e.key] = e.cycle[1]

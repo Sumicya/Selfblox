@@ -617,7 +617,7 @@ local function inFeatureScope(e, fn, ...)
 	if not result[1] then
 		if state then state.failed = true end
 		cleanupFeature(e)
-		scope:close()
+		-- 不 close 作用域: 控件(trackInstance)挂在它下面, 回调出错就 close 会把按钮 Destroy -> 一点就「没按钮了」; 已 F=false 停用, 作用域随 rootScope 卸载再清
 		if e.key then
 			if e.kind == "cycle" then
 				F[e.key] = e.cycle[1]
@@ -5996,6 +5996,7 @@ local function dumpLines()
 	return L
 end
 runtimeHooks.dumpNow = function()
+	local __ok, __err = pcall(function()
 	local txt = table.concat(dumpLines(), "\n")
 	local savedOk = false
 	if writefile then
@@ -6005,6 +6006,8 @@ runtimeHooks.dumpNow = function()
 	end
 	if setclipboard then pcall(setclipboard, txt) end
 	toast(`诊断 {#txt} 字节` .. (if savedOk then ` → {DUMPFILE} / 剪贴板` else "（文件写入失败）"))
+	end)
+	if not __ok then pcall(function() toast(`[Selfblox] 写报告出错: {tostring(__err)}`) end) end -- 出错只提示, 绝不向按钮回调抛(抛了会关作用域销毁按钮)
 end
 _G.SB_DUMP = runtimeHooks.dumpNow
 

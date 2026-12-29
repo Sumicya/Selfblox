@@ -1,6 +1,19 @@
 # 需求记录
 
 
+## 2026-12-29（五）：写报告按钮消失的根因（回调报错关作用域销毁控件）
+
+### 事实
+- 全量读代码定位：`core/registry.luau` 的 `inFeatureScope` 在功能回调报错时执行 `scope:close()`；控件由 `runtime.trackInstance` 登记在同一 `featureScope`，`close` 会把它们 `Destroy`。`写报告` 是 `KIND.btn`，点击走 `inFeatureScope(e, e.fn)`，`e.fn` 调 `dumpNow`；`dumpNow`/`dumpLines` 中 `Http:JSONEncode(saved)` 等一旦抛出，就触发 `scope:close()` → 按钮消失。
+### 四问
+一、顶尖实践：按钮回调出错不能销毁按钮本身；诊断写入要自吞异常。
+二、入手：`core/registry.luau` 错误分支；`startup/finalize.luau` 的 `dumpNow`。
+三、方法：错误分支不再 `scope:close()`（保留控件，仅停用功能）；`dumpNow` 整体 `pcall` 包裹，出错只 toast。
+四、外部指标：三档编译、deadscan、unittest、flight/weap/moc/log/plane_log 与基线一致。
+### 验收
+- compilecheck 三档、deadscan 0、unittest 47 OK、flight 151/27、weap 29/8、moc 43、log 35、plane_log 10。
+- 未验证：真机点「写报告」按钮是否始终保留（机制上已不再销毁）。
+
 ## 2026-12-29（四）：自有武器窗口外掉数不再误判冷却条
 
 ### 事实

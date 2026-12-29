@@ -215,6 +215,7 @@ local function dumpLines()
 	return L
 end
 runtimeHooks.dumpNow = function()
+	local __ok, __err = pcall(function()
 	local txt = table.concat(dumpLines(), "\n")
 	local savedOk = false
 	if writefile then
@@ -224,6 +225,8 @@ runtimeHooks.dumpNow = function()
 	end
 	if setclipboard then pcall(setclipboard, txt) end
 	toast(`诊断 {#txt} 字节` .. (if savedOk then ` → {DUMPFILE} / 剪贴板` else "（文件写入失败）"))
+	end)
+	if not __ok then pcall(function() toast(`[Selfblox] 写报告出错: {tostring(__err)}`) end) end -- 出错只提示, 绝不向按钮回调抛(抛了会关作用域销毁按钮)
 end
 _G.SB_DUMP = runtimeHooks.dumpNow
 
