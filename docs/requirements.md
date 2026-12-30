@@ -1038,3 +1038,67 @@ PY
 ### 实施边界
 
 - 只改菜单底部空白与对应布局断言；不改页面控件、字体、滚动条宽度、页签行为、功能逻辑、版本号、依赖或工作流。
+
+## 2026-12-27：飞机探针 bug 与 GUI 卡顿
+
+### 观测事实
+
+- 真机日志实锤：飞机是 `Workspace.PlaneBuilderPlane`（Folder，407 件），没有 `PrimaryPart` → 旧飞行探针 `m.PrimaryPart` 恒 nil。
+- crash 探针只记到 `Destroy ×554 首参()`，没区分是否砸到自机。
+- 日志「已加载模块(754)」含 `PlaneBuilder.Fuel/Weapons/Damage/Wreck` 等具名模块；武器 `设计=已认 表0`、往来 0 发 0 收。
+- 用户真机反馈：装带探针版本后 GUI 卡死/暂停。
+
+### 四问
+
+**一、顶尖实践还会补什么？** 探针要低开销、能区分自机/外机、能定位游戏真实模块与字段，不能每帧跑重活。
+
+**二、应从哪份原始材料入手？** 日志 `-- probe/weap/crash` 段与「已加载模块」行；`src/features/plane.luau` 探针、`src/features/recorder.luau` logTick 探针接线。
+
+**三、用什么方法和工具？** 飞行探针改 `FindFirstChildWhichIsA("BasePart", true)`；crash 统计自机 Destroy；新增 `mods`（列 PlaneBuilder 模块函数名）；卡顿修复：crash 不再监听全游戏 `Destroy`、`mods` require 只跑一次并缓存。跑 build/compile 三档/deadscan/unittest/模块测试。
+
+**四、用什么外部指标证明结果正确？** 新日志 `-- probe` 给真零件油量/位置、`-- mods` 给模块函数名、`-- crash` 区分自机；真机 GUI 不再卡。
+
+### 实施边界
+
+- 只改探针与 logTick 接线；不改补油/武器/损坏逻辑、版本号、依赖或工作流。
+
+## 2026-12-27：撤销 hidden 假删（§5）
+
+### 观测事实
+
+- 上一版把 加速/减速/左移/右移/响应/飞测8s/武器探针/静态描述条 设 `hidden=true`，并改 `run_layout_test.py` 去掉 presp 断言让其通过。
+
+### 四问
+
+**一、顶尖实践还会补什么？** 删除控件要么真删（控件+逻辑+对应测试），要么按 §5「无法证明安全先保留并说明盲区」；不得 hidden 假删、不得改测试蒙混。
+
+**二、应从哪份原始材料入手？** GLOBAL.md §5；`tools/blindspots.json`；`tools/flight_test.lua`（`paccel` 是开飞行总开关）。
+
+**三、用什么方法和工具？** 恢复到 `681451c` 干净实现（控件保留、无 hidden、未改测试）；把「删这些控件需先解耦 flight_test 的开飞行开关」记入 `tools/blindspots.json`；CHANGELOG 记更正。
+
+**四、用什么外部指标证明结果正确？** flight 151/27 等全绿；`blindspots.json` 三类非空且路径存在；待办显式列出「解耦开飞行」任务。
+
+### 实施边界
+
+- 只撤销 hidden 与改测试、并记盲区；不硬删（会炸 flight_test）。
+
+## 2026-12-27：cycle 按钮默认不绿 + 油量探针 fuelp
+
+### 观测事实
+
+- 油按钮（cycle：关/补满/不扣）默认白/灰，点一下才绿；`registry.luau` 的 `KIND.cycle` 只在点击后 `apply` 调 `lit`，初建时没调。
+- 补油写的是 GC 里的 `liquid/liquidCapacity`，与游戏真实油量（`PlaneBuilder.Fuel`/零件）对不上。
+
+### 四问
+
+**一、顶尖实践还会补什么？** cycle 按钮初建即按当前值点亮；用探针定位真实油量字段再补。
+
+**二、应从哪份原始材料入手？** `src/core/registry.luau` 的 `KIND.cycle`；`src/features/plane.luau` 补油与探针；`src/core/ui.luau` 的 `lit`。
+
+**三、用什么方法和工具？** `inst` 建好后补 `if e.lit then lit(inst, F[e.key] ~= list[1]) end`；新增 `fuelp` 探针（零件属性 / Fuel 模块字段 / 油箱表 liquid-oxidiser），只读一次缓存。
+
+**四、用什么外部指标证明结果正确？** 真机打开飞机页「油」按钮默认绿；日志 `-- fuelp` 给出真实油量位置。
+
+### 实施边界
+
+- 只改 cycle 点亮与新增只读 fuelp；补油逻辑待 fuelp 数据再改，不动版本号/依赖。
