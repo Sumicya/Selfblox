@@ -2060,20 +2060,25 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	feature{ kind = "dump", key = "fuelp", dump = (function()
 		local state = { installed = false, calls = {}, error = nil }
 		local names = { "capacity", "contents", "holds", "litres", "mixtureOf", "mixtureText", "systems", "usable" }
-		local function brief(v)
+		local function brief(v, depth)
 			local tv = type(v)
+			depth = depth or 0
 			if tv == "table" then
 				local out, n = {}, 0
 				for k, x in next, v do
 					n += 1
 					if n > 8 then out[#out + 1] = "…"; break end
-					local item = tostring(k) .. ":" .. typeof(x)
-					if type(x) == "number" then item ..= "=" .. string.format("%.4g", x) end
+					local item, xt = tostring(k) .. ":" .. typeof(x), type(x)
+					if xt == "number" then item ..= "=" .. string.format("%.4g", x)
+					elseif xt == "string" then item ..= "=\"" .. x:gsub("[%c]", " "):sub(1, 48) .. "\""
+					elseif xt == "boolean" then item ..= "=" .. tostring(x)
+					elseif xt == "table" and depth < 1 then item ..= "=" .. brief(x, depth + 1)
+					end
 					out[#out + 1] = item
 				end
 				table.sort(out)
 				return "table{" .. table.concat(out, ",") .. "}"
-			elseif tv == "string" then return "string(" .. v:gsub("[\r\n]+", " "):sub(1, 64) .. ")"
+			elseif tv == "string" then return "string(" .. v:gsub("[%c]", " "):sub(1, 64) .. ")"
 			elseif typeof(v) == "Instance" then
 				local ok, path = pcall(function() return v:GetFullName() end)
 				return "Instance(" .. (ok and path or "?") .. ")"
@@ -2117,7 +2122,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		end
 		return function(forLog)
 			install()
-			local L = { "-- Fuel 模块函数探针: hookfunction 透明包装, 只记录调用参数/返回结构, 不改返回值" }
+			local L = { "-- Fuel 模块函数探针: hookfunction 透明包装, 只记录参数/返回的标量值与一层嵌套结构, 不改返回值" }
 			if state.error then L[#L + 1] = "  " .. state.error; return L end
 			local count = 0
 			for _, name in ipairs(names) do
