@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from tools.build import verify_version
+from tools.compilecheck import find_compiler
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -26,6 +27,16 @@ class BuildTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("BUILD_OK", result.stdout)
+
+    def test_generated_runtime_compiles_in_all_opt_levels(self):
+        if not find_compiler(None):
+            self.skipTest("未找到 luau-compile")
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "compilecheck.py")],
+            cwd=ROOT, text=True, capture_output=True, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("compilecheck", result.stdout)
 
 
 if __name__ == "__main__":

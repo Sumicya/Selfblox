@@ -2104,7 +2104,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 						local original = fn
 						local wrapper = function(...)
 							rec.calls += 1
-							if rec.calls <= 4 then pcall(function() rec.args = summary(...) end) end
+							if rec.calls <= 4 then pcall(function(...) rec.args = summary(...) end, ...) end
 							local result = table.pack(original(...))
 							if rec.calls <= 4 then pcall(function() rec.result = summary(table.unpack(result, 1, result.n)) end) end
 							return table.unpack(result, 1, result.n)
