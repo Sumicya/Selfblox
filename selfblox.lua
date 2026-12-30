@@ -5449,7 +5449,8 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		return setGuard
 	end
 	local setGuard = installGuard()
-	local peakS, peakW, peakClock = 0, 0, -1 -- 本段飞行峰值: 速度/角速, clock 归零时清零
+	local peakS, peakW, peakClock, inSpin = 0, 0, -1, false -- inSpin: 尾旋中 (角速大+速度低), 只在进入时记一条
+ -- 本段飞行峰值: 速度/角速, clock 归零时清零
 	local lastAim = nil -- 自动日志的方向标志候选上次输出表; 关掉探针后清空, 下次重新给全量
 	local function planeLines(forLog)
 		local pg = me:FindFirstChildOfClass("PlayerGui")
@@ -5538,10 +5539,15 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				local gb, gp = geoAtt(c.r, c.x, c.y, c.z)
 				local spd = math.sqrt(c.vx * c.vx + c.vy * c.vy + c.vz * c.vz)
 				local ang = math.sqrt(c.wx * c.wx + c.wy * c.wy + c.wz * c.wz)
-				if c.clock < peakClock - 1 then peakS, peakW = 0, 0 end -- clock 归零 = 换了一架
+				if c.clock < peakClock - 1 then peakS, peakW, inSpin = 0, 0, false end -- clock 归零 = 换了一架
 				peakClock = c.clock
 				if spd > peakS then peakS = spd end
 				if ang > peakW then peakW = ang end
+				if ang > 1.2 and spd < 260 then
+					if not inSpin then inSpin = true; L[#L + 1] = `  !! 进尾旋: 速={string.format("%.0f", spd)} 角速={string.format("%.2f", ang)} 油门={tostring(c.throttle)}` end
+				elseif ang < 0.5 then
+					if inSpin then inSpin = false; L[#L + 1] = "  !! 退出尾旋" end
+				end
 				L[#L + 1] = `  存档: clock={string.format("%.1f", c.clock)} airborne={tostring(c.airborne)} throttle={tostring(c.throttle)} 速={string.format("%.1f", math.sqrt(c.vx * c.vx + c.vy * c.vy + c.vz * c.vz))} 坡度={string.format("%.1f", math.deg(gb))}° 俯仰={string.format("%.1f", math.deg(gp))}° 角速=({string.format("%.3f", c.wx)},{string.format("%.3f", c.wy)},{string.format("%.3f", c.wz)}) levels={fmt(c.levels)} 本段峰值 速={string.format("%.0f", peakS)} 角速={string.format("%.2f", peakW)}`
 				local n = 0
 				for k, t in pairs(c.tanks) do
