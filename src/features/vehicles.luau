@@ -471,7 +471,7 @@ local function installVehicles(C) -- ═════════ 车: 载具 (�
 	feature{ group = "控制",  kind = "hold", layout = "pair", w = 0.5, key = "decel", label = "▼ 减速", h = 36 }
 	feature{ group = "控制",  kind = "hold", layout = "pair", w = 0.5, key = "cup", label = "飞 ↑", h = 36 }
 	feature{ group = "控制",  kind = "hold", layout = "pair", w = 0.5, key = "cdown", label = "飞 ↓", h = 36 }
-	feature{ group = "控制",  kind = "text", key = "car_status", label = "上车即控; 没车对准按换车" }
+	feature{ group = "控制",  kind = "text", hidden = true, key = "car_status", label = "上车即控; 没车对准按换车" }
 	feature{ kind = "dump", key = "car", dump = carLines }
 	feature{ kind = "tick", tick = carTick, init = wheelInit, off = carStop }
 end

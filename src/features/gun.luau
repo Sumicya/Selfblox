@@ -204,7 +204,7 @@ local function installGun(C) -- ═════════ 枪: 无限子弹 / 
 		local ok, err = pcall(function() scan(true); refill() end)
 		toast(if ok then `字段 {stat.fields}` else `扫描失败: {tostring(err)}`)
 	end }
-	feature{ group = "子弹",  kind = "text", key = "gun_status", label = "拿上武器开无限子弹; 没效果去志页写报告" }
+	feature{ group = "子弹",  kind = "text", hidden = true, key = "gun_status", label = "拿上武器开无限子弹; 没效果去志页写报告" }
 	feature{ kind = "dump", key = "gun", dump = gunLines }
 	feature{ kind = "tick", tick = gunTick }
 end

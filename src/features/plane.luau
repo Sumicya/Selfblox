@@ -1924,10 +1924,10 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			return setFlight(v)
 		end
 	end
-	feature{ group = "飞行",  kind = "hold", layout = "pair", w = 0.5, key = "paccel", label = "▲ 加速", h = 36, set = tracedHold("加速") }
-	feature{ group = "飞行",  kind = "hold", layout = "pair", w = 0.5, key = "pdecel", label = "▼ 减速", h = 36, set = tracedHold("减速") }
-	feature{ group = "飞行",  kind = "hold", layout = "pair", w = 0.5, key = "pshiftL", label = "◀ 左移", h = 36, set = tracedHold("左移") }
-	feature{ group = "飞行",  kind = "hold", layout = "pair", w = 0.5, key = "pshiftR", label = "▶ 右移", h = 36, set = tracedHold("右移") }
+	feature{ group = "飞行",  kind = "hold", layout = "pair", w = 0.5, hidden = true, key = "paccel", label = "▲ 加速", h = 36, set = tracedHold("加速") }
+	feature{ group = "飞行",  kind = "hold", layout = "pair", w = 0.5, hidden = true, key = "pdecel", label = "▼ 减速", h = 36, set = tracedHold("减速") }
+	feature{ group = "飞行",  kind = "hold", layout = "pair", w = 0.5, hidden = true, key = "pshiftL", label = "◀ 左移", h = 36, set = tracedHold("左移") }
+	feature{ group = "飞行",  kind = "hold", layout = "pair", w = 0.5, hidden = true, key = "pshiftR", label = "▶ 右移", h = 36, set = tracedHold("右移") }
 	feature{ group = "飞行",  kind = "hold", layout = "pair", w = 0.5, key = "prollL", label = "↺ 左滚", h = 36, set = setFlight }
 	feature{ group = "飞行",  kind = "hold", layout = "pair", w = 0.5, key = "prollR", label = "↻ 右滚", h = 36, set = setFlight }
 	feature{ group = "飞行",  kind = "num", key = "proll", def = 90, label = "滚速°/秒" }
@@ -1997,11 +1997,11 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			logFns.writeLog(`\n── 飞测 {os.date("%Y-%m-%d %H:%M:%S")} ──\n{line}\n`, false)
 		end
 	end
-	feature{ group = "飞行",  kind = "btn", label = "飞测 8s", fn = function()
+	feature{ group = "飞行",  hidden = true, kind = "btn", label = "飞测 8s", fn = function()
 		flyS, flyAt, flyUntil = {}, -1e9, os.clock() + 8
 		toast("飞测开始 (8 秒): 期间做 加速/减速/转弯 动作, 到点自动把速度和转弯率写进日志")
 	end }
-	feature{ group = "飞行",  key = "presp", label = "响应", num = { "presp", 1.5 }, set = setFlight }
+	feature{ group = "飞行",  hidden = true, key = "presp", label = "响应", num = { "presp", 1.5 }, set = setFlight }
 	feature{ group = "飞行", layout = "pair", key = "pmaneuver", label = "高机动", set = setFlight }
 	-- 167 去重: 「无限油」+「不扣油*」两个开关说同一件事 → 一个三档钮 (关 / 补满 / 不扣)。
 		-- 内部仍用 F.pfuel (补满) 和 F.pfuelHold (接管写入), 只是不再各占一个控件。
