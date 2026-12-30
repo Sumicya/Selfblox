@@ -61,6 +61,7 @@ local btn1 = gnode("TextButton", "镜像", "开启")
 panel._kids = { t1, t2, t3, own }; screen._kids = { panel }; pg._kids = { screen, btn1 }
 local S = { logint = 0.05, logmax = 0 }
 local dumpSig = "sig1"
+local simClock = 0
 local F = { rec = true, logdetail = false, logslice = true, logwrite = "overwrite" }
 loadstring(WRAP)()({
 	feature = function(definition)
@@ -79,12 +80,12 @@ loadstring(WRAP)()({
 	say = function(k, s) said[k] = s; note("say", k) end,
 	LOGFILE = "Selfblox_log.txt", PREVLOG = "Selfblox_log_prev.txt", VERSION = "26.12.16.1.168",
 	clock = function(h) return h and "12:00:00" or "12:00" end,
-	os = { date = function() return "2026-12-05 " end, clock = function() return 0 end },
+	os = { date = function() return "2026-12-05 " end, clock = function() return simClock end },
 	Http = { JSONEncode = function(_, t) return '{"rec":' .. tostring(t.rec) .. '}' end },
 	saved = { rec = true },
 	pageInfos = function() return { "moc 速度=false", "plane 飞机=1" } end,
 	dumpKeys = function() return { "plane" } end,
-	DUMP = { plane = function() return { "飞机=1", "钉 1" }, dumpSig end },
+	DUMP = { plane = function() return { "飞机=1", "钉 1", "油箱钉 1", "活动方向标志候选 (1)", "飞机不损坏: true 钩子 1 拦 2 放 3" }, dumpSig end },
 	isfile = function(p) return files[p] ~= nil end,
 	readfile = function(p) return files[p] or "" end,
 	appendfile = function(p, s) files[p] = (files[p] or "") .. s end,
@@ -185,6 +186,23 @@ do
 	F.rec = false; rec.set(false)
 	F.rec = true; rec.set(true); rec.loop()
 	check("C14 删除失败: 旧文件保留且状态明确报告失败", files["Selfblox_log_002.txt"] == "KEEP_ON_DELETE_FAILURE" and has(said.log_status or "", "失败 1"), said.log_status)
+	F.logdetail = false
+	F.pfuel = true; simClock = 1.1; dumpSig = "sig3"; rec.loop()
+	txt = files["Selfblox_log.txt"] or ""
+	check("C15 只开无限油: 不开录明细也自动记录油箱钉子状态", has(txt, "-- plane 探针") and has(txt, "油箱钉 1"), txt:sub(-240))
+	F.pfuel = false; F.pmaneuver = true; simClock = 2.2; dumpSig = "sig4"; rec.loop()
+	txt = files["Selfblox_log.txt"] or ""
+	check("C16 只开高机动: 自动记录活动方向标志候选", has(txt, "活动方向标志候选 (1)"), txt:sub(-240))
+	F.pmaneuver = false; F.pguard = true; simClock = 3.3; dumpSig = "sig5"; rec.loop()
+	txt = files["Selfblox_log.txt"] or ""
+	check("C17 只开飞机不损坏: 自动记录 Damage 钩子状态", has(txt, "飞机不损坏: true 钩子 1 拦 2 放 3"), txt:sub(-240))
+	local planeSamples = countOf(txt, "-- plane 探针")
+	simClock = 3.6; dumpSig = "sig6"; rec.loop()
+	txt = files["Selfblox_log.txt"] or ""
+	check("C18 plane 诊断至少间隔 1 秒, 避免每个日志 tick 重扫 UI", countOf(txt, "-- plane 探针") == planeSamples, tostring(countOf(txt, "-- plane 探针")))
+	simClock = 4.4; rec.loop()
+	txt = files["Selfblox_log.txt"] or ""
+	check("C19 节流窗口到期后采集恢复", countOf(txt, "-- plane 探针") == planeSamples + 1, tostring(countOf(txt, "-- plane 探针")))
 end
 
 print("── D 写入模式: 追加保留旧文件, 覆盖仍重置并清理")

@@ -1,3 +1,17 @@
+## 2026-12-30（三）：无限油 / 高机动 / 飞机不损坏统一自动诊断
+
+### 问题边界与四问
+- 观测：录制器简略模式默认写入 `probe/weap/crash/mods/fuelp`，但飞机的 `planeLines` 只在「录明细」时遍历；Fuel 的油箱钉子状态、`uiAimSummary` 活动方向标志候选、Damage 的拦截/放行计数与备注都在 `planeLines`。因此只开录制时，三项功能的关键诊断没有进入日志。
+- 顶尖实践：诊断应跟随功能开关自动采集；采集频率有上限，内容签名去重；不要求用户额外打开明细，也不让每个日志 tick 都扫描完整界面。
+- 原始材料：`src/features/recorder.luau` 的 `logTick` 自动探针列表；`src/features/plane.luau` 的 `planeLines`、`uiAimSummary`、`guardLines`、`fuelp`；`tools/log_test.lua` 的 C 段。
+- 方法与工具：当 `F.pfuel/F.pmaneuver/F.pguard` 任一开启且 `F.logdetail=false` 时，将 `DUMP.plane` 加入自动采集；采样间隔至少 1 秒，默认跟随日志间隔；复用 `lastDump` 签名去重。录明细开启时仍走原全量路径，避免重复调用。
+- 外部判据：关闭三项时简略日志不出现 plane dump；分别开启无限油、高机动、飞机不损坏时，简略日志分别出现油箱钉子、活动方向标志、Damage 状态；1 秒内不重复采集，窗口到期后恢复；`tools/run_log_test.py` 与项目构建检查通过。
+
+### 实施
+- 录制器新增按功能开关触发的 `plane` 自动诊断；最大采样频率 1 Hz，日志间隔大于 1 秒时遵循日志间隔。
+- 一份日志即可同时记录三项功能状态；Fuel API 真实调用由既有 `fuelp` 透明探针提供，油箱认领状态由 `plane` 诊断提供。
+- 高机动的方向标志候选和飞机保护的 Damage 钩子状态不再依赖用户开启「录明细」。
+
 ## 2026-12-30（二）：Fuel 模块函数透明探针
 
 ### 问题边界与四问

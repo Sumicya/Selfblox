@@ -1,4 +1,5 @@
 ## 2026-12-30
+- **无限油 / 高机动 / 飞机不损坏诊断统一自动采集**：简略录制原先自动写入 `probe/weap/crash/mods/fuelp`，但油箱钉子、活动方向标志候选和 Damage 拦截状态位于 `planeLines`，只有「录明细」才会写入。现当 `pfuel/pmaneuver/pguard` 任一开启时自动附加 `plane` 诊断；采样至少间隔 1 秒，并复用内容签名去重；录明细仍走原路径。一份日志覆盖三项功能，用户无需额外开启明细。新增 C15–C19 覆盖三项开关、节流和恢复。Luau 测试尚未运行；真机性能与日志完整性待验收。
 - **Fuel 模块函数透明探针**：`fuelp` 对 `PlaneBuilder.Fuel` 的 `capacity/contents/holds/litres/mixtureOf/mixtureText/systems/usable` 安装 `hookfunction` 透明包装，记录前四次真实调用的参数与返回结构；原函数参数、返回值和多返回值保持不变，不主动调用未知 API。自动录制只输出稳定样本，不按调用计数刷屏。此提交只补齐真实接口证据，不宣称已修复真机油箱认领；需下一份日志提供函数调用样本后再决定读写路径。Luau runner 与真机均未验证。
 
 ## 2026-12-29

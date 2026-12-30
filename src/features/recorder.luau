@@ -4,6 +4,7 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 	local SLICE_KB = 24000 -- 24000 KiB = 24,576,000 B, 严格低于 25MB 上传上限
 	local count, written, sliceIdx, inited, lastCfg, lastPage, lastDump = 0, 0, 0, false, nil, nil, {}
 	local cleanupStatus, autoPrev = "旧日志尚未清理", nil
+	local lastPlaneDumpAt = -1e9 -- 飞行功能诊断采样节流
 	local function readLog()
 		if not (isfile and readfile) then return "" end
 		local okr, cur = pcall(function() return isfile(LOGFILE) and readfile(LOGFILE) or "" end)
@@ -111,6 +112,7 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 		inited = true
 		count, written, sliceIdx = 0, 0, 0
 		lastCfg, lastPage = nil, nil; table.clear(lastDump); autoPrev = nil
+		lastPlaneDumpAt = -1e9
 		local header = `---- Selfblox {VERSION} {os.date("%Y-%m-%d ")}{clock(true)} ----\n`
 		if appendMode() then
 			written = #readLog() -- 追加模式的实际文件大小, 切片和状态行都按总大小算
@@ -156,7 +158,13 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 				end
 			end
 		end
-		for _, pk in ipairs({ "probe", "weap", "crash", "mods", "fuelp" }) do -- 录制默认就收飞行/武器探针, 不用点写报告
+		local autoKeys = { "probe", "weap", "crash", "mods", "fuelp" }
+		local now = os.clock()
+		if not F.logdetail and (F.pfuel or F.pmaneuver or F.pguard) and now - lastPlaneDumpAt >= math.max(1, nn(S.logint)) then
+			autoKeys[#autoKeys + 1] = "plane" -- 油箱钉子 / 活动方向标志 / Damage 状态共用飞机诊断
+			lastPlaneDumpAt = now
+		end
+		for _, pk in ipairs(autoKeys) do -- 录制默认收集探针; 活动飞机功能时额外采集 plane dump
 			local pfn = DUMP[pk]
 			if pfn then
 				local pok, plines, psig = pcall(pfn, true)

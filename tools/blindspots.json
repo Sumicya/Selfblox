@@ -183,6 +183,11 @@
       "path": "src/core/ui.luau",
       "why": "用户真机反馈顶栏无法折叠，功能区因此无法展开。旧实现把 TextButton.Activated 与 UIDragDetector 同时挂在标题栏上，静态布局测试只检查 Activated 存在，未验证实际触摸事件是否被拖动检测器竞争/吞掉；短页空白又因 body 固定 420px 留下空白。",
       "limit": "现改为整条标题栏 InputBegan/InputEnded 短按识别，UIDragDetector.DragStart 抑制折叠，失焦清理状态；fitActivePage 按当前页 CanvasSize 收起短页，长页仍受最大高度。新增手势行为测试与布局公式静态检查，但尚未在 Delta 安卓验证 InputEnded 与 DragStart 的事件顺序、短按阈值、短页视觉和转屏体验。"
+    },
+    {
+      "path": "src/features/recorder.luau",
+      "why": "2026-12-30 简略录制新增按 pfuel/pmaneuver/pguard 开关自动采集 planeLines，至少 1 秒一次；内容含油箱钉子、活动方向标志候选与 Damage 状态。",
+      "limit": "自动采集复用 planeLines，其内部 UI/飞机扫描开销和日志体积尚未在 Delta 真机测量；采样频率受 max(1 秒, logint) 限制，内容签名去重。"
     }
   ]
 }
