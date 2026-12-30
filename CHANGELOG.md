@@ -1,3 +1,6 @@
+## 2026-12-30
+- **Fuel 模块函数透明探针**：`fuelp` 对 `PlaneBuilder.Fuel` 的 `capacity/contents/holds/litres/mixtureOf/mixtureText/systems/usable` 安装 `hookfunction` 透明包装，记录前四次真实调用的参数与返回结构；原函数参数、返回值和多返回值保持不变，不主动调用未知 API。自动录制只输出稳定样本，不按调用计数刷屏。此提交只补齐真实接口证据，不宣称已修复真机油箱认领；需下一份日志提供函数调用样本后再决定读写路径。Luau runner 与真机均未验证。
+
 ## 2026-12-29
 - **修 cycle 按钮默认不绿**：`registry.luau` 的 `cycle` 按钮只在点击后的 `apply` 里调 `lit`，初建时没调 → 「油 补满/不扣」默认显示白/灰，要点一下才变绿。现建按钮后按当前值补一次 `lit`，补满/不扣默认即绿色。验证：flight 151/27、weap 29/8、moc 43、log 34/0、plane_log 10、layout OK、unittest 47、三档编译、deadscan 0。真机未验证。
 - **新增油量探针(fuelp)**：一次打印「飞机零件 fuel/liquid/oxid/mass 类属性 + PlaneBuilder.Fuel 模块字段 + 油箱表 liquid/oxidiser」——因为现补油写的 GC 表(liquid/liquidCapacity)是猜的、跟游戏真实油量对不上，需据此定位真实油量字段后再补。只读、一次、缓存，不拖主线程。验证：log 34/0、flight 151/27、三档编译、deadscan 0、unittest 47。真机未验证。

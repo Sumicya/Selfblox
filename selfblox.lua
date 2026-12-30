@@ -5708,40 +5708,82 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	end }
 	feature{ kind = "dump", key = "plane", dump = planeLines }
 
-	feature{ kind = "dump", key = "fuelp", dump = (function() local cache; return function() if cache then return cache end -- 油量探针: 游戏真正的油在哪(只读, 一次)
-		local L = { "-- 油量探针: 飞机零件属性 / PlaneBuilder.Fuel 模块 / 油箱表 liquid-oxidiser vs 容量" }
-		local okw, pf = pcall(function() return workspace and workspace:FindFirstChild("PlaneBuilderPlane") end)
-		local n = 0
-		if okw and pf then
-			for _, d in ipairs(pf:GetDescendants()) do
-				if d:IsA("BasePart") then
-					local oka, attrs = pcall(function() return d:GetAttributes() end)
-					if oka and type(attrs) == "table" then
-						for k, v in pairs(attrs) do
-							local kl = tostring(k):lower()
-							if type(v) == "number" and (kl:find("fuel") or kl:find("liquid") or kl:find("oxid") or kl:find("prop") or kl:find("fill") or kl:find("amount") or kl:find("mass")) then
-								L[#L + 1] = `  零件 {d.Name}.{k} = {v}`; n += 1
-							end
+	feature{ kind = "dump", key = "fuelp", dump = (function()
+		local state = { installed = false, calls = {}, error = nil }
+		local names = { "capacity", "contents", "holds", "litres", "mixtureOf", "mixtureText", "systems", "usable" }
+		local function brief(v)
+			local tv = type(v)
+			if tv == "table" then
+				local out, n = {}, 0
+				for k, x in next, v do
+					n += 1
+					if n > 8 then out[#out + 1] = "…"; break end
+					local item = tostring(k) .. ":" .. typeof(x)
+					if type(x) == "number" then item ..= "=" .. string.format("%.4g", x) end
+					out[#out + 1] = item
+				end
+				table.sort(out)
+				return "table{" .. table.concat(out, ",") .. "}"
+			elseif tv == "string" then return "string(" .. v:gsub("[\r\n]+", " "):sub(1, 64) .. ")"
+			elseif typeof(v) == "Instance" then
+				local ok, path = pcall(function() return v:GetFullName() end)
+				return "Instance(" .. (ok and path or "?") .. ")"
+			end
+			local ok, value = pcall(tostring, v)
+			local shown = ok and value or "?"
+			return typeof(v) .. ":" .. shown:sub(1, 64)
+		end
+		local function summary(...)
+			local out, n = {}, math.min(select("#", ...), 4)
+			for i = 1, n do out[i] = brief(select(i, ...)) end
+			return table.concat(out, " | ")
+		end
+		local function install()
+			if state.installed then return end
+			state.installed = true
+			local pb = RS:FindFirstChild("PlaneBuilder")
+			local fm = pb and pb:FindFirstChild("Fuel")
+			if not fm then state.error = "没找到 ReplicatedStorage.PlaneBuilder.Fuel"; return end
+			local ok, module = pcall(require, fm)
+			if not ok or type(module) ~= "table" then state.error = "Fuel require 失败: " .. tostring(module); return end
+			for _, name in ipairs(names) do
+				local fn = rawget(module, name)
+				if type(fn) == "function" then
+					local rec = { calls = 0, args = "-", result = "-", status = "hookfunction 不可用" }
+					state.calls[name] = rec
+					if type(hookfunction) == "function" then
+						local original = fn
+						local wrapper = function(...)
+							rec.calls += 1
+							if rec.calls <= 4 then rec.args = summary(...) end
+							local result = table.pack(original(...))
+							if rec.calls <= 4 then rec.result = summary(table.unpack(result, 1, result.n)) end
+							return table.unpack(result, 1, result.n)
 						end
+						local okHook, old = pcall(hookfunction, fn, wrapper)
+						if okHook and type(old) == "function" then original, rec.status = old, "已挂钩" else rec.status = "未挂钩: " .. tostring(old) end
 					end
 				end
-				if n >= 60 then break end
 			end
-			if n == 0 then L[#L + 1] = "  飞机零件无 fuel/liquid/oxid/mass 类属性" end
-		else L[#L + 1] = "  没找到 PlaneBuilderPlane" end
-		local okrs, RS = pcall(function() return game:GetService("ReplicatedStorage") end)
-		local pb = okrs and RS and RS:FindFirstChild("PlaneBuilder")
-		local fm = pb and pb:FindFirstChild("Fuel")
-		if fm then
-			local ok, tb = pcall(require, fm)
-			if ok and type(tb) == "table" then
-				local ks = {}
-				for k, v in pairs(tb) do ks[#ks + 1] = tostring(k) .. ":" .. type(v) end
-				table.sort(ks); L[#L + 1] = "  Fuel 模块: " .. table.concat(ks, ", ")
-			else L[#L + 1] = "  Fuel 模块 require 失败: " .. tostring(tb) end
-		else L[#L + 1] = "  没找到 PlaneBuilder.Fuel" end
-		cache = L; return L
-	end end)() }
+		end
+		return function(forLog)
+			install()
+			local L = { "-- Fuel 模块函数探针: hookfunction 透明包装, 只记录调用参数/返回结构, 不改返回值" }
+			if state.error then L[#L + 1] = "  " .. state.error; return L end
+			local count = 0
+			for _, name in ipairs(names) do
+				local rec = state.calls[name]
+				if rec then
+					count += 1
+					if not forLog or rec.calls > 0 then
+						L[#L + 1] = "  " .. name .. ": " .. rec.status .. (rec.calls > 0 and (" args=[" .. rec.args .. "] returns=[" .. rec.result .. "]") or " (尚无调用)") .. (not forLog and (" 调用=" .. rec.calls) or "")
+					end
+				end
+			end
+			if count == 0 then L[#L + 1] = "  Fuel 模块未导出已知函数" end
+			return L
+		end
+	end)() }
 	feature{ kind = "dump", key = "mods", dump = (function() local cache; return function() if cache then return cache end -- 模块接口探针(require 只跑一次并缓存, 防卡)
 		local L = { "-- 模块接口探针: PlaneBuilder 关键模块的函数名(只读)" }
 		local okrs, RS = pcall(function() return game:GetService("ReplicatedStorage") end)
