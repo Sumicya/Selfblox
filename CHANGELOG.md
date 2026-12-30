@@ -1,4 +1,5 @@
 ## 2026-12-30
+- **校正移动控件删除证据**：617616 B 样本中所有移动/响应/高机动开关均关闭，GC 状态表扫描为 0；零写入不能证明开启后无效。保留待办，等 462305 B 原样本或新的开启态样本后再删。
 - **补全未匹配油箱诊断**：存档油箱认领失败时，按 key 排序输出最多 6 个缺失项及 `liquid/oxidiser` 值；只读现有存档快照，不改变匹配阈值、pin 或补油写入。
 - **补全 Fuel 接口探针值摘要**：`fuelp` 现在记录布尔值、字符串标量和一层嵌套表内容；每层最多 8 个键、字符串最多 48 字符，排序后输出。仅增强有界诊断，不改变 Fuel 函数调用、返回值、油箱认领或补油行为。下一份真机日志用于判定 `contents/systems` 与 `capacity/holds` 的真实字段关系。
 - **修「脚本执行不了」**：`4471374` 把 `summary(...)` 包进 `pcall(function() ... end)`，内层匿名函数不是 vararg → `selfblox.lua:5766` `SyntaxError: Cannot use '...' outside of a vararg function`，`loadstring` 拿到 nil，整份脚本还没跑就没了。现改为 `pcall(function(...) rec.args = summary(...) end, ...)`（探针仍在 pcall 里，参数原样转发）。同时修 C15–C19 的假过：C2 已把 `S.logint` 改成 7 秒、`DUMP.plane` 固定返回五行，C16/C17 只是匹配到 C15 写过的内容，C19 才真失败；现恢复 `S.logint=0.05`、每段换 `planeBody` 并断言采样计数。另把三档编译纳入 `python3 -m unittest`（`tools/tests/test_build.py`，找不到 luau-compile 时 skip），同类语法错不再只靠人工跑 compilecheck 拦。验证：build bytes=352448 sha256=`eaa59a41…`；compilecheck -O0/-O1/-O2 通过；log 39/0（C15–C19 均真过）；deadscan 0；unittest 48 OK；moc / plane_log / layout OK；flight 151/27、weap 29/8、fold_gesture 3/9、steer 与 weapon_event 退出码 1 —— 与 `git stash` 干净基线逐项一致。真机未验证。
