@@ -1431,7 +1431,7 @@ local function installGun(C) -- ═════════ 枪: 无限子弹 / 
 		local ok, err = pcall(function() scan(true); refill() end)
 		toast(if ok then `字段 {stat.fields}` else `扫描失败: {tostring(err)}`)
 	end }
-	feature{ group = "子弹",  kind = "text", hidden = true, key = "gun_status", label = "拿上武器开无限子弹; 没效果去志页写报告" }
+	feature{ group = "子弹",  kind = "text", key = "gun_status", label = "拿上武器开无限子弹; 没效果去志页写报告" }
 	feature{ kind = "dump", key = "gun", dump = gunLines }
 	feature{ kind = "tick", tick = gunTick }
 end
@@ -1923,7 +1923,7 @@ local function installVehicles(C) -- ═════════ 车: 载具 (�
 	feature{ group = "控制",  kind = "hold", layout = "pair", w = 0.5, key = "decel", label = "▼ 减速", h = 36 }
 	feature{ group = "控制",  kind = "hold", layout = "pair", w = 0.5, key = "cup", label = "飞 ↑", h = 36 }
 	feature{ group = "控制",  kind = "hold", layout = "pair", w = 0.5, key = "cdown", label = "飞 ↓", h = 36 }
-	feature{ group = "控制",  kind = "text", hidden = true, key = "car_status", label = "上车即控; 没车对准按换车" }
+	feature{ group = "控制",  kind = "text", key = "car_status", label = "上车即控; 没车对准按换车" }
 	feature{ kind = "dump", key = "car", dump = carLines }
 	feature{ kind = "tick", tick = carTick, init = wheelInit, off = carStop }
 end
@@ -2276,7 +2276,7 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 		cycle = { "overwrite", "append" }, text = { overwrite = "写入 覆盖", append = "写入 追加" },
 		set = function(v) inited = false; count, written, sliceIdx = 0, 0, 0; if v == "append" then cleanupStatus = "追加模式待启动" else cleanupStatus = "覆盖模式待启动" end end }
 	-- 录制相关的控件全在这一页: 下面这些原来在 机 / 枪 页, 函数还在各自的块里, 通过 logFns 调
-	feature{ group = "录制",  hidden = true, key = "wdiag", label = "武器探针", set = function(v) if not logFns.setWdiag then return false end; return logFns.setWdiag(v) end }
+	feature{ group = "录制",  key = "wdiag", label = "武器探针", set = function(v) if not logFns.setWdiag then return false end; return logFns.setWdiag(v) end }
 end
 installRecorder(C)
 
@@ -5574,10 +5574,10 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			return setFlight(v)
 		end
 	end
-	feature{ group = "飞行",  kind = "hold", layout = "pair", w = 0.5, hidden = true, key = "paccel", label = "▲ 加速", h = 36, set = tracedHold("加速") }
-	feature{ group = "飞行",  kind = "hold", layout = "pair", w = 0.5, hidden = true, key = "pdecel", label = "▼ 减速", h = 36, set = tracedHold("减速") }
-	feature{ group = "飞行",  kind = "hold", layout = "pair", w = 0.5, hidden = true, key = "pshiftL", label = "◀ 左移", h = 36, set = tracedHold("左移") }
-	feature{ group = "飞行",  kind = "hold", layout = "pair", w = 0.5, hidden = true, key = "pshiftR", label = "▶ 右移", h = 36, set = tracedHold("右移") }
+	feature{ group = "飞行",  kind = "hold", layout = "pair", w = 0.5, key = "paccel", label = "▲ 加速", h = 36, set = tracedHold("加速") }
+	feature{ group = "飞行",  kind = "hold", layout = "pair", w = 0.5, key = "pdecel", label = "▼ 减速", h = 36, set = tracedHold("减速") }
+	feature{ group = "飞行",  kind = "hold", layout = "pair", w = 0.5, key = "pshiftL", label = "◀ 左移", h = 36, set = tracedHold("左移") }
+	feature{ group = "飞行",  kind = "hold", layout = "pair", w = 0.5, key = "pshiftR", label = "▶ 右移", h = 36, set = tracedHold("右移") }
 	feature{ group = "飞行",  kind = "hold", layout = "pair", w = 0.5, key = "prollL", label = "↺ 左滚", h = 36, set = setFlight }
 	feature{ group = "飞行",  kind = "hold", layout = "pair", w = 0.5, key = "prollR", label = "↻ 右滚", h = 36, set = setFlight }
 	feature{ group = "飞行",  kind = "num", key = "proll", def = 90, label = "滚速°/秒" }
@@ -5647,11 +5647,11 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			logFns.writeLog(`\n── 飞测 {os.date("%Y-%m-%d %H:%M:%S")} ──\n{line}\n`, false)
 		end
 	end
-	feature{ group = "飞行",  hidden = true, kind = "btn", label = "飞测 8s", fn = function()
+	feature{ group = "飞行",  kind = "btn", label = "飞测 8s", fn = function()
 		flyS, flyAt, flyUntil = {}, -1e9, os.clock() + 8
 		toast("飞测开始 (8 秒): 期间做 加速/减速/转弯 动作, 到点自动把速度和转弯率写进日志")
 	end }
-	feature{ group = "飞行",  hidden = true, key = "presp", label = "响应", num = { "presp", 1.5 }, set = setFlight }
+	feature{ group = "飞行",  key = "presp", label = "响应", num = { "presp", 1.5 }, set = setFlight }
 	feature{ group = "飞行", layout = "pair", key = "pmaneuver", label = "高机动", set = setFlight }
 	-- 167 去重: 「无限油」+「不扣油*」两个开关说同一件事 → 一个三档钮 (关 / 补满 / 不扣)。
 		-- 内部仍用 F.pfuel (补满) 和 F.pfuelHold (接管写入), 只是不再各占一个控件。

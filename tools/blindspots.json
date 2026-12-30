@@ -86,6 +86,11 @@
       "path": "src/startup/finalize.luau",
       "why": "2026-12-20 修复分组容器状态：group 从有值切换为 nil 时原实现未清空 curGroup，未分组控件会错误嵌入旧分组。 2026-12-20 修复分组容器状态：group 从有值切换为 nil 时原实现未清空 curGroup，未分组控件会错误嵌入旧分组。",
       "limit": "需通过 tools/run_layout_test.py 和 Delta 各页面实机检查确认无额外留白、控件宽度/行序未回归。 需通过 tools/run_layout_test.py 和 Delta 各页面实机检查确认无额外留白、控件宽度/行序未回归。"
+    },
+    {
+      "path": "src/features/plane.luau",
+      "why": "用户要求删除 加速/减速/左移/右移/响应/飞测8s 控件。但这些键(尤其 paccel)同时是 tools/flight_test.lua 开启飞行处理的总开关(Q/T/U/V/R 等几乎所有段都用 C.hold(\"paccel\") 触发 setFlight 与认活表)，直接删控件会让 flight_test 大面积回归;按 §5「无法证明安全的旧代码先保留并说明盲区」先保留。",
+      "limit": "要安全删除需先解耦「开飞行」与「加速按钮」:给 flight_test 一个不依赖已删控件的开飞行入口(如直接调用保留的 setFlight 或专用测试开关),再把 paccel 等从产品与测试移除;解耦并真机验证前,这些控件保留。"
     }
   ],
   "open_questions": [
