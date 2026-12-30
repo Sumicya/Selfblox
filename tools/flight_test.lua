@@ -710,6 +710,7 @@ do
 	local C = newCase({ throttle = 0 })
 	local W = C.W
 	check("B1 无限油默认开, 启动时自己装上存档钩子", C.F.pfuel == true and C.hooked() and #C.warns == 0 and #C.toasts == 0)
+	check("B1b 默认补油档是首版的补满 (液体油和氧化剂都顶到容量)", C.F.pfuel == true and C.F.pfuelHold ~= true)
 	check("B2 力度默认 200, 滚速 90, 响应 1.5; 高机动无额外数值", C.S.pthrust == 200 and C.S.proll == 90 and C.S.presp == 1.5 and C.S.pmanrate == nil)
 	check("B3 推力开关 / 按住改平 已经删掉", C.feat("pthrust", "toggle") == nil and C.feat("plevel", "hold") == nil and C.F.pthrust == nil and C.F.plevel == nil)
 	check("B4 高机动仅保留单个开关, 不生成独立方向键/速率控件", C.feat("pmaneuver", "toggle") ~= nil and C.feat("pmYawL") == nil and C.feat("pmYawR") == nil and C.feat("pmPitchUp") == nil and C.feat("pmPitchDown") == nil and C.feat("pmanrate", "num") == nil)

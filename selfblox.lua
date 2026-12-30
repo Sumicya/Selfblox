@@ -5573,7 +5573,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	local weapStatus -- 武器段装好后赋一个函数: 追加到飞机页状态行后面
 	feature{ kind = "page", id = "plane", tab = "机", info = function()
 		return `飞机={#planes}`
-			.. (flightOn() and ` 加/减/左/右/滚/响/油={tostring(F.paccel)}/{tostring(F.pdecel)}/{tostring(F.pshiftL)}/{tostring(F.pshiftR)}/{(F.prollR and "右" or F.prollL and "左" or "无")}/{tostring(F.presp)}/{(F.oil or "hold")} 活表{#liveT} 钉{#fuel}` or "")
+			.. (flightOn() and ` 加/减/左/右/滚/响/油={tostring(F.paccel)}/{tostring(F.pdecel)}/{tostring(F.pshiftL)}/{tostring(F.pshiftR)}/{(F.prollR and "右" or F.prollL and "左" or "无")}/{tostring(F.presp)}/{(F.oil or "fill")} 活表{#liveT} 钉{#fuel}` or "")
 			.. (weapStatus and weapStatus() or "")
 	end }
 	feature{ group = "飞行",  kind = "num", key = "pthrust", def = 200, label = "力度" } -- 加速每秒多走多少格 / 减速每秒少走多少格 / 左右移每秒横着走多少格 (上限 3000)
@@ -5684,19 +5684,10 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			if hold ~= not not F.pfuelHold then F.pfuelHold = hold; setHold(hold, quiet) end
 			return true
 		end
-		feature{ group = "保护", layout = "pair", kind = "cycle", key = "oil", save = "oil", def = "hold", cycle = { "off", "fill", "hold" },
+		feature{ group = "保护", layout = "pair", kind = "cycle", key = "oil", save = "oil", def = "fill", cycle = { "off", "fill", "hold" },
 			text = { off = "油 关", fill = "油 补满", hold = "油 不扣" }, lit = true, set = setOil, off = function() setOil("off") end,
 			init = function()
-				-- 旧版默认「补满」会把氧化剂灌到容量(真机 130,986), 质量骤增导致失控; 只迁一次, 想补满再点一下
-				if F.oil == "fill" and save and type(saved) == "table" and rawget(saved, "oilhold1") == nil then
-					saved.oil, saved.oilhold1 = "hold", true
-					pcall(save, "oilhold1", true)
-					pcall(save, "oil", "hold")
-					if W.oil then pcall(W.oil, "hold", true) end
-					F.oil = "hold"
-					toast("无限油已改为不扣: 补满会灌氧化剂, 质量变大导致失控; 想补满再点一下")
-				end
-				local ok, applied = pcall(setOil, F.oil or "hold", true)
+				local ok, applied = pcall(setOil, F.oil or "fill", true)
 				if not ok or applied == false then
 					setOil("off")
 					if W.pfuel then W.pfuel(false, true) end
