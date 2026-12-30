@@ -3999,6 +3999,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	local tankC, tankR = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" }) -- 143: 油箱表 / 登记项候选: 分帧过 GC 收下来的 (弱键: 游戏把表换掉就自己没了)
 	local tankPrev = setmetatable({}, { __mode = "k" }) -- 各油箱表上一轮的 liquid: 区分「活表(会烧/会变)」和「模板/目录(不动)」的同名副本
 	local tankJob, tankAt, tankStale, tankWalks, tankHits, tankN = nil, -1e9, true, 0, 0, 0 -- 143: 正在分帧过的 GC 名单 / 上次走完的时刻 / 该重走了 / 走了几遍 / 存档认领累计几处 / 手上几张油箱表
+	local lastRej, lastRel = { n = -1, at = -1e9 }, { n = -1, at = -1e9 } -- 上次写「拒绝 N 个候选」/「释放 N 个旧钉子」的数值与时刻
 	local tankRetryAt, tankNoNew = -1e9, 0 -- 下次允许重扫的时刻; 连续没有新增候选的次数
 	local held = setmetatable({}, { __mode = "k" }) -- 143: 真·不扣油接管中的表 → { [键] = 值 }
 	local heldMeta = setmetatable({}, { __mode = "k" }) -- 只撤销仍由本模块持有的元表, 不覆盖游戏后续安装的元表
@@ -4381,7 +4382,10 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				end
 			end
 		end
-		if stalePins > 0 and #notes < 20 then notes[#notes + 1] = `存档认领: 释放 {stalePins} 个不属于当前存档油箱的旧钉子` end
+		if stalePins > 0 and #notes < 20 and (stalePins ~= lastRel.n or os.clock() - lastRel.at > 10) then
+			lastRel.n, lastRel.at = stalePins, os.clock()
+			notes[#notes + 1] = `存档认领: 释放 {stalePins} 个不属于当前存档油箱的旧钉子`
+		end
 		local missing, missingNames = 0, {}
 		for name, saved in pairs(s.tanks) do
 			if type(saved) == "table" and type(saved[1]) == "number" then
@@ -4405,12 +4409,16 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			if now >= tankRetryAt then
 				local wait = TANK_RETRY
 				if tankNoNew >= 2 then wait = math.min(TANK_RETRY * 2 ^ (tankNoNew - 1), TANK_RETRY_MAX) end
+				if #fuel == 0 and hits == 0 then wait = math.min(wait, 2) end -- 一颗钉都没钉上 = 补油等于关着: 别退避几十秒, 每 2 秒重试
 				tankRetryAt = now + wait
 				local detail = #missingNames > 0 and (" (" .. table.concat(missingNames, ", ") .. (missing > #missingNames and ` …另有 {missing - #missingNames} 个` or "") .. ")") or ""
 				if #notes < 20 then notes[#notes + 1] = `存档认领: {missing} 个油箱未匹配{detail}, {wait}s 后重扫 GC` end
 			end
 		end
-		if rejected > 0 and #notes < 20 then notes[#notes + 1] = `存档认领: 拒绝 {rejected} 个名称/登记相符但油量不符的候选` end
+		if rejected > 0 and #notes < 20 and (rejected ~= lastRej.n or os.clock() - lastRej.at > 10) then -- 每秒重复的同一条只写一次, 日志别被它刷爆
+			lastRej.n, lastRej.at = rejected, os.clock()
+			notes[#notes + 1] = `存档认领: 拒绝 {rejected} 个名称/登记相符但油量不符的候选`
+		end
 		if softHits > 0 and #notes < 20 then notes[#notes + 1] = `存档认领: 接受 {softHits} 个满油漂移的旧油箱` end
 		if keyHits > 0 and #notes < 20 then notes[#notes + 1] = `存档认领: 按 key 认领 {keyHits} 个非满油箱` end
 		for o in pairs(tankC) do local ok, v = pcall(tget, o, "liquid"); if ok and type(v) == "number" then tankPrev[o] = v end end
@@ -4727,7 +4735,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				end
 				if n > 0 then notes[#notes + 1] = `认领#{scanN}: 丢掉 {n} 张跟存档对不上的活表`; fails, lastFind, resetWhy = 0, -1e9, "换表" end
 			end
-			if F.pfuel then -- 143: 每次存档都在候选里认一次油箱 (几百张表, 不卡); 认不上不退避, 下次存档再来
+			if F.pfuel then -- 143: 每次存档都认一遍 (钉子对得上时走快速通道, 不扫候选)
 				local hits = claimTanks(s)
 				if hits > 0 and tankHits == hits and #notes < 20 then notes[#notes + 1] = `存档认领: 油箱 {hits} 处 (候选 {tankN} 张 / 走了 {tankWalks} 遍 / 钉 {#fuel})` end
 			end

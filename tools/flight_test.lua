@@ -693,7 +693,7 @@ do
 	Cj.setToggle("pfuel", true)
 	Cj.save(); Cj.run(2)
 	local sj, Lj = Cj.stat()
-	check("A24 无新候选时首次缺口仍保留 15 秒重扫窗口", sj.pins < 13 and Cj.hasIn(Lj, "15s 后重扫 GC"), `钉 {sj.pins}`)
+	check("A24 无新候选时缺口仍排了重扫 (一颗钉都没钉上时窗口缩短到 2 秒)", sj.pins < 13 and Cj.hasIn(Lj, "后重扫 GC"), `钉 {sj.pins}`)
 	-- 149: 氧化剂 (RCS/火箭推进剂) 与首版一致灌满到容量(RCS 才无限), 燃油照常补满
 	local Ck = newCase({ throttle = 1, tanks = {
 		["wing:9"] = { key = "wing:9", liquid = 50, liquidCapacity = 100, oxidiser = 10, oxidiserCapacity = 200, mixture = 4, system = "rocket", auto = false, spread = 1 },
