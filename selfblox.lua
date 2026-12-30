@@ -4786,20 +4786,25 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			thrPin(if sgn > 0 then 1 else 0) -- 按着期间钉住油门字段 (模拟器可能改回去)
 		end
 	end
+	local function syncHook() -- 存档钩子: 飞行开关任意开着, 或「记录飞行存档」开着, 就挂着
+		if flightOn() or F.pwatch then return ncAdd("pflight", { InvokeServer = true, FireServer = true }, onInvoke) ~= false end
+		if not armed then ncDel("pflight") end
+		return true
+	end
 	local function setFlight(v) -- 开关和按住按钮共用: 第一个按下时挂上存档钩子, 最后一个松开时撤掉
 		if not v then pcall(thrIn, 0) end -- 155: 任一按住钮松开就把油门键抬起 + 油门复原 (不卡键)
 		if v then
 			-- 154 真机 log-5: 游戏的 flight save 走 FireServer (武器段的同款钩子两种都挂, 看得到 airborne=true;
 			-- 这里原来只挂 InvokeServer → 一张存档都收不着 → gcFind 从没跑过 → 活表 0 → 加减速/翻滚/响应全瞎)。两种都挂
-			if not ncAdd("pflight", { InvokeServer = true, FireServer = true }, onInvoke) then toast("执行器没有 hookmetamethod"); return false end
+			if not syncHook() then toast("执行器没有 hookmetamethod"); return false end
 			fails, lastFind, resetWhy = 0, -1e9, "开关" -- 下一次存档立刻找一次
 			tankStale = true -- 143: 油箱候选重走一遍
 			if needLive() then -- 活表只在存档那一刻按值找得到: 没认领时按住没反应, 得让主人知道要等
 				if #liveT == 0 and not cands then toast("活表还没认领: 下一次存档 (最多 5 秒) 时扫描, 按住别松") end -- 候选还在等「值自己动起来」的不算
 				armed = true
 			end
-		elseif not flightOn() and not armed then
-			ncDel("pflight")
+		else
+			syncHook() -- 最后一个飞行钮松开: 没有「记录飞行存档」就摘钩
 		end
 		return true
 	end
@@ -5499,7 +5504,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			end
 			if forLog then logScan = scanVer end
 		end
-		if flightOn() then -- 开着才打, 关着不给日志添字节
+		if flightOn() or snap then -- 开着或收到过存档就打 (对照日志要坡度/角速)
 			local c = snap
 			local roll = (F.prollR and "右" or "") .. (F.prollL and "左" or "")
 			local maneuver = F.pmaneuver and string.format("高机动=开×%.1f", 1 + PMAN_BOOST) or "高机动=关"
@@ -5696,6 +5701,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 					toast("飞行增强未就绪: 油量模式已退回关闭")
 				end
 			end } -- 启动失败回退; 卸载时先解除油量表接管并恢复原元表
+		feature{ group = "保护",  hidden = true, key = "pwatch", def = true, set = syncHook } -- 关掉飞行开关也记录坡度/角速
 		feature{ group = "保护",  hidden = true, key = "pfuel", def = true, set = setFlight }
 		feature{ group = "保护",  hidden = true, key = "pfuelHold", set = setHold }
 	feature{ group = "保护", layout = "pair", key = "pguard", label = "飞机不损坏", set = setGuard, off = function() setGuard(false) end }
@@ -5888,6 +5894,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		L[#L + 1] = "  对照: 相近=表是镜像(写表会被覆盖); 差很多=表不是这架飞机, 必须换引擎原生"
 		return L
 	end }
+	pcall(syncHook) -- 注册完把记录钩子挂上
 	weapStatus = installPlaneWeapons({ F = F, W = W, Http = Http, RS = RS, clock = clock, delay = delay, feature = feature, fmt = fmt, logFns = logFns, me = me, ncAdd = ncAdd, ncDel = ncDel, on = on, ownTbl = ownTbl, planes = planes, say = say, spawn = spawn, toast = toast })
 end
 installPlane(C)

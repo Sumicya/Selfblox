@@ -1629,6 +1629,15 @@ do
 end
 
 do
+	print("Z 记录飞行存档: 关掉所有飞行开关也要记坡度/角速 (对照日志要用)")
+	local C = newCase({})
+	C.off("oil")
+	C.fire("flight", "save", { state = C.W.saveState(), plane = "Trainer copy 2", slot = 12 })
+	C.run(2)
+	check("Z1 关油也收到存档并写进日志", C.F.pfuel ~= true and C.has("存档:"), `补满=${tostring(C.F.pfuel)} 存档行=${tostring(C.has("存档:"))}`)
+end
+
+do
 	print("W 154/155/156: 存档走 FireServer 也认 + 飞测 8s + 真键盘油门")
 	local C = newCase({ cam = true })
 	C.S.pchan = 2 -- 这段测通道 2 (按键油门)
