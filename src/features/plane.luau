@@ -2057,24 +2057,49 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	end }
 	feature{ kind = "dump", key = "plane", dump = planeLines }
 
+	feature{ kind = "dump", key = "mods", dump = function() -- 模块接口探针: 列 PlaneBuilder 关键模块的函数名(只读, pcall 兜底)
+		local L = { "-- 模块接口探针: PlaneBuilder 关键模块的函数名(只读)" }
+		local okrs, RS = pcall(function() return game:GetService("ReplicatedStorage") end)
+		local pb = okrs and RS and RS:FindFirstChild("PlaneBuilder")
+		if not pb then L[#L + 1] = "  没找到 ReplicatedStorage.PlaneBuilder"; return L end
+		for _, name in ipairs({ "Fuel", "Weapons", "Armament", "Bombs", "Missiles", "Gunnery", "Damage", "Wreck", "FlightTouch", "Manoeuvre", "FlightTurns", "FlightControl", "RcsPlume" }) do
+			local mod = pb:FindFirstChild(name)
+			if mod then
+				local ok, tbl = pcall(require, mod)
+				if ok and type(tbl) == "table" then
+					local ks = {}
+					for k, v in pairs(tbl) do if type(v) == "function" then ks[#ks + 1] = k end end
+					table.sort(ks)
+					L[#L + 1] = "  " .. name .. " (" .. #ks .. "): " .. table.concat(ks, ",")
+				else
+					L[#L + 1] = "  " .. name .. ": require 失败 " .. tostring(tbl)
+				end
+			end
+		end
+		return L
+	end }
 	do -- 触地/坠毁探针: 记录 crash/downed/destroy 类调用(只记录+放行, 不改行为), 并入自动录制
 		local pcnt, pord = {}, {}
 		if ncAdd then
-			pcall(ncAdd, "crashprobe", { Crashed = true, Crash = true, downed = true, Down = true, Destroy = true, BreakJoints = true, Explode = true, Explosion = true, BreakJoint = true }, function(_, method, ...)
+			pcall(ncAdd, "crashprobe", { Crashed = true, Crash = true, downed = true, Down = true, Destroy = true, BreakJoints = true, Explode = true, Explosion = true, BreakJoint = true }, function(self, method, ...)
 				local r = pcnt[method]
 				if not r then
 					local a, n = {}, math.min(select("#", ...), 4)
 					for i = 1, n do a[i] = typeof((select(i, ...))) end
-					r = { 0, table.concat(a, ",") }; pcnt[method] = r; pord[#pord + 1] = method
+					r = { 0, table.concat(a, ","), 0 }; pcnt[method] = r; pord[#pord + 1] = method
 				end
 				r[1] += 1
+				if method == "Destroy" and typeof(self) == "Instance" then
+					local okm, mine = pcall(function() local pf = workspace and workspace:FindFirstChild("PlaneBuilderPlane"); return pf and self:IsDescendantOf(pf) end)
+					if okm and mine then r[3] += 1 end
+				end
 				return nil
 			end)
 		end
 		feature{ kind = "dump", key = "crash", dump = function()
 			local L = { "-- 触地/坠毁探针: crash/downed/destroy 类调用(仅记录, 放行); 哪个出现、首参类型" }
 			if #pord == 0 then L[#L + 1] = "  (还没见到同类调用)" end
-			for _, m in ipairs(pord) do L[#L + 1] = "  " .. m .. " ×" .. pcnt[m][1] .. " 首参(" .. pcnt[m][2] .. ")" end
+			for _, m in ipairs(pord) do L[#L + 1] = "  " .. m .. " ×" .. pcnt[m][1] .. (pcnt[m][3] > 0 and (" (自机×" .. pcnt[m][3] .. ")") or "") .. " 首参(" .. pcnt[m][2] .. ")" end
 			return L
 		end }
 	end
@@ -2084,7 +2109,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		for _, pl in ipairs(planes) do
 			if pl.mine and typeof(pl.model) == "Instance" then
 				local m = pl.model
-				part = m.PrimaryPart
+				part = m:FindFirstChildWhichIsA("BasePart", true)
 				if not (part and part:IsA("BasePart")) then
 					part = nil
 					for _, d in ipairs(m:GetDescendants()) do if d:IsA("BasePart") then part = d; break end end
