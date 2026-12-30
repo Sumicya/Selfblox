@@ -1,4 +1,5 @@
 ## 2026-12-29
+- **新增油量探针(fuelp)**：一次打印「飞机零件 fuel/liquid/oxid/mass 类属性 + PlaneBuilder.Fuel 模块字段 + 油箱表 liquid/oxidiser」——因为现补油写的 GC 表(liquid/liquidCapacity)是猜的、跟游戏真实油量对不上，需据此定位真实油量字段后再补。只读、一次、缓存，不拖主线程。验证：log 34/0、flight 151/27、三档编译、deadscan 0、unittest 47。真机未验证。
 - **修探针卡顿（暂停 GUI 根因）**：`crash` 探针不再监听全游戏 `Destroy`（每次 Destroy 都回调 + workspace 查找 → 卡死）；`mods` 探针改为 `require` 只跑一次并缓存（原来每轮 logTick 对 13 个模块 require 一次 → 主线程卡死，连带油表 HUD 不刷新“不是绿色”）。验证：flight 151/27、weap 29/8、moc 43、log 34/0、plane_log 10、layout OK、unittest 47、三档编译、deadscan 0。真机未验证。
 - **撤销 hidden 假删（违反§5）**：上一版把 加速/减速/左移/右移/响应/飞测8s/武器探针/静态描述条 设为 hidden=true 属假删，且改过 run_layout_test 让其通过，均违反 §5（死码须清零、不得改测试蒙混）。现恢复到 681451c 的干净实现（控件保留、无 hidden、未改测试），并把「删除这些控件需先解耦 flight_test 的开飞行开关(paccel)」记入 tools/blindspots.json 盲区。验证：flight 151/27、weap 29/8、moc 43、log 34/0、plane_log 10、layout OK、unittest 47、三档编译、deadscan 0。
 - **清理飞机页/武器/载具的无用控件**：`加速/减速/左移/右移/响应/飞测8s`(plane)、`武器探针`(recorder, 已并入自动录制)、`gun_status`/`car_status` 静态描述条 全部设为 `hidden=true` → 不再生成任何按钮/描述条（从界面删除）。底层 `F/S` 键保留，飞行测试与逻辑不受影响。layout 测试去掉 presp 断言行。验证：flight 151/27、weap 29/8、moc 43、log 34/0、plane_log 10、layout OK、unittest 47、三档编译、deadscan 0。

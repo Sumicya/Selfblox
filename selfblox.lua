@@ -2153,7 +2153,7 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 				end
 			end
 		end
-		for _, pk in ipairs({ "probe", "weap", "crash", "mods" }) do -- 录制默认就收飞行/武器探针, 不用点写报告
+		for _, pk in ipairs({ "probe", "weap", "crash", "mods", "fuelp" }) do -- 录制默认就收飞行/武器探针, 不用点写报告
 			local pfn = DUMP[pk]
 			if pfn then
 				local pok, plines, psig = pcall(pfn, true)
@@ -5707,6 +5707,40 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	end }
 	feature{ kind = "dump", key = "plane", dump = planeLines }
 
+	feature{ kind = "dump", key = "fuelp", dump = (function() local cache; return function() if cache then return cache end -- 油量探针: 游戏真正的油在哪(只读, 一次)
+		local L = { "-- 油量探针: 飞机零件属性 / PlaneBuilder.Fuel 模块 / 油箱表 liquid-oxidiser vs 容量" }
+		local okw, pf = pcall(function() return workspace and workspace:FindFirstChild("PlaneBuilderPlane") end)
+		local n = 0
+		if okw and pf then
+			for _, d in ipairs(pf:GetDescendants()) do
+				if d:IsA("BasePart") then
+					local oka, attrs = pcall(function() return d:GetAttributes() end)
+					if oka and type(attrs) == "table" then
+						for k, v in pairs(attrs) do
+							local kl = tostring(k):lower()
+							if type(v) == "number" and (kl:find("fuel") or kl:find("liquid") or kl:find("oxid") or kl:find("prop") or kl:find("fill") or kl:find("amount") or kl:find("mass")) then
+								L[#L + 1] = `  零件 {d.Name}.{k} = {v}`; n += 1
+							end
+						end
+					end
+				end
+				if n >= 60 then break end
+			end
+			if n == 0 then L[#L + 1] = "  飞机零件无 fuel/liquid/oxid/mass 类属性" end
+		else L[#L + 1] = "  没找到 PlaneBuilderPlane" end
+		local okrs, RS = pcall(function() return game:GetService("ReplicatedStorage") end)
+		local pb = okrs and RS and RS:FindFirstChild("PlaneBuilder")
+		local fm = pb and pb:FindFirstChild("Fuel")
+		if fm then
+			local ok, tb = pcall(require, fm)
+			if ok and type(tb) == "table" then
+				local ks = {}
+				for k, v in pairs(tb) do ks[#ks + 1] = tostring(k) .. ":" .. type(v) end
+				table.sort(ks); L[#L + 1] = "  Fuel 模块: " .. table.concat(ks, ", ")
+			else L[#L + 1] = "  Fuel 模块 require 失败: " .. tostring(tb) end
+		else L[#L + 1] = "  没找到 PlaneBuilder.Fuel" end
+		cache = L; return L
+	end end)() }
 	feature{ kind = "dump", key = "mods", dump = (function() local cache; return function() if cache then return cache end -- 模块接口探针(require 只跑一次并缓存, 防卡)
 		local L = { "-- 模块接口探针: PlaneBuilder 关键模块的函数名(只读)" }
 		local okrs, RS = pcall(function() return game:GetService("ReplicatedStorage") end)

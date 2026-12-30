@@ -156,7 +156,7 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 				end
 			end
 		end
-		for _, pk in ipairs({ "probe", "weap", "crash", "mods" }) do -- 录制默认就收飞行/武器探针, 不用点写报告
+		for _, pk in ipairs({ "probe", "weap", "crash", "mods", "fuelp" }) do -- 录制默认就收飞行/武器探针, 不用点写报告
 			local pfn = DUMP[pk]
 			if pfn then
 				local pok, plines, psig = pcall(pfn, true)
