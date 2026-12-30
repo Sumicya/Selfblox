@@ -4412,7 +4412,10 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				if #fuel == 0 and hits == 0 then wait = math.min(wait, 2) end -- 一颗钉都没钉上 = 补油等于关着: 别退避几十秒, 每 2 秒重试
 				tankRetryAt = now + wait
 				local detail = #missingNames > 0 and (" (" .. table.concat(missingNames, ", ") .. (missing > #missingNames and ` …另有 {missing - #missingNames} 个` or "") .. ")") or ""
-				if #notes < 20 then notes[#notes + 1] = `存档认领: {missing} 个油箱未匹配{detail}, {wait}s 后重扫 GC` end
+				if #notes < 20 then
+					notes[#notes + 1] = `存档认领: {missing} 个油箱未匹配{detail}, {wait}s 后重扫 GC`
+					if F.pfuel and #fuel > 0 then notes[#notes + 1] = `注意: 补满只钉上 {#fuel} 颗钉, {missing} 个油箱没认出来 -- 重量堆在已钉的油箱上, 重心会偏` end
+				end
 			end
 		end
 		if rejected > 0 and #notes < 20 and (rejected ~= lastRej.n or os.clock() - lastRej.at > 10) then -- 每秒重复的同一条只写一次, 日志别被它刷爆
