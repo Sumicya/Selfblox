@@ -5707,7 +5707,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	end }
 	feature{ kind = "dump", key = "plane", dump = planeLines }
 
-	feature{ kind = "dump", key = "mods", dump = function() -- 模块接口探针: 列 PlaneBuilder 关键模块的函数名(只读, pcall 兜底)
+	feature{ kind = "dump", key = "mods", dump = (function() local cache; return function() if cache then return cache end -- 模块接口探针(require 只跑一次并缓存, 防卡)
 		local L = { "-- 模块接口探针: PlaneBuilder 关键模块的函数名(只读)" }
 		local okrs, RS = pcall(function() return game:GetService("ReplicatedStorage") end)
 		local pb = okrs and RS and RS:FindFirstChild("PlaneBuilder")
@@ -5726,12 +5726,13 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				end
 			end
 		end
+		cache = L
 		return L
-	end }
+	end end)() }
 	do -- 触地/坠毁探针: 记录 crash/downed/destroy 类调用(只记录+放行, 不改行为), 并入自动录制
 		local pcnt, pord = {}, {}
 		if ncAdd then
-			pcall(ncAdd, "crashprobe", { Crashed = true, Crash = true, downed = true, Down = true, Destroy = true, BreakJoints = true, Explode = true, Explosion = true, BreakJoint = true }, function(self, method, ...)
+			pcall(ncAdd, "crashprobe", { Crashed = true, Crash = true, downed = true, Down = true, BreakJoints = true, Explode = true, Explosion = true, BreakJoint = true }, function(self, method, ...)
 				local r = pcnt[method]
 				if not r then
 					local a, n = {}, math.min(select("#", ...), 4)
