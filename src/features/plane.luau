@@ -721,13 +721,21 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			end
 		end
 		if stalePins > 0 and #notes < 20 then notes[#notes + 1] = `存档认领: 释放 {stalePins} 个不属于当前存档油箱的旧钉子` end
-		local missing = 0
+		local missing, missingNames = 0, {}
 		for name, saved in pairs(s.tanks) do
 			if type(saved) == "table" and type(saved[1]) == "number" then
 				local selected = choices[name]
-				if not selected or owners[selected] ~= 1 then missing += 1 end
+				if not selected or owners[selected] ~= 1 then
+					missing += 1
+					if #missingNames < 6 then
+						local liquid = string.format("%.4g", saved[1])
+						local oxidiser = type(saved[2]) == "number" and string.format("%.4g", saved[2]) or tostring(saved[2])
+						missingNames[#missingNames + 1] = `{tostring(name)}={liquid}/{oxidiser}`
+					end
+				end
 			end
 		end
+		table.sort(missingNames)
 		if missing == 0 then
 			tankRetryAt, tankStale, tankNoNew = -1e9, false, 0
 		else
@@ -737,7 +745,8 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				local wait = TANK_RETRY
 				if tankNoNew >= 2 then wait = math.min(TANK_RETRY * 2 ^ (tankNoNew - 1), TANK_RETRY_MAX) end
 				tankRetryAt = now + wait
-				if #notes < 20 then notes[#notes + 1] = `存档认领: {missing} 个油箱未匹配, {wait}s 后重扫 GC` end
+				local detail = #missingNames > 0 and (" (" .. table.concat(missingNames, ", ") .. (missing > #missingNames and ` …另有 {missing - #missingNames} 个` or "") .. ")") or ""
+				if #notes < 20 then notes[#notes + 1] = `存档认领: {missing} 个油箱未匹配{detail}, {wait}s 后重扫 GC` end
 			end
 		end
 		if rejected > 0 and #notes < 20 then notes[#notes + 1] = `存档认领: 拒绝 {rejected} 个名称/登记相符但油量不符的候选` end
