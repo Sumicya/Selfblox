@@ -5158,7 +5158,8 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		-- ② 我的飞机零件 CanQuery=false: 射线和范围查询打不到它。只在存档说在天上时改, 落地 / 进机库还原 (建造时点选零件靠它)。
 		-- 不拦的: 名字带 crash / wreck / touch 的 (游戏自己的坠毁流程, 拦了会卡在「已判坠毁但没变残骸」) —— 撞地还是会坠毁。装了哪些函数、拦下 / 放行了哪些调用, 记在 dump 的「飞机不损坏」那几行里。
 		-- (单独一个函数: 飞机段这一个块里的局部变量已顶到 Luau 的 200 个上限, 再加就编不过)
-		local gHooks, gNotes, gSeen, gSeenP, gBlocked, gPassed, gParts, gAt, gWrapped, gSeenK, gStoreN, gOff = {}, {}, {}, {}, 0, 0, setmetatable({}, { __mode = "k" }), -1e9, setmetatable({}, { __mode = "k" }), {}, 0, 0
+		local gVerb, gVerbOrd, gWasFlying = {}, {}, false -- 拦截明细: 哪个函数被拦了多少次 (清空 notes 也留得住)
+	local gHooks, gNotes, gSeen, gSeenP, gBlocked, gPassed, gParts, gAt, gWrapped, gSeenK, gStoreN, gOff = {}, {}, {}, {}, 0, 0, setmetatable({}, { __mode = "k" }), -1e9, setmetatable({}, { __mode = "k" }), {}, 0, 0
 		guardWake = function() if F.pguard then gAt = -1e9 end end
 		local gModule, gModuleTable
 		ownTbl[gHooks], ownTbl[gNotes], ownTbl[gSeen], ownTbl[gSeenP], ownTbl[gWrapped], ownTbl[gSeenK] = true, true, true, true, true, true
@@ -5296,6 +5297,8 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 								if hit and owner == false and type((...)) == "table" and not gSeenP[n .. ":表"] then gSeenP[n .. ":表"] = true; gNote(`放行 {n}: 参数表指着别人的飞机`) end
 							else
 								gBlocked += 1
+								if not gVerb[n] then gVerb[n] = 0; gVerbOrd[#gVerbOrd + 1] = n end
+								gVerb[n] += 1
 								if not gSeen[n] then gSeen[n] = true; gNote(`拦下 {n}({args(...)})`) end
 								return
 							end
@@ -5399,12 +5402,14 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			if now - gAt < 0.5 then return end
 			gAt = now
 			if not flying() then
+				if gWasFlying then gWasFlying = false; gNote(`飞行状态结束 (存档 airborne={tostring(snap and snap.airborne)}, 拦 {gBlocked})`) end
 				if #gHooks > 0 then gNote("离开飞行状态，已恢复 Damage 原函数"); clearHooks() end
 				if next(gParts) then restorePatches(gParts) end
 				gStoreN, gOff = 0, 0
 				gReAt = 0
 				return
 			end
+			if not gWasFlying then gWasFlying = true end
 			if now - gReAt > 10 then -- 飞行中才定期检查模块实例; Damage 被替换时重装
 				gReAt = now
 				if scanVer == 0 then pcall(scan) end
@@ -5433,6 +5438,11 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			local np = 0
 			for _ in pairs(gParts) do np += 1 end -- gParts 是集合 (零件当键), # 一直给 0
 			L[#L + 1] = `-- 飞机不损坏: {tostring(F.pguard)} 钩子 {#gHooks} 拦 {gBlocked} 放 {gPassed} 零件 {np} 弹药模型 {gStoreN} 已关 {gOff} 状态={flying() and "飞行" or "未飞"}`
+		if #gVerbOrd > 0 then
+			local parts = {}
+			for i = 1, math.min(#gVerbOrd, 6) do local n = gVerbOrd[i]; parts[#parts + 1] = `{n}×{gVerb[n]}` end
+			L[#L + 1] = "  拦明细: " .. table.concat(parts, " ")
+		end
 			for i = 1, math.min(#gNotes, 40) do L[#L + 1] = "  " .. gNotes[i] end
 			table.clear(gNotes)
 		end
