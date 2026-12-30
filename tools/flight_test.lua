@@ -1616,6 +1616,15 @@ do
 		Cb.setToggle("pfuel", true) -- 补满
 		Cb.save(); Cb.run(120)
 		check("V16 不扣接管失败也不回填到容量 (保持开启时油量); 补满才到容量", ta.liquid < ta.liquidCapacity * 0.9 and Cb.W.tanks["wing:2"].liquid > ta.liquid + ta.liquidCapacity * 0.4, `不扣 ${d2(ta.liquid)} 补满 ${d2(Cb.W.tanks["wing:2"].liquid)} 容量 ${d2(ta.liquidCapacity)}`)
+		local Cd = newCase({})
+		Cd.setToggle("pfuel", true); Cd.save(); Cd.run(2); Cd.setToggle("pfuelHold", true)
+		local td = Cd.W.tanks["wing:1"]
+		local keep = td.liquid
+		td.liquid = keep - 50 -- 游戏往小里写
+		Cd.run(2)
+		local denied = 0
+		for _, ln in ipairs(Cd.lines()) do local n = ln:match("挡(%d+)"); if n then denied = math.max(denied, tonumber(n)) end end
+		check("V17 不扣挡下调: 游戏往小里写被挡下并计数", near(td.liquid, keep, 1e-6) and denied >= 1, `保持 ${d2(keep)} 现在 ${d2(td.liquid)} 挡 ${denied}`)
 end
 
 do
