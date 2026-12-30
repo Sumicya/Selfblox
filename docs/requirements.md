@@ -1102,3 +1102,27 @@ PY
 ### 实施边界
 
 - 只改 cycle 点亮与新增只读 fuelp；补油逻辑待 fuelp 数据再改，不动版本号/依赖。
+
+## 2026-12-30：真机日志实锤（活表0 / 油2916写 / 模块函数名）
+
+### 观测事实
+
+- 飞机状态 `活表0 钉0`；飞行增强 `写 速0 气0 姿0 坡0 角0 移0` → 加速/减速/左移/右移/翻滚/响应/高机动在真机**全部 0 写入**，不生效。
+- 油：`油箱表 174张 认40 写 油2916 写失败0`，但同时「拒绝 N 个名称/登记相符但油量不符的候选」频繁、`3 个油箱未匹配` → 补油在写但认领不稳，可能没补到当前这架。
+- `-- fuelp`：飞机零件无 fuel/liquid/oxid 属性；`PlaneBuilder.Fuel` 模块函数 `capacity/contents/holds/litres/mixtureOf/mixtureText/systems/usable`。
+- `-- mods`：拿到全模块函数名（`FlightControl.SetMass/StallAlpha/TrimInput/WantedLoad`、`Damage.hit/lose/holes/breaks`、`Weapons.gun/missile/bomb`、`Manoeuvre`、`Wreck`、`FlightTouch` 114 项）。
+- `-- probe`：真零件 `Workspace.PlaneBuilderPlane.Fuselage` 位置可读；`状态表镜像 暂无(没认到活表)`。
+
+### 四问
+
+**一、顶尖实践还会补什么？** 用证据判定死代码：加速/减速/左移/右移/翻滚/响应/高机动在真机 0 写入=死；油改按真实油箱表或 `Fuel` 模块；武器/损坏/高机动改 hook 具名模块。
+
+**二、应从哪份原始材料入手？** 本日志 `Selfblox_log.txt`（462305 B）的 plane/probe/fuelp/mods 段；`src/features/plane.luau` 飞行增强与补油。
+
+**三、用什么方法和工具？** 删除移动写入逻辑+控件（证据=活表0/0写入）并删对应 flight_test 段；补油改进认领；用 `hookfunction` 挂 `Fuel/Weapons/Damage` 模块函数。
+
+**四、用什么外部指标证明结果正确？** 新日志：加速等删除后无对应段；油真机变绿（`Fuel`/油箱值满）；武器/不损坏生效；`-- mods` 已给出可 hook 的函数名。
+
+### 实施边界
+
+- 只删有证据的死移动控件、改进补油、挂具名模块；不动版本号/依赖/工作流。
