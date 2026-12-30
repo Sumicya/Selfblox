@@ -584,6 +584,12 @@ do
 	C.run(2) -- 分帧走一遍 GC 收候选 (走完就认, 不用等下一次存档)
 	local st, L1 = C.stat()
 	check("A1 只开无限油: 不做整遍扫描 (不卡), 分帧收候选认下 13 颗油箱钉 (liquid / oxidiser / g / k)", st.scans == 0 and st.pins == 13 and C.hasIn(L1, "油箱表 5张 认13 托0"), `扫描 {st.scans} 钉 {st.pins}`)
+        local Cp = newCase({ cam = true })
+        Cp.setToggle("pbind", true)
+        Cp.save(); Cp.run(20)
+        local sp = Cp.stat()
+        check("A26 后台绑活表: 没按任何飞行钮, 存档后自己把活表绑上", sp.live > 0, `活表 {sp.live}`)
+
 	-- 活表 (加速 / 横移 / 翻滚要用的镜像表) 还得整遍扫 GC: 按了飞行按钮才扫
 	local Ca = newCase({ cam = true })
 	Ca.hold("paccel", true)

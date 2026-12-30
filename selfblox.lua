@@ -4742,7 +4742,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				local hits = claimTanks(s)
 				if hits > 0 and tankHits == hits and #notes < 20 then notes[#notes + 1] = `存档认领: 油箱 {hits} 处 (候选 {tankN} 张 / 走了 {tankWalks} 遍 / 钉 {#fuel})` end
 			end
-			local want = needLive() or armed -- 刚按过飞行按钮 (哪怕已松开): 这一次存档顺手把活表找好
+			local want = needLive() or armed or (F.pbind and snap and snap.airborne == true) -- 后台秒绑: 开了就在天上自动找活表 (整遍 GC 扫描会掉帧, 默认关)
 			if not want or #liveT > 0 then fails = 0 end
 			if os.clock() - lastFind > 5 + math.min(fails, 6) * 30 and os.clock() - lastScan > 2 and want and #liveT == 0 then -- 活表 (加速 / 减速 / 横移 / 翻滚要用的镜像表) 还得整遍扫 GC: 只在按了飞行按钮、还没认到时才扫
 				fails += 1
@@ -5615,7 +5615,8 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			.. (flightOn() and ` 加/减/左/右/滚/响/油={tostring(F.paccel)}/{tostring(F.pdecel)}/{tostring(F.pshiftL)}/{tostring(F.pshiftR)}/{(F.prollR and "右" or F.prollL and "左" or "无")}/{tostring(F.presp)}/{(F.oil or "fill")} 活表{#liveT} 钉{#fuel}` or "")
 			.. (weapStatus and weapStatus() or "")
 	end }
-	feature{ group = "飞行",  kind = "num", key = "pthrust", def = 200, label = "力度" } -- 加速每秒多走多少格 / 减速每秒少走多少格 / 左右移每秒横着走多少格 (上限 3000)
+	feature{ group = "飞行",  kind = "num", key = "pthrust", def = 200, label = "力度" }
+	feature{ group = "飞行",  key = "pbind", def = false, label = "后台绑活表" } -- 开着才在天上自动做整遍 GC 找活表: 1~2 次存档内绑好; 关着要按住飞行钮才找 -- 加速每秒多走多少格 / 减速每秒少走多少格 / 左右移每秒横着走多少格 (上限 3000)
 	feature{ group = "飞行",  kind = "cycle", key = "pchan", save = "pchan", def = 1, cycle = { 1, 2, 3 }, -- 156 通道, 157 循环钮, 158 半行短文字
 		text = { [1] = "挪位置", [2] = "按键油门", [3] = "双管齐下" }, lit = true,
 		set = function(v) S.pchan = v end, init = function() S.pchan = F.pchan or 1 end } -- 156: 1 = v135 老路挪位置 (修了相机表误写); 2 = VIM 真键盘油门键 + 活表油门字段; 3 = 两个都上
