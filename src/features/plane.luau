@@ -1790,6 +1790,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		return setGuard
 	end
 	local setGuard = installGuard()
+	local peakS, peakW, peakClock = 0, 0, -1 -- 本段飞行峰值: 速度/角速, clock 归零时清零
 	local lastAim = nil -- 自动日志的方向标志候选上次输出表; 关掉探针后清空, 下次重新给全量
 	local function planeLines(forLog)
 		local pg = me:FindFirstChildOfClass("PlayerGui")
@@ -1876,7 +1877,13 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			L[#L + 1] = `-- 飞行增强: 力度={S.pthrust}(生效 {string.format("%g", math.clamp(nn(S.pthrust), 0, THRUST_MAX))}) 按住加速={tostring(F.paccel)} 按住减速={tostring(F.pdecel)} 左移={tostring(F.pshiftL)} 右移={tostring(F.pshiftR)} {maneuver} 响应={tostring(F.presp)}/{S.presp} 翻滚={roll ~= "" and roll or "无"}/{S.proll} 油={tostring(F.oil)}(补满={tostring(F.pfuel)} 不扣={tostring(F.pfuelHold)}) 活表={#liveT}张 (候选 {(cands and #cands or 0)} / 钉 {#fuel} / 扫描 {scanN} / 未果 {fails} / 写 速{wrV} 气{wrS} 姿{wrR} 坡{wrB} 角{wrA} 移{wrP} 油{wrF} 省{fuelNear} / 油箱表 {tankN}张 认{tankHits} 托{holdActive} 挡{holdDenied} 回填{holdFallback} 不可写{holdBlocked} 写失败{fuelWriteFail} / 位移速率 {string.format("%.0f", vNow)})`
 			if c then
 				local gb, gp = geoAtt(c.r, c.x, c.y, c.z)
-				L[#L + 1] = `  存档: clock={string.format("%.1f", c.clock)} airborne={tostring(c.airborne)} throttle={tostring(c.throttle)} 速={string.format("%.1f", math.sqrt(c.vx * c.vx + c.vy * c.vy + c.vz * c.vz))} 坡度={string.format("%.1f", math.deg(gb))}° 俯仰={string.format("%.1f", math.deg(gp))}° 角速=({string.format("%.3f", c.wx)},{string.format("%.3f", c.wy)},{string.format("%.3f", c.wz)}) levels={fmt(c.levels)}`
+				local spd = math.sqrt(c.vx * c.vx + c.vy * c.vy + c.vz * c.vz)
+				local ang = math.sqrt(c.wx * c.wx + c.wy * c.wy + c.wz * c.wz)
+				if c.clock < peakClock - 1 then peakS, peakW = 0, 0 end -- clock 归零 = 换了一架
+				peakClock = c.clock
+				if spd > peakS then peakS = spd end
+				if ang > peakW then peakW = ang end
+				L[#L + 1] = `  存档: clock={string.format("%.1f", c.clock)} airborne={tostring(c.airborne)} throttle={tostring(c.throttle)} 速={string.format("%.1f", math.sqrt(c.vx * c.vx + c.vy * c.vy + c.vz * c.vz))} 坡度={string.format("%.1f", math.deg(gb))}° 俯仰={string.format("%.1f", math.deg(gp))}° 角速=({string.format("%.3f", c.wx)},{string.format("%.3f", c.wy)},{string.format("%.3f", c.wz)}) levels={fmt(c.levels)} 本段峰值 速={string.format("%.0f", peakS)} 角速={string.format("%.2f", peakW)}`
 				local n = 0
 				for k, t in pairs(c.tanks) do
 					n += 1
