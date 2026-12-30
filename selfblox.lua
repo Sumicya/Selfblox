@@ -698,6 +698,7 @@ local KIND = {
 			local v = list[(table.find(list, F[e.key]) or 0) % #list + 1]
 			apply(v, false)
 		end, w)
+		if e.lit then lit(inst, F[e.key] ~= list[1]) end -- 初建就按当前值点亮(补满/不扣应为绿色), 否则要等点一下才亮
 		W[e.key] = apply
 		return inst
 	end,
