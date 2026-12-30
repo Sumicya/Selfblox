@@ -5755,9 +5755,9 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 						local original = fn
 						local wrapper = function(...)
 							rec.calls += 1
-							if rec.calls <= 4 then rec.args = summary(...) end
+							if rec.calls <= 4 then pcall(function() rec.args = summary(...) end) end
 							local result = table.pack(original(...))
-							if rec.calls <= 4 then rec.result = summary(table.unpack(result, 1, result.n)) end
+							if rec.calls <= 4 then pcall(function() rec.result = summary(table.unpack(result, 1, result.n)) end) end
 							return table.unpack(result, 1, result.n)
 						end
 						local okHook, old = pcall(hookfunction, fn, wrapper)
