@@ -4440,6 +4440,18 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			end
 			return found and bestN == 1 and found or nil
 		end
+		local regHits = 0
+		local function regClaim(name) -- 登记项直接指向我飞机的这张油箱: 名字对上了就不按存档油量否决 (存档可能停在自己补满之前); 只认登记关系, 不认裸 key, 且必须唯一
+			local found, n = nil, 0
+			for o in pairs(tankC) do
+				if regNames[name] and regNames[name][o] and not (table.isfrozen and table.isfrozen(o)) then
+					local lc, lq = tget(o, "liquidCapacity"), tget(o, "liquid")
+					if finite(lc) and lc > 0 and finite(lq) then n += 1; found = o end
+				end
+			end
+			if n == 1 then regHits += 1; return found end
+			return nil
+		end
 		local function softFull(name, savedValue, savedOx)
 			local pe = prev[name]
 			if not pe or not finite(savedValue) then return nil end
@@ -4502,6 +4514,10 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 					if soft then matches = { soft }; softHits += 1
 					else
 						local key = keyClaim(name, saved[1], saved[2])
+						if not key and #fuel == 0 then -- 只在「一颗钉都没有」时按登记认领: 不会顶掉已经认好的钉子
+							local rg = regClaim(name)
+							if rg then matches = { rg } end
+						end
 						if key then matches = { key }; keyHits += 1 end
 					end
 				end
@@ -4592,6 +4608,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		end
 		if softHits > 0 and #notes < 20 then notes[#notes + 1] = `存档认领: 接受 {softHits} 个满油漂移的旧油箱` end
 		if keyHits > 0 and #notes < 20 then notes[#notes + 1] = `存档认领: 按 key 认领 {keyHits} 个非满油箱` end
+		if regHits > 0 and #notes < 20 then notes[#notes + 1] = `存档认领: 按登记认领 {regHits} 个油量与存档不符的油箱 (登记项指向自机)` end
 		for o in pairs(tankC) do local ok, v = pcall(tget, o, "liquid"); if ok and type(v) == "number" then tankPrev[o] = v end end
 		tankHits += hits
 		return hits
