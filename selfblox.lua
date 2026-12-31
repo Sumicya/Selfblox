@@ -4390,6 +4390,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	end
 	local function claimTanks(s) -- 名称/登记关系只做辅助; 存档数值必须先匹配, 防止 GC 中其他飞机同名油箱串线
 		local hits, choices, owners, regNames, regLinked, rejected, softHits, keyHits = 0, {}, {}, {}, {}, 0, 0, 0
+		local rejEx -- 拒绝样本: 第一条的名称 + 活值/容量 vs 存档值, 用来判断是「自己补满的漂移」还是「认错了箱」
 		local prev = {}
 		for _, e in ipairs(fuel) do
 			if e.kind == "liquid" and type(e.tank) == "string" and prev[e.tank] == nil then prev[e.tank] = e end
@@ -4477,7 +4478,10 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 						local valueHit = valueMatches(lq, saved[1]) and (type(saved[2]) ~= "number" or saved[2] <= 0 or valueMatches(oq, saved[2]))
 						local keyHit = rawget(o, "key") == name
 						local regHit = regNames[name] and regNames[name][o]
-						if (keyHit or regHit) and not valueHit then rejected += 1 end
+						if (keyHit or regHit) and not valueHit then
+							rejected += 1
+							if not rejEx then rejEx = `{tostring(name)} 活 {string.format("%.4g", lq or -1)}/{string.format("%.4g", lc or -1)} 存档 {string.format("%.4g", saved[1])}` end
+						end
 						-- 名称/登记关系不能越过存档数值; 先验量, 再用名字消歧。
 						if valueHit then
 							if finite(lc) and lc > 0 then fallback[#fallback + 1] = o end
@@ -4573,7 +4577,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			if now >= tankRetryAt then
 				local wait = TANK_RETRY
 				if tankNoNew >= 2 then wait = math.min(TANK_RETRY * 2 ^ (tankNoNew - 1), TANK_RETRY_MAX) end
-				if #fuel == 0 and hits == 0 then wait = math.min(wait, 2) end -- 一颗钉都没钉上 = 补油等于关着: 别退避几十秒, 每 2 秒重试
+				if #fuel == 0 and hits == 0 then wait = 0.25 end -- 一颗钉都没钉上 = 补油等于关着: 别退避几十秒, 每 2 秒重试
 				tankRetryAt = now + wait
 				local detail = #missingNames > 0 and (" (" .. table.concat(missingNames, ", ") .. (missing > #missingNames and ` …另有 {missing - #missingNames} 个` or "") .. ")") or ""
 				if #notes < 20 then
@@ -4584,7 +4588,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		end
 		if rejected > 0 and #notes < 20 and (rejected ~= lastRej.n or os.clock() - lastRej.at > 10) then -- 每秒重复的同一条只写一次, 日志别被它刷爆
 			lastRej.n, lastRej.at = rejected, os.clock()
-			notes[#notes + 1] = `存档认领: 拒绝 {rejected} 个名称/登记相符但油量不符的候选`
+			notes[#notes + 1] = `存档认领: 拒绝 {rejected} 个名称/登记相符但油量不符的候选{rejEx and (" (例 " .. rejEx .. ")") or ""}`
 		end
 		if softHits > 0 and #notes < 20 then notes[#notes + 1] = `存档认领: 接受 {softHits} 个满油漂移的旧油箱` end
 		if keyHits > 0 and #notes < 20 then notes[#notes + 1] = `存档认领: 按 key 认领 {keyHits} 个非满油箱` end
@@ -4612,6 +4616,8 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		local j = tankJob
 		if not j then return end
 		local t0, c = os.clock(), 0
+		local step, budget = TANK_STEP, TANK_BUDGET
+		if #fuel == 0 then step, budget = TANK_STEP * 8, TANK_BUDGET * 8 end -- 一颗钉都没有: 宁可卡一帧也要先把油箱扫出来
 		while j.li <= #j.lists do
 			local ok, k, v = pcall(next, j.lists[j.li], j.k)
 			if not ok or k == nil then j.li, j.k = j.li + 1, nil -- 这份走完了 / 出了错: 下一份
@@ -4628,7 +4634,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 						if type(rawget(tank, "liquid")) == "number" and type(rawget(tank, "liquidCapacity")) == "number" then tankC[tank] = true end
 					end
 				end
-				if c >= TANK_STEP or (c % 512 == 0 and os.clock() - t0 > TANK_BUDGET) then break end
+				if c >= step or (c % 512 == 0 and os.clock() - t0 > budget) then break end
 			end
 		end
 		if j.li > #j.lists then
