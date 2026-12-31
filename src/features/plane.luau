@@ -704,11 +704,17 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		-- 每张存档对应的油箱只能保留当前唯一匹配的对象。飞机换代或油箱表重建时,
 		-- 先解除旧对象的所有字段钉子; 否则同名的新对象会被 pin() 的去重逻辑挡掉,
 		-- 旧对象还会继续被补满, 造成「开关开着但当前飞机不补油」。
-		local stalePins = 0
+		local stalePins, keepPins = 0, 0
 		for i = #fuel, 1, -1 do
 			local e = fuel[i]
 			local selected = choices[e.tank]
-			if not selected or owners[selected] ~= 1 or e.t ~= selected then
+			-- 本轮没认出来 (存档数值对不上), 但这张表还在候选里、名字也没变: 留着。
+			-- 不这样的话自己补满造成的漂移会让钉子每十几秒被拆一次, 无限油等于一直关着。
+			local keep = selected == nil and tankC[e.t] == true and not (table.isfrozen and table.isfrozen(e.t))
+				and (rawget(e.t, "key") == e.tank or (regNames[e.tank] and regNames[e.tank][e.t])
+					or (finite(e.g) and math.abs((tget(e.t, "liquidCapacity") or -1) - e.g) <= 1e-6 * (1 + math.abs(e.g))))
+			if keep then keepPins += 1 end
+			if not keep and (not selected or owners[selected] ~= 1 or e.t ~= selected) then
 				if held[e.t] and held[e.t][e.k] ~= nil then
 					holdKeyOff(e.t, e.k)
 				end
@@ -746,6 +752,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		if stalePins > 0 and #notes < 20 and (stalePins ~= lastRel.n or os.clock() - lastRel.at > 10) then
 			lastRel.n, lastRel.at = stalePins, os.clock()
 			notes[#notes + 1] = `存档认领: 释放 {stalePins} 个不属于当前存档油箱的旧钉子`
+			if keepPins > 0 and #notes < 20 then notes[#notes + 1] = `存档认领: 保留 {keepPins} 个钉子 (本轮没认出, 表还在)` end
 		end
 		local missing, missingNames = 0, {}
 		for name, saved in pairs(s.tanks) do
