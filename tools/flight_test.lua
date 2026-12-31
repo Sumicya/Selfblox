@@ -606,6 +606,13 @@ do
 	Cg.invoke("flight", "save", { state = stG, plane = "Trainer copy 2", slot = 12 })
 	check("A31 存档表直接加油: 钩子把要发出去的 state.tanks 抬到容量", math.abs(stG.tanks["wing:1"][1] - capG) <= 1e-6, `{stG.tanks["wing:1"][1]} vs {capG}`)
 end
+do
+	local Ci = newCase({ throttle = 0 })
+	Ci.setToggle("pguard", true)
+	Ci.save(); Ci.run(30)
+	local lbl = Ci.W and Ci.W.plane_status
+	check("A32 不损坏开关不再自己弹回, 面板那行能显示状态", Ci.F.pguard == true and (lbl == nil or tostring(lbl.Text):find("不损坏", 1, true) ~= nil), `pguard={tostring(Ci.F.pguard)} text={tostring(lbl and lbl.Text)}`)
+end
 
 	-- 活表 (加速 / 横移 / 翻滚要用的镜像表) 还得整遍扫 GC: 按了飞行按钮才扫
 	local Ca = newCase({ cam = true })

@@ -4147,6 +4147,8 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	--   所以: 加速/减速写速度向量和气动表.speed, 并且直接挪位置 —— 135 真机主人反馈「加减速没效果」: 速度是模拟器每帧算出来的, 写进去就被盖掉, 位置才是飞机真在的地方; 左右移沿右翼方向挪位置; 翻滚写姿态和气动表.bank (坡度按实测校准); 响应放大 omega 和 p q r 的帧间增量; 油箱按结构认 (同时有 liquid 和 liquidCapacity), 各自钉到自己的容量。
 	local snap, liveT, cands, liveOf, candsAt = nil, {}, nil, {}, 0 -- 存档带出去的表 / 验过「值自己会动」的活表 / 还没验的候选 / 活表去重 / 候选找到的时刻
 	local guardWake -- 不损坏: 飞行存档到达时让保护 tick 立即跑一次 (下面 installGuard 里赋值)
+	local guardStat = { b = 0, p = 0, s = "关" } -- 不损坏的实时计数, 面板那一行每秒刷一次 (玩的时候看日志不方便)
+	local statAt = 0
 	local fuel = {} -- 钉住的油箱余量: { t 表, k 键, n 名字, g 目标, tank 存档里的油箱名, kind liquid/oxidiser/g/k }
 	local notes = {} -- 认领结果: 下一次 dump 打出来就清
 	local scanN, lastFind, fails, wrV, wrS, wrR, wrB, wrA, wrP, wrF = 0, -1e9, 0, 0, 0, 0, 0, 0, 0, 0 -- 写计数: 速 / 气 / 姿 / 坡 / 角 / 移(位置) / 油
@@ -5525,11 +5527,13 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 							local owner = if hit then mine((...)) else false
 							if not hit or owner ~= true then
 								gPassed += 1
+								guardStat.p = gPassed
 								if not gSeenP[n] then gSeenP[n] = true; gNote(`放行 {n}({args(...)})`) end
 								if hit and owner == nil and not gSeenP[n .. ":unknown"] then gSeenP[n .. ":unknown"] = true; gNote(`归属不明，放行 {n}({args(...)})`) end
 								if hit and owner == false and type((...)) == "table" and not gSeenP[n .. ":表"] then gSeenP[n .. ":表"] = true; gNote(`放行 {n}: 参数表指着别人的飞机`) end
 							else
 								gBlocked += 1
+								guardStat.b = gBlocked
 								if not gVerb[n] then gVerb[n] = 0; gVerbOrd[#gVerbOrd + 1] = n end
 								gVerb[n] += 1
 								if not gSeen[n] then gSeen[n] = true; gNote(`拦下 {n}({args(...)})`) end
@@ -5648,23 +5652,24 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			if not (pg and pg:FindFirstChild("PlaneFlightHud")) then return false end
 			return snap ~= nil and snap.airborne == true
 		end
-		local function setGuard(v)
-			if v then
-				if not flying() then
-					if #gHooks > 0 then clearHooks() end
-					restorePatches(gParts)
-					toast("已启用；收到 airborne=true 飞行存档后才安装保护钩子")
-					return true
-				end
-				if scanVer == 0 then pcall(scan) end
-				local ok, a, b = pcall(install)
-				toast(if ok and a then "保护已请求，效果未验证" else "保护未启动：" .. tostring(ok and b or a))
-				return ok and a == true
-			end
-			if #gHooks > 0 then gNote(`关: {#gHooks} 个钩子已换回原函数`) end
-			clearHooks()
-			restorePatches(gParts)
-			return true
+local function setGuard(v)
+        if v then
+                if not flying() then
+                        if #gHooks > 0 then clearHooks() end
+                        restorePatches(gParts)
+                        guardStat.s = "等飞行存档"
+                        toast("已启用；收到 airborne=true 飞行存档后才安装保护钩子")
+                        return true
+                end
+                guardStat.s = "安装中"
+                gReAt, gAt = -1e9, -1e9 -- 让保护 tick 立刻装钩子 (它本来每 10 秒检查一次), 不在点击这一帧做扫描
+                return true
+        end
+        if #gHooks > 0 then gNote(`关: {#gHooks} 个钩子已换回原函数`) end
+        clearHooks()
+        restorePatches(gParts)
+        guardStat.s = "关"
+        return true
 		end
 		feature{ kind = "tick", tick = function()
 			if not F.pguard then return end
@@ -5684,6 +5689,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				gReAt = now
 				if scanVer == 0 then pcall(scan) end
 				local ok, a, b = pcall(install)
+				if ok and a then guardStat.s = "已装" else guardStat.s = "未装" end
 				if ok and a then
 					if b == "installed" then gNote("Damage 钩子已安装") end
 				else gNote(`重装钩子没成: {tostring(ok and b or a)}`) end
@@ -6059,6 +6065,11 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	feature{ group = "保护", layout = "pair", key = "pguard", label = "飞机不损坏", set = setGuard, off = function() setGuard(false) end }
 	feature{ kind = "tick", tick = function(dt)
 		local fok = pcall(flyTick) -- 154 飞测采样/汇报: 出错就作废本轮, 不影响飞行增强
+		if not statAt or os.clock() - statAt > 0.5 then
+			statAt = os.clock()
+			local w = W.plane_status
+			if w and w.Parent then w.Text = if F.pguard then `不损坏 开 · 拦 {guardStat.b} / 放 {guardStat.p} · {guardStat.s}` else "不损坏 关" end
+		end
 		if not fok then flyS = nil end
 		pcall(thrIn, if nn(S.pchan) >= 2 then (F.paccel and 1 or 0) - (F.pdecel and 1 or 0) else 0) -- 156: 通道 2/3 才打油门键; 通道 1 传 0 (顺手把万一按着的键抬起)
 		if not flightOn() then return end
