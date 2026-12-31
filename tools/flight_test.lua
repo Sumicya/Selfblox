@@ -614,6 +614,10 @@ do
 	check("A32 不损坏开关不再自己弹回, 面板那行能显示状态", Ci.F.pguard == true and (lbl == nil or tostring(lbl.Text):find("不损坏", 1, true) ~= nil), `pguard={tostring(Ci.F.pguard)} text={tostring(lbl and lbl.Text)}`)
 end
 
+	do
+		check("A33 落地存档不再拆钩子 (真机 05:22-05:29 钩子 48->0 掉了 6 次): 源码里 not flying 分支不再 clearHooks", FLIGHT:find('if #gHooks > 0 then gNote("离开飞行状态，已恢复 Damage 原函数"); clearHooks() end', 1, true) == nil and FLIGHT:find('钩子留着', 1, true) ~= nil)
+	end
+
 	-- 活表 (加速 / 横移 / 翻滚要用的镜像表) 还得整遍扫 GC: 按了飞行按钮才扫
 	local Ca = newCase({ cam = true })
 	Ca.hold("paccel", true)

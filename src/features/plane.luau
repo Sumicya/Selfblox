@@ -1572,7 +1572,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		local gVerb, gVerbOrd, gWasFlying = {}, {}, false -- 拦截明细: 哪个函数被拦了多少次 (清空 notes 也留得住)
 	local gHooks, gNotes, gSeen, gSeenP, gBlocked, gPassed, gParts, gAt, gWrapped, gSeenK, gStoreN, gOff = {}, {}, {}, {}, 0, 0, setmetatable({}, { __mode = "k" }), -1e9, setmetatable({}, { __mode = "k" }), {}, 0, 0
 	local wCnt, wOrd = {}, {} -- Wreck 调用: {次数, 拦下, 首参类型}; 撞地/坠毁走这里, 不拦就一直坠毁
-		guardWake = function() if F.pguard then gAt = -1e9 end end
+		guardWake = function() if F.pguard then gAt = -1e9; if #gHooks == 0 then gReAt = -1e9 end end end -- 第一次收到飞行存档就装, 不再等 10 秒那一档
 		local gModule, gModuleTable
 		ownTbl[gHooks], ownTbl[gNotes], ownTbl[gSeen], ownTbl[gSeenP], ownTbl[gWrapped], ownTbl[gSeenK] = true, true, true, true, true, true
 		local function gNote(s) if #gNotes < 40 then gNotes[#gNotes + 1] = s end end
@@ -1854,19 +1854,23 @@ local function setGuard(v)
 			if now - gAt < 0.5 then return end
 			gAt = now
 			if not flying() then
-				if gWasFlying then gWasFlying = false; gNote(`飞行状态结束 (存档 airborne={tostring(snap and snap.airborne)}, 拦 {gBlocked})`) end
-				if #gHooks > 0 then gNote("离开飞行状态，已恢复 Damage 原函数"); clearHooks() end
+				if gWasFlying then
+						gWasFlying = false
+						local pg = me and me:FindFirstChildOfClass("PlayerGui")
+						gNote(`飞行状态结束 (HUD={tostring(pg ~= nil and pg:FindFirstChild("PlaneFlightHud") ~= nil)} 存档 airborne={tostring(snap and snap.airborne)}, 拦 {gBlocked}); 钩子留着`)
+				end
+				-- 真机 05:22–05:29 记录: 钩子 48→0→48 来回掉了 6 次, 每次掉都是「最新存档 airborne 不是 true」; 落地/重生的存档一来保护就没了。装一次就留到用户关掉或本机模型没了。
 				if next(gParts) then restorePatches(gParts) end
 				gStoreN, gOff = 0, 0
 				gReAt = 0
 				return
 			end
 			if not gWasFlying then gWasFlying = true end
-			if now - gReAt > 10 then -- 飞行中才定期检查模块实例; Damage 被替换时重装
+			if now - gReAt > (if #gHooks == 0 then 1 else 10) then -- 没装上时每秒重试一次 (别等 10 秒); 装上了才降到 10 秒一查 (模块被替换就重装)
 				gReAt = now
 				if scanVer == 0 then pcall(scan) end
 				local ok, a, b = pcall(install)
-				if ok and a then guardStat.s = "已装" else guardStat.s = "未装" end
+				guardStat.s = (ok and a) and "已装" or ("未装: " .. tostring(ok and b or a))
 				if ok and a then
 					if b == "installed" then gNote("Damage 钩子已安装") end
 				else gNote(`重装钩子没成: {tostring(ok and b or a)}`) end
@@ -1890,7 +1894,7 @@ local function setGuard(v)
 			if not F.pguard and #gNotes == 0 then return end
 			local np = 0
 			for _ in pairs(gParts) do np += 1 end -- gParts 是集合 (零件当键), # 一直给 0
-			L[#L + 1] = `-- 飞机不损坏: {tostring(F.pguard)} 钩子 {#gHooks} 拦 {gBlocked} 放 {gPassed} 零件 {np} 弹药模型 {gStoreN} 已关 {gOff} 状态={flying() and "飞行" or "未飞"}`
+			L[#L + 1] = `-- 飞机不损坏: {tostring(F.pguard)} 钩子 {#gHooks} 拦 {gBlocked} 放 {gPassed} 零件 {np} 弹药模型 {gStoreN} 已关 {gOff} 状态={flying() and "飞行" or "未飞"} {guardStat.s}`
 		if #gVerbOrd > 0 then
 			local parts = {}
 			for i = 1, math.min(#gVerbOrd, 6) do local n = gVerbOrd[i]; parts[#parts + 1] = `{n}×{gVerb[n]}` end
@@ -2245,7 +2249,7 @@ local function setGuard(v)
 		if not statAt or os.clock() - statAt > 0.5 then
 			statAt = os.clock()
 			local w = W.plane_status
-			if w and w.Parent then w.Text = if F.pguard then `不损坏 开 · 拦 {guardStat.b} / 放 {guardStat.p} · {guardStat.s}` else "不损坏 关" end
+			if w and w.Parent then w.Text = if F.pguard then `机 {#planes} · 不损坏 开 · 拦 {guardStat.b} / 放 {guardStat.p} · {guardStat.s}` else `机 {#planes} · 不损坏 关` end
 		end
 		if not fok then flyS = nil end
 		pcall(thrIn, if nn(S.pchan) >= 2 then (F.paccel and 1 or 0) - (F.pdecel and 1 or 0) else 0) -- 156: 通道 2/3 才打油门键; 通道 1 传 0 (顺手把万一按着的键抬起)
