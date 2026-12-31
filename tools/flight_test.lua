@@ -593,6 +593,7 @@ do
         Cq.save()
         local _, LF = Cq.stat()
         check("A27 换机后第一次存档把字段全列出来 (找 RCS 这类没钉上的资源)", C.hasIn(LF, "存档字段 (") and C.hasIn(LF, "油箱字段:") and C.hasIn(LF, "RCS 探针:"), "无字段行")
+check("A28 不损坏接了撞地入口: Wreck.Destroy/Report/Adrift/new 都包上, 只在开着+在天上+自机时吞掉", FLIGHT:find("local function installWreck()", 1, true) ~= nil and FLIGHT:find("Wreck 撞地拦截", 1, true) ~= nil and FLIGHT:find("local okRcs, errRcs = pcall", 1, true) ~= nil and FLIGHT:find("table.clear(wCnt); table.clear(wOrd)", 1, true) ~= nil, "Wreck 接线不全")
 
 	-- 活表 (加速 / 横移 / 翻滚要用的镜像表) 还得整遍扫 GC: 按了飞行按钮才扫
 	local Ca = newCase({ cam = true })

@@ -5335,6 +5335,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		-- (单独一个函数: 飞机段这一个块里的局部变量已顶到 Luau 的 200 个上限, 再加就编不过)
 		local gVerb, gVerbOrd, gWasFlying = {}, {}, false -- 拦截明细: 哪个函数被拦了多少次 (清空 notes 也留得住)
 	local gHooks, gNotes, gSeen, gSeenP, gBlocked, gPassed, gParts, gAt, gWrapped, gSeenK, gStoreN, gOff = {}, {}, {}, {}, 0, 0, setmetatable({}, { __mode = "k" }), -1e9, setmetatable({}, { __mode = "k" }), {}, 0, 0
+	local wCnt, wOrd = {}, {} -- Wreck 调用: {次数, 拦下, 首参类型}; 撞地/坠毁走这里, 不拦就一直坠毁
 		guardWake = function() if F.pguard then gAt = -1e9 end end
 		local gModule, gModuleTable
 		ownTbl[gHooks], ownTbl[gNotes], ownTbl[gSeen], ownTbl[gSeenP], ownTbl[gWrapped], ownTbl[gSeenK] = true, true, true, true, true, true
@@ -5501,8 +5502,43 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				pcall(function() if e.t[e.k] == e.h then e.t[e.k] = e.f end end)
 				if e.hk then pcall(hookfunction, e.f, e.o) end
 			end
-			table.clear(gHooks); table.clear(gWrapped); table.clear(gSeenK)
+			table.clear(gHooks); table.clear(gWrapped); table.clear(gSeenK); table.clear(wCnt); table.clear(wOrd)
 			gModule, gModuleTable = nil, nil
+		end
+		local function installWreck() -- 拦住「把自机变成残骸」的入口: 只在开着不损坏 + 在天上 + 首参属于自机/查不到归属时吞掉调用
+			local pb = RS:FindFirstChild("PlaneBuilder")
+			local ms = pb and pb:FindFirstChild("Wreck")
+			if not (ms and ms:IsA("ModuleScript")) then return 0, "RS.PlaneBuilder 里找不到 Wreck 模块" end
+			local okReq, M = pcall(require, ms)
+			if not okReq or type(M) ~= "table" then return 0, `require 不了 Wreck ({tostring(M)})` end
+			local hk, n = hookOK(), 0
+			for _, name in ipairs({ "Destroy", "Report", "Adrift", "new" }) do
+				local f = rawget(M, name)
+				if type(f) == "function" and not wCnt[name] then
+					local rec, orig = { 0, 0, "-" }, f
+					local h = function(...)
+						rec[1] += 1
+						local first = select(1, ...)
+						rec[3] = typeof(first)
+						if F.pguard and flying() and mine(first) then
+							rec[2] += 1
+							if rec[2] == 1 then gNote(`拦 Wreck.{name}({rec[3]}) -- 撞地/坠毁入口被吞掉`) end
+							return nil
+						end
+						return orig(...)
+					end
+					local entry = { t = M, k = name, f = f, h = h, n = "Wreck." .. name }
+					local okH, old = false, nil
+					if hk then okH, old = pcall(hookfunction, f, h) end
+					if okH and type(old) == "function" then
+						entry.o, entry.hk, orig = old, true, old
+					elseif not pcall(function() rawset(M, name, h) end) then
+						continue
+					end
+					wCnt[name] = rec; wOrd[#wOrd + 1] = name; gHooks[#gHooks + 1] = entry; n += 1
+				end
+			end
+			return n
 		end
 		local function install()
 			local ms = RS:FindFirstChild("Damage", true)
@@ -5515,6 +5551,8 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			table.clear(gSeen); table.clear(gSeenP); table.clear(gWrapped)
 			local okWrap, wrapErr = pcall(wrap, M, 1, hk, names)
 			if not okWrap then clearHooks(); return false, `Damage 包装失败: {tostring(wrapErr)}` end
+			local wn, werr = installWreck()
+			gNote(if wn > 0 then "Wreck 撞地拦截: " .. wn .. " 个入口 (" .. table.concat(wOrd, ", ") .. ")" else "Wreck 拦截没装上: " .. tostring(werr))
 			gModule, gModuleTable = ms, M
 			gNote(`{ms:GetFullName()}: {hk and "hookfunction + 表字段" or "只换表字段"}; {#gHooks} 个函数: {table.concat(names, ", "):sub(1, 300)}`)
 			pcall(function() -- 上值名字: 看它内部的状态叫什么 (有的环境没 debug.getupvalue)
@@ -5618,6 +5656,11 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			for i = 1, math.min(#gVerbOrd, 6) do local n = gVerbOrd[i]; parts[#parts + 1] = `{n}×{gVerb[n]}` end
 			L[#L + 1] = "  拦明细: " .. table.concat(parts, " ")
 		end
+			if #wOrd > 0 then
+				local wl = {}
+				for _, n in ipairs(wOrd) do wl[#wl + 1] = `{n}×{wCnt[n][1]}(拦 {wCnt[n][2]})` end
+				L[#L + 1] = "  Wreck 调用: " .. table.concat(wl, " ")
+			end
 			for i = 1, math.min(#gNotes, 40) do L[#L + 1] = "  " .. gNotes[i] end
 			table.clear(gNotes)
 		end
