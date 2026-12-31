@@ -1,3 +1,8 @@
+## 2026-12-31
+- **飞机诊断探针拆成显式安装器**：把 `fuelp`、`mods`、`crash`、`probe` 从 `src/features/plane.luau` 移到 `src/features/plane_probes.luau` 的 `installPlaneProbes(P)`，显式传入 `RS/ncAdd/feature/planes/liveT/get3`，manifest 排在调用方之前；原段 8148 B 逐字节移动，dump 键、日志格式和注册顺序不变。新增 `tools/tests/test_plane_probes.py` 守住依赖与顺序结构。
+- **死码扫描覆盖跨文件引用**：`tools/deadscan.py` 新增 `--manifest`，按 manifest 顺序把源文件作为一个 chunk 扫描并映回原文件；默认 bundle 和单文件模式不变。新增回归测试验证跨文件引用不误报，真实死局部仍被定位。
+- **构建与验证**：`selfblox.lua` 由 6262 行 / 356562 B 变为 6266 行 / 356838 B（`wc -l -c`），SHA-256 为 `ab1c482cb9685ac13c90fdb621423ce802c2f4f0b845ec9f3017c8e7fb8fa30d`；`build.py --check`、Luau 0.751 三档编译、默认与 manifest deadscan、固定 API Dump 扫描（0 个定义问题）和 Python 55 项测试通过。9 个现有 Luau runner 的退出码及标准化输出与改前相同：layout/moc/log/plane_log 通过，flight/fold_gesture/steer/weap/weapon_event 沿用既有失败。Delta 真机未验证；VERSION、标签和发布状态不变。
+
 ## 2026-12-30
 - **活表绑不上：搜索根本没启动；新增「后台绑活表」开关**：真机日志一直是 `活表=0 扫描 0`，因为找活表只在按住加速/减速/左右移/响应/翻滚时才会触发；现在多了 `后台绑活表`（默认关），打开后只要存档显示在空中就自动分帧找表，1–2 次存档内绑好；写入仍然只由按住类开关触发。验证：build 356,562 B / `04f6026c`；compilecheck 三档；deadscan 0；log/moc/plane_log/layout；unittest 51；flight 154/27（与基线逐条一致）＋新增 A26 通过。
 - **补满只认出一半油箱时提示重心会偏**：日志里脚本没写任何姿态字段（`写 姿0 坡0 角0`），但只钉上了机翼油箱 `wing:1`，机身 5 个 section 油箱一个没认出来，重量全堆在机翼上；主翼又在重心后面（`0.5838` vs `0.5`），这会让飞机更爱抬头。现在出现「有油箱没认出来」时补一条明确提示。验证：build 356,314 B / `8ff096f9`；compilecheck 三档；deadscan 0；flight 154/27（与基线逐条一致）。

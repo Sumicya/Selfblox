@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from tools.deadscan import scan_config_keys, scan_luau, source_views
+from tools.deadscan import scan_config_keys, scan_luau, scan_luau_group, source_views
 from tools.luau_lexer import tokenize
 
 
@@ -93,6 +93,26 @@ class DeadscanLexicalViewTests(unittest.TestCase):
         code, _ = source_views(source, tokenize(source))
         self.assertIn("SmoothPlastic", code)
         self.assertNotIn("fakeMember", code)
+
+    def test_group_scan_resolves_cross_file_locals(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            first = Path(tmp) / "first.luau"
+            second = Path(tmp) / "second.luau"
+            first.write_text("local shared = 1\n", encoding="utf-8")
+            second.write_text("print(shared)\n", encoding="utf-8")
+            dead, writes = scan_luau_group([first, second])
+        self.assertEqual(dead, [])
+        self.assertEqual(writes, [])
+
+    def test_group_scan_reports_real_dead_local_with_source_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            first = Path(tmp) / "first.luau"
+            second = Path(tmp) / "second.luau"
+            first.write_text("local shared = 1\n", encoding="utf-8")
+            second.write_text("local unused = 1\nprint(shared)\n", encoding="utf-8")
+            dead, writes = scan_luau_group([first, second])
+        self.assertEqual(dead, [(second, 1, "unused")])
+        self.assertEqual(writes, [])
 
 
 if __name__ == "__main__":

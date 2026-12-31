@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """死代码、死引用与盲区检查:
-1. Luau `local` 标识符在剔除注释与字符串字面量(含反引号插值外文本)的源码里出现 <= 1 次 = 疑似死码;
+1. Luau `local` 标识符在剔除注释与字符串字面量(含反引号插值外文本)的源码里出现 <= 1 次 = 疑似死码；`--manifest` 按 manifest 顺序将源文件作为一个 chunk 扫描；
 2. 校验 `save("k", ...)` 键均有对应的 `opt("k", ...)` 或 `num`/`key` 注册读取;
 3. 校验 `tools/*.py` 无未使用的 import;
 4. 校验 Markdown 文档中的相对本地链接(`死引用`)指向真实文件;
 5. 校验 `tools/blindspots.json` 三类盲区(`excluded`/`deferred`/`open_questions`)非空,
    每条含非空 `why`/`limit`, 且 `path` 真实存在于仓库内但不指向仓库根目录(`.`)。
-用法: python3 tools/deadscan.py [文件...]   (默认 selfblox.lua)
+用法: python3 tools/deadscan.py [--manifest] [文件...]   (默认 selfblox.lua；--manifest 按 src/manifest.json 拼接扫描)
 退出码: 0 干净, 1 有问题。
 """
 import ast
@@ -76,12 +76,12 @@ def scan_config_keys(tokens):
                 reads.add(first.value)
     return reads, saves
 
-def scan_luau(path: Path):
-    raw = path.read_text(encoding="utf-8")
+def _scan_luau_text(raw: str):
+    """Return (offset, line, name) diagnostics for one concatenated chunk."""
     try:
         tokens = tokenize(raw)
     except LexError as exc:
-        return [(exc.line, f"Luau 词法错误: {exc}")], []
+        return [(None, exc.line, f"Luau 词法错误: {exc}")], []
     src, _ = source_views(raw, tokens)
     counts = {}
     for m in IDENT.finditer(src):
@@ -94,10 +94,53 @@ def scan_luau(path: Path):
             key = (m.start(), name)
             if counts.get(name, 0) <= 1 and key not in seen:
                 seen.add(key)
-                dead.append((src[: m.start()].count("\n") + 1, name))
+                dead.append((m.start(), src[: m.start()].count("\n") + 1, name))
     reads, saves = scan_config_keys(tokens)
     write_only = sorted(saves - reads)
     return dead, write_only
+
+
+def scan_luau(path: Path):
+    dead, write_only = _scan_luau_text(path.read_text(encoding="utf-8"))
+    return [(line, name) for _, line, name in dead], write_only
+
+
+def _line_offset(raw: str, line: int) -> int:
+    if line <= 1:
+        return 0
+    offset = -1
+    for _ in range(line - 1):
+        offset = raw.find("\n", offset + 1)
+        if offset < 0:
+            return len(raw)
+    return offset + 1
+
+
+def scan_luau_group(paths):
+    """Scan ordered source files as the single chunk produced by build.py."""
+    paths = list(paths)
+    texts = [p.read_bytes().decode("utf-8") for p in paths]
+    raw = "".join(texts)
+    dead, write_only = _scan_luau_text(raw)
+    spans = []
+    start = 0
+    for path, text in zip(paths, texts):
+        spans.append((start, start + len(text), path))
+        start += len(text)
+
+    def locate(offset, line):
+        if offset is None:
+            offset = _line_offset(raw, line)
+        for span_start, span_end, path in spans:
+            if span_start <= offset < span_end or (offset == len(raw) and span_end == len(raw)):
+                return path, line - raw[:span_start].count("\n")
+        return paths[-1], line
+
+    mapped = []
+    for offset, line, name in dead:
+        path, local_line = locate(offset, line)
+        mapped.append((path, local_line, name))
+    return mapped, write_only
 
 
 def scan_py_imports(py_files):
@@ -180,19 +223,41 @@ def check_blindspots(path: Path, repo_root: Path):
 
 
 def main() -> int:
-    paths = [Path(p) for p in (sys.argv[1:] or ["selfblox.lua"])]
+    args = sys.argv[1:]
+    manifest_mode = args == ["--manifest"]
+    if "--manifest" in args and not manifest_mode:
+        print("用法: python3 tools/deadscan.py [--manifest] [文件...]", file=sys.stderr)
+        return 2
     bad = 0
-    for p in paths:
-        dead, write_only = scan_luau(p)
-        for line, name in dead:
+    if manifest_mode:
+        manifest_path = Path("src/manifest.json")
+        data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        paths = [Path(p) for p in data["sources"]]
+        dead, write_only = scan_luau_group(paths)
+        for p, line, name in dead:
             if name.startswith("Luau 词法错误: "):
                 print(f"{p}:{line}: {name}")
             else:
                 print(f"{p}:{line}: 疑似死码 local {name}")
             bad += 1
         for key in write_only:
-            print(f"{p}: 只写不读配置键 save(\"{key}\")")
+            print(f"{manifest_path}: 只写不读配置键 save(\"{key}\")")
             bad += 1
+        label = f"{len(paths)} manifest 源文件"
+    else:
+        paths = [Path(p) for p in (args or ["selfblox.lua"])]
+        for p in paths:
+            dead, write_only = scan_luau(p)
+            for line, name in dead:
+                if name.startswith("Luau 词法错误: "):
+                    print(f"{p}:{line}: {name}")
+                else:
+                    print(f"{p}:{line}: 疑似死码 local {name}")
+                bad += 1
+            for key in write_only:
+                print(f"{p}: 只写不读配置键 save(\"{key}\")")
+                bad += 1
+        label = f"{len(paths)} Luau 文件"
     for p, line, name in scan_py_imports(sorted(Path("tools").glob("*.py"))):
         print(f"{p}:{line}: 未使用 import {name}")
         bad += 1
@@ -202,7 +267,7 @@ def main() -> int:
     for err in check_blindspots(Path("tools/blindspots.json"), Path(".")):
         print(err)
         bad += 1
-    print(f"deadscan: {len(paths)} Luau 文件, 问题 {bad}")
+    print(f"deadscan: {label}, 问题 {bad}")
     return 1 if bad else 0
 
 

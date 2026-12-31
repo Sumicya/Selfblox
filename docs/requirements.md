@@ -1,3 +1,30 @@
+## 2026-12-31：飞机诊断探针按职责拆分
+
+### 问题边界与事实
+- 观测：`src/features/plane.luau` 的末段同时注册 Fuel 函数探针、PlaneBuilder 模块接口、触地/坠毁和真零件/状态表探针，与飞行增强、 Damage 保护混在同一文件；`src/manifest.json` 已支持确定性 ordered-byte-concatenation。
+- 目标：把这四个独立诊断入口抽成一个显式依赖的安装器，保持注册顺序、dump 键、日志格式和单文件一次 `loadstring`；不改飞行、武器、配置、 Damage 或日志行为。同时让 `deadscan.py --manifest` 按 manifest 拼接扫描全源码，单文件模式保持原行为。
+- 约束：当前分支 `arena/12de5141-selfblox`，基线 HEAD `e3791fcfedd200d5a7f83ca87877914d491b5518`；不新增运行时依赖、workflow、发布或部署，不改测试来消除既有失败。
+- 读证：`https://github.com/Sumicya/selfs/blob/e94c127aa4998bf86f96fc764eddb9f1e5e1d065/GLOBAL.md`；提交 `e94c127aa4998bf86f96fc764eddb9f1e5e1d065`；20014 B；已读全文（本地副本 SHA-256 `449a70e5bab7c67f1d85b1effbf5eb100e85c1c9eea1c769622d57270c48bfd0`）。
+- 基线读数（2026-12-31 13:57:43 +0800）：`selfblox.lua` 6262 行 / 356562 B，SHA-256 `04f6026c73564670d75e2033aacfcacb17fe33bf7e2ce3b43310bbee3d1dfd55`；`src/features/plane.luau` 2277 行 / 125835 B。
+
+### 四问
+一、顶尖实践还会补什么：诊断安装器应显式接收依赖，而不是继续捕获飞机页的大词法闭包；共享的 `planes`、`liveT` 和 `get3` 只传引用，不复制状态，注册顺序仍由调用点决定。
+二、应从哪份原始材料入手：`src/features/plane.luau` 的 `fuelp` / `mods` / `crash` / `probe` 段、`src/manifest.json`、现有 Luau runner 与 `tools/blindspots.json`；规范以上述读证为准。
+三、用什么方法和工具：新建 `src/features/plane_probes.luau` 的 `installPlaneProbes(P)`，把原段原样移动并只调整依赖别名，在原调用位置以显式表调用；manifest 按依赖先后加入，再由 `tools/build.py` 重建单文件。`deadscan.py` 增加 `--manifest` 模式，按同一顺序分析主代码并映回源文件。
+四、用什么外部指标证明结果正确：四类 dump 键及注册顺序不变；`build.py --check`、Luau `-O0/-O1/-O2`、deadscan、Python unittest 和现有 Luau 测试与基线逐项比较；改前改后用 `wc -l`、`wc -c` 和 `sha256sum` 复算。Delta 真机行为不在本轮宣称通过。
+
+### 验收判据
+- 新安装器只负责四类诊断注册，`plane.luau` 不再包含这四段实现；生成 bundle 与 manifest 字节一致，`deadscan.py --manifest` 覆盖全部 19 个运行时源文件。
+- 已通过的测试保持通过，原有失败测试只允许与改前基线相同，不新增失败；未运行的 Delta 验收继续记录为未验证。
+
+### 实施与验证记录
+- 观测：原探针段 8148 B 与新文件中的移动段逐字节相同；只新增安装器、显式依赖表和 manifest 顺序。`plane.luau` 的四类 dump 实现已移出，调用位置及 `fuelp → mods → crash → probe` 顺序不变。
+- 构建读数：改前 `selfblox.lua` 6262 行 / 356562 B，SHA-256 `04f6026c73564670d75e2033aacfcacb17fe33bf7e2ce3b43310bbee3d1dfd55`；改后 6266 行 / 356838 B，SHA-256 `ab1c482cb9685ac13c90fdb621423ce802c2f4f0b845ec9f3017c8e7fb8fa30d`。复算：`wc -l -c selfblox.lua && sha256sum selfblox.lua`。
+- 本地检查：`python3 tools/build.py --check`、Luau 0.751 `-O0/-O1/-O2`、默认 `deadscan` 和 `deadscan.py --manifest`（19 个源文件）、API Dump 扫描均通过；Python unittest 为 55 项通过。9 个现有 Luau runner 与改前退出码及标准化输出相同：layout/moc/log/plane_log 通过，flight/fold_gesture/steer/weap/weapon_event 沿用既有失败。
+- API 读证：`MaximumADHD/Roblox-Client-Tracker` 提交 `8e75c3d726b12912b6abf3334a4924d3c2537b2e` 的 `API-Dump.json`，8083914 B，SHA-256 `a54aff836124321fd6d4d5d8083a2113848e66b15c678eca0b0aa7a0a8b121b3`；`tools/apiscan.py selfblox.lua` 返回 0 个定义问题，未知类型人工列表保留为人工复核项。
+- 单独扫描 `src/features/plane_probes.luau` 会因跨文件引用把 `installPlaneProbes` 误报为疑似死码；`deadscan.py --manifest` 按真实拼接顺序扫描全源码为 0，单文件模式的该限制已写入 `tools/blindspots.json`。
+- 未验证：Delta 真机的 Fuel hook、crash namecall、mods require、真零件/状态表采样和完整功能行为；本轮不 bump VERSION、不打 tag、不出包、不发布。
+
 ## 2026-12-30（三）：无限油 / 高机动 / 飞机不损坏统一自动诊断
 
 ### 问题边界与四问

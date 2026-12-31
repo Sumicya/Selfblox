@@ -33,12 +33,17 @@
     {
       "path": "tools/apiscan.py",
       "why": "完整 apiscan.py 上次运行用的官方 API Dump 是 2026-12-01；2026-12-16 从 Roblox Client Tracker 提交 c35bde6d52887c25fa3f041d18dcf9dfb70428fe（提交说明 0.751.0.7511587，日期 2026-12-14）取到较新的 API-Dump.json。本轮只做 Enum / GetService / Instance.new / mk 类名子集核对：45 个枚举引用、10 个服务名、41 个 Instance.new/mk 类名引用均未发现缺项；完整 apiscan.py 尚未执行。 2026-12-18 对多变量声明与多目标重赋值采用保守 unknown 策略，避免把首个 RHS 类型复制给其他目标或沿用旧类型；新增两类回归用例。 2026-12-18 进一步识别重复 local 声明、函数参数、for 循环变量与局部 game 遮蔽；任何可能跨作用域混淆的名称全局禁用类型推断，并新增四项回归用例。 同时将 local function 与具名 function 声明加入名称遮蔽集合，新增两项回归用例。",
-      "limit": "这仍是保守名称级降级，不是完整 Luau parser / lexical scope tree；局部名称一旦重复会在整个文件禁用其推断，可能漏报。类型注解、复杂多目标赋值、闭包捕获及函数表达式等仍未逐作用域建模。需运行 tools/tests/test_apiscan.py 并使用与目标客户端匹配的官方 API Dump 执行完整扫描。"
+      "limit": "这仍是保守名称级降级，不是完整 Luau parser / lexical scope tree；局部名称一旦重复会在整个文件禁用其推断，可能漏报。类型注解、复杂多目标赋值、闭包捕获及函数表达式等仍未逐作用域建模。需运行 tools/tests/test_apiscan.py 并使用与目标客户端匹配的官方 API Dump 执行完整扫描。2026-12-31 已用 MaximumADHD/Roblox-Client-Tracker 提交 8e75c3d726b12912b6abf3334a4924d3c2537b2e 的 API-Dump.json（8083914 B）执行完整扫描，0 个定义问题；未知类型人工列表仍需逐项复核。"
     },
     {
       "path": "tools/log_test.lua",
       "why": "自测用的假环境：tools/run_log_test.py 直接加载 src/features/recorder.luau 的 installRecorder(C)，feature() 只收清单行，logFns 用记调用的桩代替，文件系统是内存表；不随产品分发。",
       "limit": "已增加新会话重置、精确文件名白名单、切片/备份清理、相似文件名保留及删除失败报告的内存文件系统行为用例；2026-12-25 新增 D1/D2 覆盖追加保留旧主日志/旧切片、切回覆盖后清理，并修正旧 C4 日期与武器探针标签。仍不验证 Delta 的真实 appendfile/listfiles/delfile 路径和权限。"
+    },
+    {
+      "path": "src/features/plane_probes.luau",
+      "why": "2026-12-31 将四类飞机诊断探针从 plane.luau 移入显式安装器；单独扫描该源文件时，跨文件调用的 installPlaneProbes 会被词法死码扫描误报，改用 deadscan.py --manifest 按 manifest 拼接扫描主代码。",
+      "limit": "结构测试只验证安装器依赖、四类 dump 顺序和 manifest 顺序，三档编译已通过；Fuel hookfunction、crash namecall、mods require、真零件/状态表采样及注册顺序仍需 Delta 真机验证，单文件模式仍保留跨文件误报，manifest 模式不覆盖这些运行期盲区。"
     }
   ],
   "deferred": [

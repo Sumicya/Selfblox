@@ -1,6 +1,6 @@
 # Selfblox 架构与验收基线
 
-状态：核心重构已落地；core 已按职责拆分（2026-12-21），拼接产物与拆分前字节一致；静态/编译/目标执行器验收仍需在可用工具链与 Delta 环境完成。当前工作分支：`main`（按用户明确授权继续）。产品约束：单文件 `selfblox.lua`、一次 `loadstring`；不新增运行时依赖、workflow、发布或部署。
+状态：core 与飞机诊断探针均已按职责拆分；拼接产物通过字节一致性检查和三档 Luau 编译。目标执行器验收仍在 Delta 环境完成。当前工作分支：`arena/12de5141-selfblox`。产品约束：单文件 `selfblox.lua`、一次 `loadstring`；不新增运行时依赖、workflow、发布或部署。
 
 ## 1. 交付与源码结构
 
@@ -14,9 +14,9 @@
   - `ui.luau`：主题、面板、控件与提示；
   - `registry.luau`：功能区表、`feature{}` 注册、运行态与失败回滚、控件种类 `KIND`；
   - `context.luau`：显式上下文 `C` 的组装。
-- `src/features/*.luau`：movement、gun、weapon_status、vehicles、drift、recorder、plane、plane_weapons、hud 安装模块。`plane_weapons.luau` 提供 `installPlaneWeapons(P)`，由 `plane.luau` 在飞机页注册完成后以显式依赖表 `P` 调用并接收 `weapStatus` 回调；飞行增强、燃油与 Damage 保护仍在 `plane.luau`，它们与飞机状态共享闭包。
+- `src/features/*.luau`：movement、gun、weapon_status、vehicles、drift、recorder、plane、plane_weapons、plane_probes、hud 安装模块。`plane_weapons.luau` 和 `plane_probes.luau` 提供显式依赖安装器，分别由 `plane.luau` 在原注册位置调用；诊断探针按 `fuelp`、`mods`、`crash`、`probe` 顺序注册，dump 键与日志格式不变。飞行增强、燃油与 Damage 保护仍在 `plane.luau`，它们与飞机状态共享闭包。
 - `src/startup/prelude.luau` / `finalize.luau`：模块选择、页面构建、调度、诊断、卸载。
-- 每个模块以 `installX(C)` 接收显式上下文；模块声明实际使用的依赖别名。上下文在 core 末尾组装，prelude 再写入 `C.wanted` 供 HUD 与 finalize 使用。没有强行把共享状态拆成大量小文件：plane 模块保留其紧密耦合的飞行状态、燃油和武器诊断逻辑。
+- 每个模块以 `installX(C)` 接收显式上下文；模块声明实际使用的依赖别名。上下文在 core 末尾组装，prelude 再写入 `C.wanted` 供 HUD 与 finalize 使用。没有强行把共享状态拆成大量小文件：plane 模块保留其紧密耦合的飞行状态、燃油与 Damage 保护；武器和四类诊断探针由独立安装器接收共享状态引用。
 
 ## 2. 核心运行时约定
 
@@ -44,7 +44,7 @@ tick 连接统一由 finalize 注册到 PreSimulation / PreRender，并归属功
 
 ## 3. 静态工具与测试边界
 
-`apiscan.py` 与 `deadscan.py` 共用 `tools/luau_lexer.py`，识别长注释/字符串、转义短字符串、Luau 反引号插值和 token 行列位置。API 扫描器是明确受限的语法分析，不宣称完整 Luau AST；无法可靠推断的动态表达式不得猜测。
+`apiscan.py` 与 `deadscan.py` 共用 `tools/luau_lexer.py`，识别长注释/字符串、转义短字符串、Luau 反引号插值和 token 行列位置。API 扫描器是明确受限的语法分析，不宣称完整 Luau AST；无法可靠推断的动态表达式不得猜测。`deadscan.py` 默认扫描生成 bundle；`--manifest` 按 `src/manifest.json` 顺序把源文件作为一个 chunk 扫描并映回原文件，避免跨文件共享局部被误报为死码。
 
 - `run_moc_test.py` 与 `run_log_test.py` 直接加载 movement / recorder 源模块的显式安装函数，不再从产品 bundle 按注释切片。
 - `run_plane_log_test.py` 从 `plane.luau` 提取 `logFmt` 段，验证自动日志差分（首次全量、不变为空、增/改/删、上限、转义），并静态检查 `planeLines`/`uiSummary`/`uiAimSummary` 已接入该段。
@@ -66,8 +66,8 @@ tick 连接统一由 finalize 注册到 PreSimulation / PreRender，并归属功
 4. 全量 API Dump 扫描、deadscan 与现有 movement / flight / weapon / log / steering 测试；
 5. Delta 真机检查重复加载、卸载、触屏释放、配置迁移、角色重生、载具切换、hook 链、飞机换机/保护/油量/武器行为。
 
-本轮可用环境无法克隆 GitHub 仓库，也没有 Luau 编译器，因此上述本地命令与真机项目不能在此标记通过。已完成的远端核验仅能证明 manifest 源文件与生成 bundle 字节一致。未验证项目必须继续留在 blindspots 记录中。
+2026-12-31 在临时 Luau 0.751 工具链下已通过 `build.py --check`、三档编译、默认 bundle 与 `deadscan.py --manifest`（19 个源文件）、API 扫描和 Python 55 项 unittest；9 个现有 Luau runner 的退出码及标准化输出与改前相同（其中 5 个既有失败未解决），Delta 真机验收未执行。
 
 ## 6. 回滚与分支策略
 
-后续按用户授权直接在现有 `main` 分支继续；不得擅自创建分支或切换到其他项目分支。不强推、不删分支、不发布、不打 tag、不部署。出现回归时按提交 revert；静态、编译、假环境和 Delta 真机验收未完成前，不宣称产品验收通过。
+本轮工作分支固定为 `arena/12de5141-selfblox`，不切换到其他项目分支。不强推、不删分支、不发布、不打 tag、不部署。出现回归时按提交 revert；静态、编译、假环境和 Delta 真机验收未完成前，不宣称产品验收通过。
