@@ -179,7 +179,7 @@ runtimeHooks.pageInfos = function() -- 各页运行态: 注册/成功/失败/控
 					local k = e.kind or "toggle"
 					if not runtime.failed and not NOUI[k] then controls += 1 end
 					if not runtime.failed then
-						if k == "toggle" then t[#t + 1] = `{e.label}={tostring(F[e.key])}`
+						if k == "toggle" then t[#t + 1] = `{e.label or e.key}={tostring(F[e.key])}`
 						elseif k == "num" then t[#t + 1] = `{e.key}={tostring(S[e.key])}`
 						elseif k == "cycle" then t[#t + 1] = `{e.key}={tostring(F[e.key])}` end
 					end
