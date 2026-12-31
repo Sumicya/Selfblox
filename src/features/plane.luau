@@ -1968,6 +1968,18 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 					if inSpin then inSpin = false; L[#L + 1] = "  !! 退出尾旋" end
 				end
 				L[#L + 1] = `  存档: clock={string.format("%.1f", c.clock)} airborne={tostring(c.airborne)} throttle={tostring(c.throttle)} 速={string.format("%.1f", math.sqrt(c.vx * c.vx + c.vy * c.vy + c.vz * c.vz))} 坡度={string.format("%.1f", math.deg(gb))}° 俯仰={string.format("%.1f", math.deg(gp))}° 角速=({string.format("%.3f", c.wx)},{string.format("%.3f", c.wy)},{string.format("%.3f", c.wz)}) levels={fmt(c.levels)} 本段峰值 速={string.format("%.0f", peakS)} 角速={string.format("%.2f", peakW)}`
+				if F.pfuel then -- 每秒读一次 RCS 系统自己的量: 补满如果连 RCS 一起补上, 这个数就不该掉; 掉了说明 RCS 不在被钉的油箱里
+					local okr, em = pcall(function()
+						local pb = game:GetService("ReplicatedStorage"):FindFirstChild("PlaneBuilder")
+						local fm = pb and pb:FindFirstChild("Fuel")
+						local M = fm and require(fm)
+						if type(M) ~= "table" then L[#L + 1] = "  RCS 液位: 拿不到 Fuel 模块"; return end
+						local ok1, v1 = pcall(M.holds, "RCS", 1)
+						local ok2, v2 = pcall(M.holds, "rcsFuel", 1)
+						L[#L + 1] = `  RCS 液位: holds(RCS)={ok1 and tostring(v1) or "err"} holds(rcsFuel)={ok2 and tostring(v2) or "err"}`
+					end)
+					if not okr then L[#L + 1] = "  RCS 液位: 失败 " .. tostring(em) end
+				end
 				if not dumpedFields then -- 换机后第一次: 把存档顶层字段和每张油箱表的键全列出来
 					dumpedFields = true
 					local ks = {}
