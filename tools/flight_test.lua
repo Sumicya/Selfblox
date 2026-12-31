@@ -592,7 +592,7 @@ do
         local Cq = newCase({ cam = true })
         Cq.save()
         local _, LF = Cq.stat()
-        check("A27 换机后第一次存档把字段全列出来 (找 RCS 这类没钉上的资源)", C.hasIn(LF, "存档字段 (") and C.hasIn(LF, "油箱字段:"), "无字段行")
+        check("A27 换机后第一次存档把字段全列出来 (找 RCS 这类没钉上的资源)", C.hasIn(LF, "存档字段 (") and C.hasIn(LF, "油箱字段:") and C.hasIn(LF, "RCS 探针:"), "无字段行")
 
 	-- 活表 (加速 / 横移 / 翻滚要用的镜像表) 还得整遍扫 GC: 按了飞行按钮才扫
 	local Ca = newCase({ cam = true })

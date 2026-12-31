@@ -1922,6 +1922,24 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 					end
 					table.sort(tk)
 					if #tk > 0 then L[#L + 1] = `  油箱字段: {table.concat(tk, " ")}` end
+					local okRcs, errRcs = pcall(function() -- RCS 是独立资源 (HUD: "175 L of RCS fuel"): 用 Fuel 模块问一次它叫什么、怎么算
+						local pb = game:GetService("ReplicatedStorage"):FindFirstChild("PlaneBuilder")
+						local fm = pb and pb:FindFirstChild("Fuel")
+						local okReq, mod = pcall(require, fm)
+						if not okReq or type(mod) ~= "table" then L[#L + 1] = `  RCS 探针: Fuel 取不到 ({tostring(fm)})`; return end
+						local out = {}
+						for _, nm in ipairs({ "rcs", "RCS", "mono", "rcsFuel", "propellant", "oxidiser" }) do
+							for _, fn in ipairs({ "contents", "capacity", "holds", "systems", "usable", "litres" }) do
+								local f = rawget(mod, fn)
+								if type(f) == "function" then
+									local okc, r1, r2 = pcall(f, nm, 1)
+									out[#out + 1] = `{fn}({nm})=` .. (okc and (tostring(r1) .. (r2 ~= nil and ("/" .. tostring(r2)) or "")) or ("err:" .. tostring(r1))):sub(1, 48)
+								end
+							end
+						end
+						for i = 1, #out, 3 do L[#L + 1] = "  RCS 探针: " .. table.concat(out, " ", i, math.min(i + 2, #out)) end
+					end)
+					if not okRcs then L[#L + 1] = "  RCS 探针: 失败 " .. tostring(errRcs) end
 				end
 				local n = 0
 				for k, t in pairs(c.tanks) do
