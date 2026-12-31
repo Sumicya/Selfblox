@@ -1867,23 +1867,7 @@ local function installVehicles(C) -- ═════════ 车: 载具 (�
 		end
 		return L
 	end
-	local function seatInfo(s)
-		if not s then return " 没坐(准星锁定)"
-		elseif s:IsA("VehicleSeat") then return string.format(" 座=%s 油门=%.2f 方向=%.2f", s.Name, nn(s.Throttle), nn(s.Steer))
-		else return ` 座={s.Name}(普通座, 无油门/方向)` end
-	end
-	local function holdInfo() return ((if F.accel then " 按加速" else "")) .. ((if F.decel then " 按减速" else "")) .. ((if F.cup then " 按升" else "")) .. ((if F.cdown then " 按降" else "")) end
-	local function carInfo()
-		local p, s = part()
-		if p and vf then
-			return string.format("抓地=%s/转向=%s/过弯上限=%s 部件=%s%s 推力=%.0f(%.1f/kg) 质量=%.0f 速度=%.0f%s 定速=%s@%.0f 飞车=%s 穿墙=%s 全穿=%s 急刹=%s%s",
-				S.grip, S.turn, S.turncap, p:GetFullName(), seatInfo(s), vf.Force.Magnitude, vf.Force.Magnitude / math.max(p.AssemblyMass, 1), p.AssemblyMass,
-				p.AssemblyLinearVelocity.Magnitude, (if p.Anchored then " 锚定(引擎不让推)" else ""), tostring(F.cruise), target, tostring(F.cfly), tostring(F.carclip), tostring((F.carclip and F.clipmode == "all")), tostring(F.brake), holdInfo())
-		end
-		return `抓地={S.grip}/转向={S.turn}/过弯上限={S.turncap} 部件=-{seatInfo(nil)} 定速={tostring(F.cruise)}@{math.floor(target)} 飞车={tostring(F.cfly)} 穿墙={tostring(F.carclip)} 全穿={tostring((F.carclip and F.clipmode == "all"))} 急刹={tostring(F.brake)}{holdInfo()}`
-	end
-	local function carStop() brakeArmed = false; detach(); reclip(); dropLamps(); restorePatches(seatPatches); curSeat = nil; horn(false) end
-	feature{ kind = "page", id = "sibs", tab = "车", info = carInfo }
+	feature{ kind = "page", id = "sibs", tab = "车" }
 	feature{ group = "驾驶",  kind = "num", layout = "pair", w = 0.5, key = "acc", def = 500, label = "加速" }
 	feature{ group = "驾驶",  kind = "num", layout = "pair", w = 0.5, key = "carfly", def = 60, label = "飞速" }
 	feature{ group = "驾驶",  kind = "num", layout = "pair", w = 0.5, key = "grip", def = 5, label = "抓地" }
@@ -2189,12 +2173,10 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 		end
 		if not writeLog(txt, false) then say("log_status", "写盘失败 (缺 writefile/appendfile)"); return end
 		count += 1
-		local lim = if cap > 0 then `{math.floor(cap / 1024)}KB` else "不限"
-		local sl = if sliceIdx > 0 then `已切{sliceIdx}片 · ` else ""
-		say("log_status", `#{count} · {math.floor(written / 1024)}KB / {lim} · {sl}{(if F.logdetail then "明细" else "简略")} · {cleanupStatus}`)
+		say("log_status", `{math.floor(written / 1024)}KB`)
 	end
 	feature{ kind = "page", id = "log", tab = "志" }
-	feature{ group = "录制",  kind = "text", key = "log_status", label = "开录制持续写日志 · 24MB自动切片" }
+	feature{ group = "录制",  kind = "text", key = "log_status", label = "日志" }
 	-- 145: 报告只留这一个按钮 (原来三个按钮都调同一个 dumpNow: 写 selfblox_dump.txt + 复制剪贴板)
 	-- 146: 不再先 logFns.scan(): 飞机那段出报告时自己会扫一遍 (planeLines), 原来按一下扫两遍
 	-- 151 抓参数: 把最新 Design JSON(游戏真正发给服务器的页面参数)梳成名 = 值写进日志 —— 截图读数不可信, 以后都以这份为准
@@ -2276,16 +2258,16 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 		writeLog(`\n── 页面参数(自动) {os.date("%Y-%m-%d ")}{clock(true)} {what} ──\n` .. (#diff > 0 and (table.concat(diff, "\n") .. "\n") or "") .. table.concat(lines, "\n") .. "\n" .. js, false)
 	end
 	-- 157: 「抓参数」按钮去掉了 (153 起自动抓, 主人原话「不用按按钮」); 要全量+原始 JSON 就翻日志里的「页面参数(自动)」段
-	feature{ group = "录制",  kind = "num", key = "logint", def = 2, label = "间隔s" }
-	feature{ group = "录制",  key = "rec", save = "rec", label = "录制", set = function(v) if v then inited = false; count, written, sliceIdx = 0, 0, 0; cleanupStatus = "新会话待启动" end end, loop = logTick, every = function() return math.max(0.2, nn(S.logint)) end,
+	feature{ group = "录制", hidden = true, kind = "num", key = "logint", def = 2, label = "间隔s" }
+	feature{ group = "录制", hidden = true, key = "rec", def = true, label = "录制", set = function(v) if v then inited = false; count, written, sliceIdx = 0, 0, 0; cleanupStatus = "新会话待启动" end end, loop = logTick, every = function() return math.max(0.2, nn(S.logint)) end,
 		onerr = function(err) say("log_status", `记录出错 (下一轮再试): {tostring(err)}`) end }
-	feature{ group = "录制",  key = "logdetail", save = "logdetail", label = "录明细", set = function(v) if v then table.clear(lastDump) end end }
-	feature{ group = "录制",  key = "logslice", save = "logslice", def = true, label = "25MB切片" }
-	feature{ group = "录制",  kind = "cycle", key = "logwrite", save = "logwrite", def = "overwrite", label = "日志写入",
+	feature{ group = "录制", hidden = true, key = "logdetail", save = "logdetail", label = "录明细", set = function(v) if v then table.clear(lastDump) end end }
+	feature{ group = "录制", hidden = true, key = "logslice", save = "logslice", def = true, label = "25MB切片" }
+	feature{ group = "录制", hidden = true, kind = "cycle", key = "logwrite", save = "logwrite", def = "overwrite", label = "日志写入",
 		cycle = { "overwrite", "append" }, text = { overwrite = "写入 覆盖", append = "写入 追加" },
 		set = function(v) inited = false; count, written, sliceIdx = 0, 0, 0; if v == "append" then cleanupStatus = "追加模式待启动" else cleanupStatus = "覆盖模式待启动" end end }
 	-- 录制相关的控件全在这一页: 下面这些原来在 机 / 枪 页, 函数还在各自的块里, 通过 logFns 调
-	feature{ group = "录制",  key = "wdiag", label = "武器探针", set = function(v) if not logFns.setWdiag then return false end; return logFns.setWdiag(v) end }
+	feature{ group = "录制", hidden = true, key = "wdiag", label = "武器探针", set = function(v) if not logFns.setWdiag then return false end; return logFns.setWdiag(v) end }
 end
 installRecorder(C)
 

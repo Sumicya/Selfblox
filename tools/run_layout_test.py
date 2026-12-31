@@ -129,9 +129,9 @@ local tabs=instance("Frame",{},body)
 local ownTbl=setmetatable({}, {__mode="k"})
 local NOUI={tick=true,dump=true}
 local found={}
-local KIND=setmetatable({}, {__index=function()
+local KIND=setmetatable({}, {__index=function(_,k)
  return function(e,p,w)
-  if e.key then
+  if e.key and not NOUI[k] then
    local ctl=instance("TextButton",{Size=UDim2.new(w or 1,0,1,0)},p)
    found[e.key..":"..(e.kind or "toggle")]={p,w,e._order,e.layout}
    return ctl
@@ -175,8 +175,8 @@ for _,key in ipairs({"pmaneuver:toggle","oil:cycle","pguard:toggle"}) do
 end
 assert(found["pmYawL:hold"]==nil and found["pmPitchUp:hold"]==nil and found["pmanrate:num"]==nil)
 assert(found["carmode:cycle"] and found["oil:cycle"])
-local lw = assert(found["logwrite:cycle"], "logwrite cycle")
-assert(lw[2] == 1/3, "logwrite standard 1/3 row")
+assert(not found["logwrite:cycle"] and not found["logint:num"] and not found["logdetail:toggle"] and not found["logslice:toggle"] and not found["wdiag:toggle"], "志页控件全隐藏")
+assert(found["log_status:text"], "志页只留 KB 状态行")
 assert(not found["clipmode:cycle"] and not found["carclip:toggle"])
 assert(pages.gun and not pages.aim and not pages.grab and not pages.hud and #FAILED==0)
 assert(pages.gun.Parent==scroll)

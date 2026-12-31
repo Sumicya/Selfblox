@@ -191,12 +191,10 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 		end
 		if not writeLog(txt, false) then say("log_status", "写盘失败 (缺 writefile/appendfile)"); return end
 		count += 1
-		local lim = if cap > 0 then `{math.floor(cap / 1024)}KB` else "不限"
-		local sl = if sliceIdx > 0 then `已切{sliceIdx}片 · ` else ""
-		say("log_status", `#{count} · {math.floor(written / 1024)}KB / {lim} · {sl}{(if F.logdetail then "明细" else "简略")} · {cleanupStatus}`)
+		say("log_status", `{math.floor(written / 1024)}KB`)
 	end
 	feature{ kind = "page", id = "log", tab = "志" }
-	feature{ group = "录制",  kind = "text", key = "log_status", label = "开录制持续写日志 · 24MB自动切片" }
+	feature{ group = "录制",  kind = "text", key = "log_status", label = "日志" }
 	-- 145: 报告只留这一个按钮 (原来三个按钮都调同一个 dumpNow: 写 selfblox_dump.txt + 复制剪贴板)
 	-- 146: 不再先 logFns.scan(): 飞机那段出报告时自己会扫一遍 (planeLines), 原来按一下扫两遍
 	-- 151 抓参数: 把最新 Design JSON(游戏真正发给服务器的页面参数)梳成名 = 值写进日志 —— 截图读数不可信, 以后都以这份为准
@@ -278,16 +276,16 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 		writeLog(`\n── 页面参数(自动) {os.date("%Y-%m-%d ")}{clock(true)} {what} ──\n` .. (#diff > 0 and (table.concat(diff, "\n") .. "\n") or "") .. table.concat(lines, "\n") .. "\n" .. js, false)
 	end
 	-- 157: 「抓参数」按钮去掉了 (153 起自动抓, 主人原话「不用按按钮」); 要全量+原始 JSON 就翻日志里的「页面参数(自动)」段
-	feature{ group = "录制",  kind = "num", key = "logint", def = 2, label = "间隔s" }
-	feature{ group = "录制",  key = "rec", save = "rec", label = "录制", set = function(v) if v then inited = false; count, written, sliceIdx = 0, 0, 0; cleanupStatus = "新会话待启动" end end, loop = logTick, every = function() return math.max(0.2, nn(S.logint)) end,
+	feature{ group = "录制", hidden = true, kind = "num", key = "logint", def = 2, label = "间隔s" }
+	feature{ group = "录制", hidden = true, key = "rec", def = true, label = "录制", set = function(v) if v then inited = false; count, written, sliceIdx = 0, 0, 0; cleanupStatus = "新会话待启动" end end, loop = logTick, every = function() return math.max(0.2, nn(S.logint)) end,
 		onerr = function(err) say("log_status", `记录出错 (下一轮再试): {tostring(err)}`) end }
-	feature{ group = "录制",  key = "logdetail", save = "logdetail", label = "录明细", set = function(v) if v then table.clear(lastDump) end end }
-	feature{ group = "录制",  key = "logslice", save = "logslice", def = true, label = "25MB切片" }
-	feature{ group = "录制",  kind = "cycle", key = "logwrite", save = "logwrite", def = "overwrite", label = "日志写入",
+	feature{ group = "录制", hidden = true, key = "logdetail", save = "logdetail", label = "录明细", set = function(v) if v then table.clear(lastDump) end end }
+	feature{ group = "录制", hidden = true, key = "logslice", save = "logslice", def = true, label = "25MB切片" }
+	feature{ group = "录制", hidden = true, kind = "cycle", key = "logwrite", save = "logwrite", def = "overwrite", label = "日志写入",
 		cycle = { "overwrite", "append" }, text = { overwrite = "写入 覆盖", append = "写入 追加" },
 		set = function(v) inited = false; count, written, sliceIdx = 0, 0, 0; if v == "append" then cleanupStatus = "追加模式待启动" else cleanupStatus = "覆盖模式待启动" end end }
 	-- 录制相关的控件全在这一页: 下面这些原来在 机 / 枪 页, 函数还在各自的块里, 通过 logFns 调
-	feature{ group = "录制",  key = "wdiag", label = "武器探针", set = function(v) if not logFns.setWdiag then return false end; return logFns.setWdiag(v) end }
+	feature{ group = "录制", hidden = true, key = "wdiag", label = "武器探针", set = function(v) if not logFns.setWdiag then return false end; return logFns.setWdiag(v) end }
 end
 installRecorder(C)
 

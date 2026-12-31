@@ -150,21 +150,21 @@ end
 print("── C 录制: 开关原样, logTick 照常写盘")
 do
 	local rec, ld, ls = feat("录制"), feat("录明细"), feat("25MB切片")
-	check("C1 录制: 存盘键 rec, every = max(0.2, 间隔)", rec.save == "rec" and rec.every() == 0.2, rec.every())
+	check("C1 录制: 志页不再露控件 (hidden), 默认就开着, every = max(0.2, 间隔)", rec.hidden == true and rec.def == true and rec.every() == 0.2, rec.every())
 	S.logint = 7; check("C2 录制: 间隔 7 秒时 every = 7", rec.every() == 7)
-	check("C3 录明细 / 25MB切片: 存盘键, 25MB切片默认开且半行并排", ld.save == "logdetail" and ls.save == "logslice" and ls.def == true and ls.w == nil)
+	check("C3 录明细 / 25MB切片: 存盘键还在, 但志页不再露控件 (hidden), 25MB切片默认开", ld.save == "logdetail" and ls.save == "logslice" and ls.def == true and ld.hidden == true and ls.hidden == true)
 	take()
 	rec.loop()
 	local txt = files["Selfblox_log.txt"] or ""
 	check("C4 第一轮: 写进日志文件 (启动头 + 轮次 + 配置 + 各页状态)", has(txt, "---- Selfblox 26.12.16.1.168 2026-12-05 12:00:00 ----") and has(txt, "[12:00:00] #0") and has(txt, '配置 {"rec":true}') and has(txt, "moc 速度=false") and has(txt, "plane 飞机=1"), txt:sub(1, 200))
-	check("C5 第一轮: 状态行 #1 · 明细关", has(said.log_status or "", "#1 · ") and has(said.log_status or "", "简略"), said.log_status)
+	check("C5 第一轮: 状态行只报大小 (KB)", (said.log_status or ""):match("^%d+KB$") ~= nil, said.log_status)
 	check("C6 录明细关着: dump 不进日志", not has(txt, "-- plane dump"))
 	F.logdetail = true
 	ld.set(true)
 	rec.loop()
 	txt = files["Selfblox_log.txt"] or ""
 	check("C7 录明细开: 第二轮把 plane dump 记进去", has(txt, "[12:00:00] #1") and has(txt, "-- plane dump") and has(txt, "  飞机=1") and has(txt, "  钉 1"), txt:sub(-200))
-	check("C8 第二轮: 状态行 #2 · 明细", has(said.log_status or "", "#2 · ") and has(said.log_status or "", "明细"), said.log_status)
+	check("C8 第二轮: 状态行还是只报大小 (KB)", (said.log_status or ""):match("^%d+KB$") ~= nil, said.log_status)
 	check("C9 页面状态不变: 第二轮不重复写页面快照", countOf(txt, "moc 速度=false") == 1 and countOf(txt, "plane 飞机=1") == 1)
 	take()
 	rec.loop()
@@ -181,12 +181,12 @@ do
 	F.rec = false; rec.set(false)
 	F.rec = true; rec.set(true); rec.loop()
 	txt = files["Selfblox_log.txt"] or ""
-	check("C13 再次开启录制: 重新建立会话并清掉上次切片", has(txt, "---- Selfblox") and not has(txt, "OLD_NEXT_SESSION") and files["Selfblox_log_001.txt"] == nil and has(said.log_status or "", "旧日志清理"), said.log_status)
+	check("C13 再次开启录制: 重新建立会话并清掉上次切片", has(txt, "---- Selfblox") and not has(txt, "OLD_NEXT_SESSION") and files["Selfblox_log_001.txt"] == nil and has(txt, "旧日志"), said.log_status)
 	files["Selfblox_log_002.txt"] = "KEEP_ON_DELETE_FAILURE"
 	failDelete["Selfblox_log_002.txt"] = true
 	F.rec = false; rec.set(false)
 	F.rec = true; rec.set(true); rec.loop()
-	check("C14 删除失败: 旧文件保留且状态明确报告失败", files["Selfblox_log_002.txt"] == "KEEP_ON_DELETE_FAILURE" and has(said.log_status or "", "失败 1"), said.log_status)
+	check("C14 删除失败: 旧文件保留, 失败原因写进日志文件 (状态行只报 KB)", files["Selfblox_log_002.txt"] == "KEEP_ON_DELETE_FAILURE" and has(files["Selfblox_log.txt"] or "", "失败 1"), said.log_status)
 	F.logdetail = false; S.logint = 0.05 -- C2 把间隔改成 7 秒, 这里恢复成 0.05 才能验证 1 秒下限
 	local base = countOf(txt, "-- plane 探针")
 	F.pfuel = true; simClock = 1.1; dumpSig = "sig3"; planeBody = { "飞机=1", "钉 1", "油箱钉 1" }; rec.loop()
@@ -215,7 +215,7 @@ do
 	files["Selfblox_log_prev.txt"] = "OLD_PREV_APPEND"
 	F.logwrite = "append"; F.rec = false; rec.set(false); F.rec = true; rec.set(true); rec.loop()
 	local txt = files["Selfblox_log.txt"] or ""
-	check("D1 追加: 新会话头接在旧主日志后面, 不清旧切片/备份", has(txt, "OLD_MAIN_APPEND") and has(txt, "---- Selfblox 26.12.16.1.168") and files["Selfblox_log_001.txt"] == "OLD_SLICE_APPEND" and files["Selfblox_log_prev.txt"] == "OLD_PREV_APPEND" and has(said.log_status or "", "追加"), (said.log_status or "") .. " | " .. txt:sub(1, 120))
+	check("D1 追加: 新会话头接在旧主日志后面, 不清旧切片/备份", has(txt, "OLD_MAIN_APPEND") and has(txt, "---- Selfblox 26.12.16.1.168") and files["Selfblox_log_001.txt"] == "OLD_SLICE_APPEND" and files["Selfblox_log_prev.txt"] == "OLD_PREV_APPEND" and has(txt, "追加模式"), (said.log_status or "") .. " | " .. txt:sub(1, 120))
 	F.logwrite = "overwrite"; lw.set("overwrite"); rec.loop()
 	txt = files["Selfblox_log.txt"] or ""
 	check("D2 覆盖: 旧主日志消失, 旧切片/备份按现有清理规则删除", not has(txt, "OLD_MAIN_APPEND") and files["Selfblox_log_001.txt"] == nil and files["Selfblox_log_prev.txt"] == nil and has(txt, "---- Selfblox 26.12.16.1.168"), txt:sub(1, 120))

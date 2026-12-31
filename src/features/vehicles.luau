@@ -414,23 +414,7 @@ local function installVehicles(C) -- ═════════ 车: 载具 (�
 		end
 		return L
 	end
-	local function seatInfo(s)
-		if not s then return " 没坐(准星锁定)"
-		elseif s:IsA("VehicleSeat") then return string.format(" 座=%s 油门=%.2f 方向=%.2f", s.Name, nn(s.Throttle), nn(s.Steer))
-		else return ` 座={s.Name}(普通座, 无油门/方向)` end
-	end
-	local function holdInfo() return ((if F.accel then " 按加速" else "")) .. ((if F.decel then " 按减速" else "")) .. ((if F.cup then " 按升" else "")) .. ((if F.cdown then " 按降" else "")) end
-	local function carInfo()
-		local p, s = part()
-		if p and vf then
-			return string.format("抓地=%s/转向=%s/过弯上限=%s 部件=%s%s 推力=%.0f(%.1f/kg) 质量=%.0f 速度=%.0f%s 定速=%s@%.0f 飞车=%s 穿墙=%s 全穿=%s 急刹=%s%s",
-				S.grip, S.turn, S.turncap, p:GetFullName(), seatInfo(s), vf.Force.Magnitude, vf.Force.Magnitude / math.max(p.AssemblyMass, 1), p.AssemblyMass,
-				p.AssemblyLinearVelocity.Magnitude, (if p.Anchored then " 锚定(引擎不让推)" else ""), tostring(F.cruise), target, tostring(F.cfly), tostring(F.carclip), tostring((F.carclip and F.clipmode == "all")), tostring(F.brake), holdInfo())
-		end
-		return `抓地={S.grip}/转向={S.turn}/过弯上限={S.turncap} 部件=-{seatInfo(nil)} 定速={tostring(F.cruise)}@{math.floor(target)} 飞车={tostring(F.cfly)} 穿墙={tostring(F.carclip)} 全穿={tostring((F.carclip and F.clipmode == "all"))} 急刹={tostring(F.brake)}{holdInfo()}`
-	end
-	local function carStop() brakeArmed = false; detach(); reclip(); dropLamps(); restorePatches(seatPatches); curSeat = nil; horn(false) end
-	feature{ kind = "page", id = "sibs", tab = "车", info = carInfo }
+	feature{ kind = "page", id = "sibs", tab = "车" }
 	feature{ group = "驾驶",  kind = "num", layout = "pair", w = 0.5, key = "acc", def = 500, label = "加速" }
 	feature{ group = "驾驶",  kind = "num", layout = "pair", w = 0.5, key = "carfly", def = 60, label = "飞速" }
 	feature{ group = "驾驶",  kind = "num", layout = "pair", w = 0.5, key = "grip", def = 5, label = "抓地" }
