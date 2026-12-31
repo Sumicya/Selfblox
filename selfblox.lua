@@ -2259,7 +2259,7 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 	end
 	-- 157: 「抓参数」按钮去掉了 (153 起自动抓, 主人原话「不用按按钮」); 要全量+原始 JSON 就翻日志里的「页面参数(自动)」段
 	feature{ group = "录制", hidden = true, kind = "num", key = "logint", def = 2, label = "间隔s" }
-	feature{ group = "录制", hidden = true, key = "rec", def = true, label = "录制", set = function(v) if v then inited = false; count, written, sliceIdx = 0, 0, 0; cleanupStatus = "新会话待启动" end end, loop = logTick, every = function() return math.max(0.2, nn(S.logint)) end,
+	feature{ group = "录制", key = "rec", save = "rec", def = true, label = "录制", set = function(v) if v then inited = false; count, written, sliceIdx = 0, 0, 0; cleanupStatus = "新会话待启动" end end, loop = logTick, every = function() return math.max(0.2, nn(S.logint)) end,
 		onerr = function(err) say("log_status", `记录出错 (下一轮再试): {tostring(err)}`) end }
 	feature{ group = "录制", hidden = true, key = "logdetail", save = "logdetail", label = "录明细", set = function(v) if v then table.clear(lastDump) end end }
 	feature{ group = "录制", hidden = true, key = "logslice", save = "logslice", def = true, label = "25MB切片" }

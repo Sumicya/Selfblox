@@ -150,7 +150,7 @@ end
 print("── C 录制: 开关原样, logTick 照常写盘")
 do
 	local rec, ld, ls = feat("录制"), feat("录明细"), feat("25MB切片")
-	check("C1 录制: 志页不再露控件 (hidden), 默认就开着, every = max(0.2, 间隔)", rec.hidden == true and rec.def == true and rec.every() == 0.2, rec.every())
+	check("C1 录制: 志页只留 KB 行和这个按钮, 默认就开着, every = max(0.2, 间隔)", rec.hidden == nil and rec.save == "rec" and rec.def == true and rec.every() == 0.2, rec.every())
 	S.logint = 7; check("C2 录制: 间隔 7 秒时 every = 7", rec.every() == 7)
 	check("C3 录明细 / 25MB切片: 存盘键还在, 但志页不再露控件 (hidden), 25MB切片默认开", ld.save == "logdetail" and ls.save == "logslice" and ls.def == true and ld.hidden == true and ls.hidden == true)
 	take()
