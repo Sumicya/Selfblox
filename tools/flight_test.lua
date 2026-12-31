@@ -596,6 +596,16 @@ do
 check("A28 不损坏接了撞地入口: Wreck.Destroy/Report/Adrift/new 都包上, 只在开着+在天上+自机时吞掉", FLIGHT:find("local function installWreck()", 1, true) ~= nil and FLIGHT:find("Wreck 撞地拦截", 1, true) ~= nil and FLIGHT:find("local okRcs, errRcs = pcall", 1, true) ~= nil and FLIGHT:find("table.clear(wCnt); table.clear(wOrd)", 1, true) ~= nil, "Wreck 接线不全")
 check("A29 无限油: 一颗钉都没有时扫描加码 (步子×8 / 预算×8) + 0.25 秒重试 + 拒绝样本带数值", FLIGHT:find("if #fuel == 0 then step, budget = TANK_STEP * 8, TANK_BUDGET * 8 end", 1, true) ~= nil and FLIGHT:find("wait = 0.25", 1, true) ~= nil and FLIGHT:find("local rejEx", 1, true) ~= nil and FLIGHT:find("if c >= step or", 1, true) ~= nil, "加速/样本没接上")
 check("A30 无限油: 一颗钉都没有时按登记关系认领 (不校验油量), 有钉子时不走这条路", FLIGHT:find("local function regClaim(name)", 1, true) ~= nil and FLIGHT:find("if not key and #fuel == 0 then", 1, true) ~= nil and FLIGHT:find("按登记认领", 1, true) ~= nil, "登记认领没接上")
+do
+	local Cg = newCase({ throttle = 0 })
+	Cg.setToggle("pfuel", true)
+	Cg.save(); Cg.run(2)
+	local capG = Cg.W.tanks["wing:1"].liquidCapacity
+	local stG = Cg.W.saveState()
+	stG.tanks["wing:1"][1] = capG * 0.5
+	Cg.invoke("flight", "save", { state = stG, plane = "Trainer copy 2", slot = 12 })
+	check("A31 存档表直接加油: 钩子把要发出去的 state.tanks 抬到容量", math.abs(stG.tanks["wing:1"][1] - capG) <= 1e-6, `{stG.tanks["wing:1"][1]} vs {capG}`)
+end
 
 	-- 活表 (加速 / 横移 / 翻滚要用的镜像表) 还得整遍扫 GC: 按了飞行按钮才扫
 	local Ca = newCase({ cam = true })

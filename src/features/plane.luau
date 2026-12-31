@@ -346,6 +346,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	local heldMeta = setmetatable({}, { __mode = "k" }) -- 只撤销仍由本模块持有的元表, 不覆盖游戏后续安装的元表
 	local holdDenied = 0 -- 不扣: 游戏往小里写被挡下的次数 (真机日志里 >0 才证明接管真的在拦)
 	local TANK_STEP, TANK_BUDGET, TANK_EVERY, TANK_RETRY, TANK_RETRY_MAX = 4096, 0.001, 180, 15, 120 -- GC 候选扫描每帧最多约 1ms; 常规重扫 180 秒, 无新候选时按 15→30→60→120 秒退避
+	local tankSave = { max = {}, hold = {}, cap = {}, capOx = {}, orig = {}, n = 0, ex = nil } -- 存档表直接加油: 容量(钉上时记)/本次见过最大值/开启那刻的油量
 	local FUEL_BAND_RATIO, FUEL_BAND_MIN = 0.005, 0.05 -- 不扣油回填死区: 最多低于容量 0.5% + 0.05, 避免每帧写回同一滴油
 	local function tankBand(cap) return math.min(cap * 0.5, math.max(FUEL_BAND_MIN, cap * FUEL_BAND_RATIO)) end
 	local function fullEps(cap) return math.max(0.02, cap * 0.0002) end -- 补满模式只容 0.02%; 低于它时游戏 HUD 不再算满/绿色
@@ -658,18 +659,20 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			return found
 		end
 		for name, saved in pairs(s.tanks) do
+			local og = tankSave.orig[name] -- 游戏给的原始油量 (我们改表之前), 认领只按它匹配
+			local sv1, sv2 = og and og[1] or saved[1], og and og[2] or saved[2]
 			if type(saved) == "table" and finite(saved[1]) then
 				local exact, exactLinked, exactReg, fallback = {}, {}, {}, {}
 				for o in pairs(tankC) do
 					if not (table.isfrozen and table.isfrozen(o)) then
 						local lq, lc = tget(o, "liquid"), tget(o, "liquidCapacity")
 						local oq, oc = tget(o, "oxidiser"), tget(o, "oxidiserCapacity")
-						local valueHit = valueMatches(lq, saved[1]) and (type(saved[2]) ~= "number" or saved[2] <= 0 or valueMatches(oq, saved[2]))
+						local valueHit = valueMatches(lq, sv1) and (type(sv2) ~= "number" or sv2 <= 0 or valueMatches(oq, sv2))
 						local keyHit = rawget(o, "key") == name
 						local regHit = regNames[name] and regNames[name][o]
 						if (keyHit or regHit) and not valueHit then
 							rejected += 1
-							if not rejEx then rejEx = `{tostring(name)} 活 {string.format("%.4g", lq or -1)}/{string.format("%.4g", lc or -1)} 存档 {string.format("%.4g", saved[1])}` end
+							if not rejEx then rejEx = `{tostring(name)} 活 {string.format("%.4g", lq or -1)}/{string.format("%.4g", lc or -1)} 存档 {string.format("%.4g", sv1)}` end
 						end
 						-- 名称/登记关系不能越过存档数值; 先验量, 再用名字消歧。
 						if valueHit then
@@ -687,10 +690,10 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				elseif #exactReg > 0 then matches = exactReg
 				elseif #exact > 0 then matches = exact end
 				if #matches == 0 then
-					local soft = softFull(name, saved[1], saved[2])
+					local soft = softFull(name, sv1, sv2)
 					if soft then matches = { soft }; softHits += 1
 					else
-						local key = keyClaim(name, saved[1], saved[2])
+						local key = keyClaim(name, sv1, sv2)
 						if not key and #fuel == 0 then -- 只在「一颗钉都没有」时按登记认领: 不会顶掉已经认好的钉子
 							local rg = regClaim(name)
 							if rg then matches = { rg } end
@@ -729,10 +732,12 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				if finite(lq) and finite(lc) and lc > 0 then
 					linkT[o] = name
 					pin(o, "liquid", `油箱.{name}.liquid`, lc, name, "liquid")
+					tankSave.cap[name] = lc
 					hits += 1
 					local oc = tget(o, "oxidiserCapacity")
 					-- 氧化剂 (RCS/火箭推进剂) 灌满到容量(与首版一致): RCS 才是无限; 若灌满引起抬头/失速, 用「不扣」模式(保持在开启那刻油量)即不会掉也不改质量.
 					if finite(oq) and finite(oc) and oc > 0 then pin(o, "oxidiser", `油箱.{name}.oxidiser`, oc, name, "oxidiser"); hits += 1 end
+					tankSave.capOx[name] = oc
 				end
 			end
 		end
@@ -1089,7 +1094,29 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		if b == "save" then
 			local s = c and c.state
 			if not isState(s) then return end
+			tankSave.orig = {} -- 本份存档里游戏给的原始油量 (我们改之前的), 认领只按它匹配, 免得拿自己写进去的数去对
 			snap = s
+			-- 存档表就是客户端发给服务端的那张表 (钩子先跑, 改完再放行), 所以直接把它抬上去: 不依赖 GC 里认没认出活油箱
+			if (F.pfuel or F.pfuelHold) and type(s.tanks) == "table" then
+				local did = 0
+				for name, t in pairs(s.tanks) do
+					if type(t) == "table" and type(t[1]) == "number" then
+						local mx = tankSave.max[name]
+						if not mx or t[1] > mx then mx = t[1]; tankSave.max[name] = mx end
+						if not tankSave.hold[name] then tankSave.hold[name] = t[1] end
+						tankSave.orig[name] = { t[1], t[2] }
+						local target = F.pfuelHold and tankSave.hold[name] or (tankSave.cap[name] or mx)
+						if target and t[1] < target - 0.05 then
+							if not tankSave.ex then tankSave.ex = `{tostring(name)} {string.format("%.4g", t[1])}→{string.format("%.4g", target)}` end
+							t[1] = target
+							did += 1
+						end
+						local oc = tankSave.capOx[name]
+						if oc and type(t[2]) == "number" and t[2] < oc - 0.05 then t[2] = oc; did += 1 end
+					end
+				end
+				if did > 0 then tankSave.n += did end
+			end
 			if F.pguard and s.airborne and guardWake then pcall(guardWake) end
 			if #liveT > 0 then -- 存档这一刻跟存档对不上的活表: 换飞机 / 重生过了, 丢掉, 下次存档重找
 				local n, sv = 0, math.sqrt(s.vx * s.vx + s.vy * s.vy + s.vz * s.vz)
@@ -1975,6 +2002,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 					if inSpin then inSpin = false; L[#L + 1] = "  !! 退出尾旋" end
 				end
 				L[#L + 1] = `  存档: clock={string.format("%.1f", c.clock)} airborne={tostring(c.airborne)} throttle={tostring(c.throttle)} 速={string.format("%.1f", math.sqrt(c.vx * c.vx + c.vy * c.vy + c.vz * c.vz))} 坡度={string.format("%.1f", math.deg(gb))}° 俯仰={string.format("%.1f", math.deg(gp))}° 角速=({string.format("%.3f", c.wx)},{string.format("%.3f", c.wy)},{string.format("%.3f", c.wz)}) levels={fmt(c.levels)} 本段峰值 速={string.format("%.0f", peakS)} 角速={string.format("%.2f", peakW)}`
+				if F.pfuel or F.pfuelHold then L[#L + 1] = `  存档表加油: {tankSave.n} 处` .. (tankSave.ex and (" (例 " .. tankSave.ex .. ")") or "") end
 				if F.pfuel then -- 每秒读一次 RCS 系统自己的量: 补满如果连 RCS 一起补上, 这个数就不该掉; 掉了说明 RCS 不在被钉的油箱里
 					local okr, em = pcall(function()
 						local pb = game:GetService("ReplicatedStorage"):FindFirstChild("PlaneBuilder")
