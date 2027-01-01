@@ -4153,16 +4153,15 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	local heldMeta = setmetatable({}, { __mode = "k" }) -- 只撤销仍由本模块持有的元表, 不覆盖游戏后续安装的元表
 	local holdDenied = 0 -- 不扣: 游戏往小里写被挡下的次数 (真机日志里 >0 才证明接管真的在拦)
 	local TANK_STEP, TANK_BUDGET, TANK_EVERY, TANK_RETRY, TANK_RETRY_MAX = 4096, 0.001, 180, 15, 120 -- GC 候选扫描每帧最多约 1ms; 常规重扫 180 秒, 无新候选时按 15→30→60→120 秒退避
-	local tankSave = { max = {}, hold = {}, cap = {}, capOx = {}, orig = {}, see = {}, n = 0, ex = nil } -- 存档表直接加油: 容量(钉上时记)/本次见过最大值/开启那刻的油量
+	local tankSave = { max = {}, hold = {}, cap = {}, capOx = {}, orig = {}, see = {}, mis = {}, n = 0, ex = nil } -- 存档表直接加油: 容量(钉上时记)/本次见过最大值/开启那刻的油量
 	local tankMissing, tankAll = 0, 0 -- 存档里几个油箱没认出来 / 一共几个
-	local gPartialOnce = false
 	local tankDiag = "" -- 上次打印过的油箱明细, 变了才再写
 local function tankPinN() -- 钉住的油箱名字有几个 (liquid/oxidiser 同名只算一个)
 	local seen, n = {}, 0
 	for _, e in ipairs(fuel) do if e.tank and not seen[e.tank] then seen[e.tank] = true; n += 1 end end
 	return n
 end
-local function tankFull() return tankAll > 0 and tankPinN() >= tankAll end -- 补满门: 存档里每个油箱名都钉到了才许补 (只认到 wing:1 就补 = 重量全压一侧, 一起飞就歪)
+local function tankMisN() local n = 0; for _ in pairs(tankSave.mis) do n += 1 end; return n end -- 钉错表(活表读数与存档差 10 倍以上)的油箱数: 这些不写
 	local FUEL_BAND_RATIO, FUEL_BAND_MIN = 0.005, 0.05 -- 不扣油回填死区: 最多低于容量 0.5% + 0.05, 避免每帧写回同一滴油
 	local function tankBand(cap) return math.min(cap * 0.5, math.max(FUEL_BAND_MIN, cap * FUEL_BAND_RATIO)) end
 	local function fullEps(cap) return math.max(0.02, cap * 0.0002) end -- 补满模式只容 0.02%; 低于它时游戏 HUD 不再算满/绿色
@@ -4550,6 +4549,11 @@ local nKey, nVal, exVal, candList = 0, 0, nil, {}
 		for name, o in pairs(choices) do
 			if owners[o] == 1 then
 				local lq, lc, oq = tget(o, "liquid"), tget(o, "liquidCapacity"), tget(o, "oxidiser")
+				local sv1 = tankSave.orig[name] and tankSave.orig[name][1] or nil
+				-- 活表读数跟存档差 10 倍以上 = 钉错表了 (真机 wing:1 活表 150 / 存档 49804): 这种钉不许写, 写进去就是把质量放大几百倍, 飞机倒
+				if sv1 and sv1 > 0 and (lq > sv1 * 10 or lq * 10 < sv1) then
+					if not tankSave.mis[name] then tankSave.mis[name] = true end
+				end
 				if finite(lq) and finite(lc) and lc > 0 then
 					linkT[o] = name
 					pin(o, "liquid", `油箱.{name}.liquid`, lc, name, "liquid")
@@ -4930,6 +4934,7 @@ local nKey, nVal, exVal, candList = 0, 0, nil, {}
 				local did = 0
 				for name, t in pairs(s.tanks) do
 					if type(t) == "table" and type(t[1]) == "number" then
+						local mis = tankSave.mis[name]
 						local see = tankSave.see[name]
 						if not see or t[1] > see then see = t[1]; tankSave.see[name] = see end -- 这份存档里见过的最高液位: 补满只补到它, 不补到表上的容量
 						local mx = tankSave.max[name]
@@ -4938,19 +4943,19 @@ local nKey, nVal, exVal, candList = 0, 0, nil, {}
 						tankSave.orig[name] = { t[1], t[2] }
 						local capT = tankSave.cap[name] or ((mx and mx > 0) and mx or nil)
 						-- 表容量只在跟存档见过的最高液位同一量级时才采用: 真机 wing:1 表容量 49804, 存档液位一直在 499 上下, 按容量补 = 油量翻 100 倍, 质量一边倒, 飞机直接倒. 容量是猜的, 见过的是事实.
-						if capT and see and see > 0 and capT > see then -- 补满只补到「这份存档里见过的最高液位」: 表容量(49804)比见过的(499.5)大 100 倍, 按容量补 = 油量翻 100 倍, 质量一边倒, 飞机直接倒
+						if capT and see and see > 0 and capT > see * 1.02 then -- 补满只补到「这份存档里见过的最高液位」: 表容量(49804)比见过的(499.5)大 100 倍, 按容量补 = 油量翻 100 倍, 质量一边倒, 飞机直接倒
 							if not tankSave.capWarn then tankSave.capWarn = true; notes[#notes + 1] = `补满: {tostring(name)} 表容量 {string.format("%.4g", capT)} 与存档液位 {string.format("%.4g", see)} 差太多, 不采用 (按见过的最高液位补)` end
 							capT = see
 						end
 						local target = F.pfuelHold and tankSave.hold[name] or capT
-						if target and t[1] < target - 0.05 then
+						if not mis and target and t[1] < target - 0.05 then
 							if not tankSave.ex then tankSave.ex = `{tostring(name)} {string.format("%.4g", t[1])}→{string.format("%.4g", target)}` end
 							t[1] = target
 							did += 1
 						end
 						local oc = tankSave.capOx[name]
 						local osee = tankSave.see[name]
-						if oc and osee and osee > 0 and oc > osee then oc = osee end
+						if oc and osee and osee > 0 and oc > osee * 1.02 then oc = osee end
 						if oc and type(t[2]) == "number" and t[2] < oc - 0.05 then t[2] = oc; did += 1 end
 					end
 				end
@@ -5070,14 +5075,10 @@ local nKey, nVal, exVal, candList = 0, 0, nil, {}
 	end
 	local function fuelTick()
 		if #fuel == 0 then return end
-		if F.pfuel and not tankFull() then -- 只认到一部分油箱时补满 = 把重量堆到认出来的那几只上, 飞起来就歪; 宁可先不补
-			fuelNear += 1
-			if not gPartialOnce and #notes < 20 then gPartialOnce = true; notes[#notes + 1] = `补满暂停: 存档 {tankAll} 个油箱只认出 {#fuel} 个 (缺 {tankMissing}); 补一半会偏重心, 认全了自动开始` end
-			return
-		end
 		local hold = F.pfuelHold
 		for i = #fuel, 1, -1 do
 			local e = fuel[i]
+			if e.tank and tankSave.mis[e.tank] and not (hold and held[e.t]) then fuelNear += 1; continue end -- 钉错表(活表读数与存档差10倍以上): 不写不接管, 写进去就是把质量放大几百倍
 			local h = hold and held[e.t] or nil
 			if h and heldMeta[e.t] ~= getmetatable(e.t) then -- 游戏换了元表: 先保留 rawset 的新值, 再撤销旧接管, 不覆盖外部元表
 				for k in pairs(h) do local rv = rawget(e.t, k); if rv ~= nil then h[k] = rv end end
@@ -5852,7 +5853,7 @@ local function setGuard(v)
 					end
 				end
 			end
-			L[#L + 1] = `-- 飞行增强: 力度={S.pthrust}(生效 {string.format("%g", math.clamp(nn(S.pthrust), 0, THRUST_MAX))}) 按住加速={tostring(F.paccel)} 按住减速={tostring(F.pdecel)} 左移={tostring(F.pshiftL)} 右移={tostring(F.pshiftR)} {maneuver} 响应={tostring(F.presp)}/{S.presp} 翻滚={roll ~= "" and roll or "无"}/{S.proll} 油={tostring(F.oil)}(补满={tostring(F.pfuel)} 不扣={tostring(F.pfuelHold)}) 活表={#liveT}张 (候选 {(cands and #cands or 0)} / 钉 {#fuel} / 扫描 {scanN} / 未果 {fails} / 写 速{wrV} 气{wrS} 姿{wrR} 坡{wrB} 角{wrA} 移{wrP} 油{wrF} 省{fuelNear} / 补满门={tankFull() and "认全" or `暂停 {tankPinN()}/{tankAll}`} / 油箱表 {tankN}张 认{tankHits} 托{holdActive} 挡{holdDenied} 回填{holdFallback} 不可写{holdBlocked} 写失败{fuelWriteFail} / 位移速率 {string.format("%.0f", vNow)})`
+			L[#L + 1] = `-- 飞行增强: 力度={S.pthrust}(生效 {string.format("%g", math.clamp(nn(S.pthrust), 0, THRUST_MAX))}) 按住加速={tostring(F.paccel)} 按住减速={tostring(F.pdecel)} 左移={tostring(F.pshiftL)} 右移={tostring(F.pshiftR)} {maneuver} 响应={tostring(F.presp)}/{S.presp} 翻滚={roll ~= "" and roll or "无"}/{S.proll} 油={tostring(F.oil)}(补满={tostring(F.pfuel)} 不扣={tostring(F.pfuelHold)}) 活表={#liveT}张 (候选 {(cands and #cands or 0)} / 钉 {#fuel} / 扫描 {scanN} / 未果 {fails} / 写 速{wrV} 气{wrS} 姿{wrR} 坡{wrB} 角{wrA} 移{wrP} 油{wrF} 省{fuelNear} / 钉 {tankPinN()}/{tankAll} 错钉 {tankMisN()} / 油箱表 {tankN}张 认{tankHits} 托{holdActive} 挡{holdDenied} 回填{holdFallback} 不可写{holdBlocked} 写失败{fuelWriteFail} / 位移速率 {string.format("%.0f", vNow)})`
 			if c then
 				local gb, gp = geoAtt(c.r, c.x, c.y, c.z)
 				local spd = math.sqrt(c.vx * c.vx + c.vy * c.vy + c.vz * c.vz)
