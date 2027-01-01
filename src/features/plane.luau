@@ -1889,6 +1889,37 @@ local nKey, nVal, exVal, candList = 0, 0, nil, {}
 			if not (pg and pg:FindFirstChild("PlaneFlightHud")) then return false end
 			return snap ~= nil and snap.airborne == true
 		end
+local clipSaved, clipOn, clipSeen = {}, false, 0 -- 飞机穿墙: 把自机零件的 CanCollide 关掉, 撞地时穿过去而不是卡在地形里
+local function setClip(v)
+	v = v and true or false
+	if v == clipOn then return true end
+	clipOn = v
+	if not v then
+		local n = 0
+		for d in pairs(clipSaved) do if d.Parent and d.CanCollide == false then pcall(function() d.CanCollide = true end); n += 1 end end
+		table.clear(clipSaved)
+		gNote(`飞机穿墙: 关, 恢复 {n} 个零件的碰撞`)
+		return true
+	end
+	clipSeen = 0
+	gNote("飞机穿墙: 开, 每 0.5 秒把自机零件的 CanCollide 关掉 (撞地穿过去, 不卡地形)")
+	return true
+end
+local function clipTick() -- 分帧补新零件: 飞机换件/重生后新零件也要关碰撞
+	if not clipOn then return end
+	local n = 0
+	for _, pl in ipairs(planes) do
+		if pl.mine and pl.model and pl.model.Parent then
+			for _, d in ipairs(pl.model:GetDescendants()) do
+				if d:IsA("BasePart") and d.CanCollide and not d.Anchored then
+					clipSaved[d] = true
+					if pcall(function() d.CanCollide = false end) then n += 1 end
+				end
+			end
+		end
+	end
+	if n > 0 then clipSeen += n; gNote(`飞机穿墙: 本轮关掉 {n} 个零件碰撞 (累计 {clipSeen})`) end
+end
 local function setGuard(v)
         if v then
                 if not flying() then
@@ -2321,10 +2352,12 @@ local function setGuard(v)
 		feature{ group = "保护",  hidden = true, key = "pfuel", def = true, set = setFlight }
 		feature{ group = "保护",  hidden = true, key = "pfuelHold", set = setHold }
 	feature{ group = "保护", layout = "pair", key = "pguard", label = "飞机不损坏", set = setGuard, off = function() setGuard(false) end }
+	feature{ group = "保护", layout = "pair", key = "pnoclip", label = "飞机穿墙", set = setClip, off = function() setClip(false) end } -- 撞地穿过去, 不卡地形
 	feature{ kind = "tick", tick = function(dt)
 		local fok = pcall(flyTick) -- 154 飞测采样/汇报: 出错就作废本轮, 不影响飞行增强
 		if not statAt or os.clock() - statAt > 0.5 then
 				pcall(trackStuck)
+				pcall(clipTick)
 			statAt = os.clock()
 			local w = W.plane_status
 			if w and w.Parent then w.Text = if F.pguard then `机 {#planes} · 不损坏 开 · 拦 {guardStat.b} / 放 {guardStat.p} · {guardStat.s}` else `机 {#planes} · 不损坏 关` end
