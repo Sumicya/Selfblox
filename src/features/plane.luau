@@ -1293,6 +1293,7 @@ local nKey, nVal, exVal, candList = 0, 0, nil, {}
 				end
 			end
 			local okRead, v = pcall(fuelGet, e.t, e.k)
+			if e.tank and not (hold and held[e.t]) then local s = tankSave.see[e.tank]; if s and s > 0 and e.g > s * 10 then e.g = s end end -- 活表目标也按「存档见过的最高液位」封顶: 真机表容量 30476 vs 存档 287, 按容量写 = 油量翻 106 倍, 飞机倒
 			if not okRead or not finite(v) or not finite(e.g) then
 				table.remove(fuel, i)
 				tankStale, tankRetryAt, tankNoNew = true, -1e9, 0 -- 字段被换掉/暂时不可读: 触发分帧重扫, 不把丢失油箱静默留到 180 秒后
