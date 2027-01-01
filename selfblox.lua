@@ -4164,7 +4164,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	local heldMeta = setmetatable({}, { __mode = "k" }) -- 只撤销仍由本模块持有的元表, 不覆盖游戏后续安装的元表
 	local holdDenied = 0 -- 不扣: 游戏往小里写被挡下的次数 (真机日志里 >0 才证明接管真的在拦)
 	local TANK_STEP, TANK_BUDGET, TANK_EVERY, TANK_RETRY, TANK_RETRY_MAX = 4096, 0.001, 180, 15, 120 -- GC 候选扫描每帧最多约 1ms; 常规重扫 180 秒, 无新候选时按 15→30→60→120 秒退避
-	local tankSave = { max = {}, hold = {}, cap = {}, capOx = {}, orig = {}, see = {}, mis = {}, n = 0, ex = nil } -- 存档表直接加油: 容量(钉上时记)/本次见过最大值/开启那刻的油量
+	local tankSave = { max = {}, hold = {}, cap = {}, capOx = {}, orig = {}, see = {}, seeOx = {}, mis = {}, n = 0, ex = nil } -- 存档表直接加油: 容量(钉上时记)/本次见过最大值/开启那刻的油量
 	local tankMissing, tankAll = 0, 0 -- 存档里几个油箱没认出来 / 一共几个
 	local tankDiag = "" -- 上次打印过的油箱明细, 变了才再写
 local function tankPinN() -- 钉住的油箱名字有几个 (liquid/oxidiser 同名只算一个)
@@ -4965,8 +4965,8 @@ local nKey, nVal, exVal, candList = 0, 0, nil, {}
 							did += 1
 						end
 						local oc = tankSave.capOx[name]
-						local osee = tankSave.see[name]
-						if oc and osee and osee > 0 and oc > osee * 1.02 then oc = osee end
+						local osee = tankSave.seeOx[name] -- 氧化剂自己见过的最高值, 只做诊断: 氧化剂按它自己的容量补满, 不拿液位当上限 (以前借液位的 see, 781.3 的氧化剂被压到 297.06, 混合比只剩一半 = 用户说的「补一半」)
+						if type(t[2]) == "number" and (not osee or t[2] > osee) then osee = t[2]; tankSave.seeOx[name] = osee end
 						if oc and type(t[2]) == "number" and t[2] < oc - 0.05 then t[2] = oc; did += 1 end
 					end
 				end
@@ -5109,7 +5109,7 @@ local nKey, nVal, exVal, candList = 0, 0, nil, {}
 				end
 			end
 			local okRead, v = pcall(fuelGet, e.t, e.k)
-			if e.tank and not (hold and held[e.t]) then local s = tankSave.see[e.tank]; if s and s > 0 and e.g > s * 10 then e.g = s end end -- 活表目标也按「存档见过的最高液位」封顶: 真机表容量 30476 vs 存档 287, 按容量写 = 油量翻 106 倍, 飞机倒
+			if e.tank and e.kind ~= "oxidiser" and not (hold and held[e.t]) then local s = tankSave.see[e.tank]; if s and s > 0 and e.g > s * 10 then e.g = s end end -- 活表目标也按「存档见过的最高液位」封顶: 真机表容量 30476 vs 存档 287, 按容量写 = 油量翻 106 倍, 飞机倒
 			if not okRead or not finite(v) or not finite(e.g) then
 				table.remove(fuel, i)
 				tankStale, tankRetryAt, tankNoNew = true, -1e9, 0 -- 字段被换掉/暂时不可读: 触发分帧重扫, 不把丢失油箱静默留到 180 秒后
