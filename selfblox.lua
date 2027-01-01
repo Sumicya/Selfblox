@@ -4156,7 +4156,13 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	local tankSave = { max = {}, hold = {}, cap = {}, capOx = {}, orig = {}, n = 0, ex = nil } -- 存档表直接加油: 容量(钉上时记)/本次见过最大值/开启那刻的油量
 	local tankMissing, tankAll = 0, 0 -- 存档里几个油箱没认出来 / 一共几个
 	local gPartialOnce = false
-	local function tankFull() return tankAll > 0 and tankMissing == 0 end -- 认全才许补: 补一半等于把重量堆在一侧
+	local tankDiag = "" -- 上次打印过的油箱明细, 变了才再写
+local function tankPinN() -- 钉住的油箱名字有几个 (liquid/oxidiser 同名只算一个)
+	local seen, n = {}, 0
+	for _, e in ipairs(fuel) do if e.tank and not seen[e.tank] then seen[e.tank] = true; n += 1 end end
+	return n
+end
+local function tankFull() return tankAll > 0 and tankPinN() >= tankAll end -- 补满门: 存档里每个油箱名都钉到了才许补 (只认到 wing:1 就补 = 重量全压一侧, 一起飞就歪)
 	local FUEL_BAND_RATIO, FUEL_BAND_MIN = 0.005, 0.05 -- 不扣油回填死区: 最多低于容量 0.5% + 0.05, 避免每帧写回同一滴油
 	local function tankBand(cap) return math.min(cap * 0.5, math.max(FUEL_BAND_MIN, cap * FUEL_BAND_RATIO)) end
 	local function fullEps(cap) return math.max(0.02, cap * 0.0002) end -- 补满模式只容 0.02%; 低于它时游戏 HUD 不再算满/绿色
@@ -4468,16 +4474,19 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			end
 			return found
 		end
+		local diag = {} -- 每个存档油箱一行: 名字=存档液体/氧化剂 名字候选几个 值符几个 选中没 -- 认不出来时靠这行定位, 不用再猜
 		for name, saved in pairs(s.tanks) do
 			local og = tankSave.orig[name] -- 游戏给的原始油量 (我们改表之前), 认领只按它匹配
 			local sv1, sv2 = og and og[1] or saved[1], og and og[2] or saved[2]
 			if type(saved) == "table" and finite(saved[1]) then
 				local exact, exactLinked, exactReg, fallback = {}, {}, {}, {}
+local nKey, nVal, exVal, candList = 0, 0, nil, {}
 				for o in pairs(tankC) do
 					if not (table.isfrozen and table.isfrozen(o)) then
 						local lq, lc = tget(o, "liquid"), tget(o, "liquidCapacity")
 						local oq, oc = tget(o, "oxidiser"), tget(o, "oxidiserCapacity")
 						local valueHit = valueMatches(lq, sv1) and (type(sv2) ~= "number" or sv2 <= 0 or valueMatches(oq, sv2))
+						if (#candList < 3) and (keyHit or regHit) and finite(lq) then candList[#candList + 1] = `{string.format("%.4g", lq)}/{finite(lc) and string.format("%.4g", lc) or "-"}@{tostring(rawget(o, "key"))}` end
 						local keyHit = rawget(o, "key") == name
 						local regHit = regNames[name] and regNames[name][o]
 						if (keyHit or regHit) and not valueHit then
@@ -4485,6 +4494,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 							if not rejEx then rejEx = `{tostring(name)} 活 {string.format("%.4g", lq or -1)}/{string.format("%.4g", lc or -1)} 存档 {string.format("%.4g", sv1)}` end
 						end
 						-- 名称/登记关系不能越过存档数值; 先验量, 再用名字消歧。
+						nKey += (keyHit or regHit) and 1 or 0; nVal += 1; if not exVal then exVal = string.format("%.4g", lq or -1) end
 						if valueHit then
 							if finite(lc) and lc > 0 then fallback[#fallback + 1] = o end
 							if regHit then exactReg[#exactReg + 1] = o end
@@ -4512,6 +4522,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 					end
 				end
 				if #matches == 1 then choices[name] = matches[1]; owners[matches[1]] = (owners[matches[1]] or 0) + 1 end
+				if #diag < 10 then diag[#diag + 1] = `{tostring(name)}={string.format("%.4g", sv1)}/{type(sv2) == "number" and string.format("%.4g", sv2) or "-"} 名候{nKey} 值符{nVal}{exVal and ("(活" .. exVal .. ")") or ""}{#candList > 0 and (" 候选[" .. table.concat(candList, " ") .. "]") or ""} {#matches == 1 and "选中" or (#matches == 0 and "没" or "多个")}` end
 			end
 		end
 		-- 每张存档对应的油箱只能保留当前唯一匹配的对象。飞机换代或油箱表重建时,
@@ -4587,6 +4598,11 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		tankMissing = missing
 		tankAll = 0
 		for _, saved in pairs(s.tanks) do if type(saved) == "table" and type(saved[1]) == "number" then tankAll += 1 end end
+		local dline = #diag > 0 and table.concat(diag, " | ") or ""
+		if dline ~= tankDiag then -- 每个存档油箱: 存档值 / 名字对上的候选 / 选中没; 变了才写一行, 日志不被刷
+			tankDiag = dline
+			if dline ~= "" and #notes < 20 then notes[#notes + 1] = "  油箱明细: " .. dline end
+		end
 		if missing == 0 then
 			tankRetryAt, tankStale, tankNoNew = -1e9, false, 0
 		else
@@ -5826,7 +5842,7 @@ local function setGuard(v)
 					end
 				end
 			end
-			L[#L + 1] = `-- 飞行增强: 力度={S.pthrust}(生效 {string.format("%g", math.clamp(nn(S.pthrust), 0, THRUST_MAX))}) 按住加速={tostring(F.paccel)} 按住减速={tostring(F.pdecel)} 左移={tostring(F.pshiftL)} 右移={tostring(F.pshiftR)} {maneuver} 响应={tostring(F.presp)}/{S.presp} 翻滚={roll ~= "" and roll or "无"}/{S.proll} 油={tostring(F.oil)}(补满={tostring(F.pfuel)} 不扣={tostring(F.pfuelHold)}) 活表={#liveT}张 (候选 {(cands and #cands or 0)} / 钉 {#fuel} / 扫描 {scanN} / 未果 {fails} / 写 速{wrV} 气{wrS} 姿{wrR} 坡{wrB} 角{wrA} 移{wrP} 油{wrF} 省{fuelNear} / 补满门={tankFull() and "认全" or `暂停 {#fuel}/{tankAll}`} / 油箱表 {tankN}张 认{tankHits} 托{holdActive} 挡{holdDenied} 回填{holdFallback} 不可写{holdBlocked} 写失败{fuelWriteFail} / 位移速率 {string.format("%.0f", vNow)})`
+			L[#L + 1] = `-- 飞行增强: 力度={S.pthrust}(生效 {string.format("%g", math.clamp(nn(S.pthrust), 0, THRUST_MAX))}) 按住加速={tostring(F.paccel)} 按住减速={tostring(F.pdecel)} 左移={tostring(F.pshiftL)} 右移={tostring(F.pshiftR)} {maneuver} 响应={tostring(F.presp)}/{S.presp} 翻滚={roll ~= "" and roll or "无"}/{S.proll} 油={tostring(F.oil)}(补满={tostring(F.pfuel)} 不扣={tostring(F.pfuelHold)}) 活表={#liveT}张 (候选 {(cands and #cands or 0)} / 钉 {#fuel} / 扫描 {scanN} / 未果 {fails} / 写 速{wrV} 气{wrS} 姿{wrR} 坡{wrB} 角{wrA} 移{wrP} 油{wrF} 省{fuelNear} / 补满门={tankFull() and "认全" or `暂停 {tankPinN()}/{tankAll}`} / 油箱表 {tankN}张 认{tankHits} 托{holdActive} 挡{holdDenied} 回填{holdFallback} 不可写{holdBlocked} 写失败{fuelWriteFail} / 位移速率 {string.format("%.0f", vNow)})`
 			if c then
 				local gb, gp = geoAtt(c.r, c.x, c.y, c.z)
 				local spd = math.sqrt(c.vx * c.vx + c.vy * c.vy + c.vz * c.vz)
