@@ -5855,6 +5855,13 @@ local function setGuard(v)
 				end
 			end
 			L[#L + 1] = `-- 飞行增强: 力度={S.pthrust}(生效 {string.format("%g", math.clamp(nn(S.pthrust), 0, THRUST_MAX))}) 按住加速={tostring(F.paccel)} 按住减速={tostring(F.pdecel)} 左移={tostring(F.pshiftL)} 右移={tostring(F.pshiftR)} {maneuver} 响应={tostring(F.presp)}/{S.presp} 翻滚={roll ~= "" and roll or "无"}/{S.proll} 油={tostring(F.oil)}(补满={tostring(F.pfuel)} 不扣={tostring(F.pfuelHold)}) 活表={#liveT}张 (候选 {(cands and #cands or 0)} / 钉 {#fuel} / 扫描 {scanN} / 未果 {fails} / 写 速{wrV} 气{wrS} 姿{wrR} 坡{wrB} 角{wrA} 移{wrP} 油{wrF} 省{fuelNear} / 钉 {tankPinN()}/{tankAll} 错钉 {tankMisN()} / 油箱表 {tankN}张 认{tankHits} 托{holdActive} 挡{holdDenied} 回填{holdFallback} 不可写{holdBlocked} 写失败{fuelWriteFail} / 位移速率 {string.format("%.0f", vNow)})`
+			do -- 质量/油量读数: 判断「油是不是太多」只看这一行, 不靠「飞机倒没倒」这种主观描述
+				local mOwn, oSum = 0, 0
+				for _, p in ipairs(planes) do local pm = p.mass; if p.mine and type(pm) == "number" and pm > mOwn then mOwn = pm end end
+				local inL, inO = 0, 0
+				for _, e in ipairs(fuel) do local v = rawget(e.t, e.k); if type(v) == "number" then oSum += v; if e.kind == "liquid" then inL += v else inO += v end end end
+				L[#L + 1] = `-- 质量: 装配体={mOwn > 0 and string.format("%.0f", mOwn) or "未知"} 钉住油合计={string.format("%.0f", oSum)} (液 {string.format("%.0f", inL)} / 氧 {string.format("%.0f", inO)}) 钉 {#fuel} 颗`
+			end
 			if c then
 				local gb, gp = geoAtt(c.r, c.x, c.y, c.z)
 				local spd = math.sqrt(c.vx * c.vx + c.vy * c.vy + c.vz * c.vz)
