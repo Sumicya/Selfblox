@@ -1,3 +1,10 @@
+## 2027-01-01
+- **不损坏没通 —— 游戏自己的损坏卡片早把证据写在日志里**：`PlaneFlightHud.DamageCard` 在 `飞机不损坏=true` 的六段飞行里出现 `DESTROYED`、`ON FIRE`、`56 more parts`（08:34:48 未飞 33 more；08:39:08 未飞 31 more + 火×2；08:40:52 飞行 31 more；08:47:17 未飞 53 more；08:59:08 飞行 56 more）。上一轮用「★我 件/翼 直方图没变」当指标，DESTROYED 的零件仍在模型里，所以直方图看不出来，结论「空中不掉件 = 不损坏通了」是错的。
+- **落地那一刻零件补丁被还原**：`airborne` 变 false 就 `restorePatches(gParts)`，四次 DESTROYED 全落在「未飞」那一秒。改为落地后留 `gHold=12` 秒再还原，覆盖落地+滑停；`飞行状态结束` 那行明写「零件补丁再留 12s」。
+- **拦截名单补 `tear`**：`Damage` 模块里 `tearOf`/`successor`/`wentWith` 这类真拆件的函数名不含 hit/damage/lose，日志原句 `放行 tearOf(table)`；本轮把 `tear` 加进名单。
+- **RCS 一直是录着的**：`RCS 液位: holds(RCS)=810 holds(rcsFuel)=810` 698 条、`RCS 探针` 7 组（`capacity(rcs)=688.5`、`usable(rcs)=true`），新日志里游戏自己的 `contents("RCS")` 返回 `key="liquid"` → RCS 就是 liquid，钉 liquid 即钉 RCS；`systems()/litres()` 报 `Fuel:144`/`Fuel:123` 错，这两项是探针取不到，不是没录。
+- **构建与验证**：`selfblox.lua` 365,780 B，SHA-256 `f455aa5d3f9c64d0b3bd996843ac7635845f7594b23755853d3d1d65cb60486e`；`compilecheck` 三档通过，`deadscan` 0，`run_flight_test` 162 ok/27 FAIL（与基线同一批），`run_log_test` 40 ok/0 FAIL。
+
 ## 2026-12-31
 - **界面瘦身（主人原话：放一堆我看不到的东西）**：①车页顶上的说明栏删掉（`info = carInfo`，连带 `carInfo/seatInfo/holdInfo` 一起删）；②志页只留一行日志大小（`123KB`），原来的间隔/录制/录明细/切片/写入/武器探针 6 个控件全部转成 `hidden = true`（不建控件、不占行宽，默认值和存档照旧生效），录制改成默认开。清理失败等异常仍写进日志文件本身，状态行不再堆字。测试跟着改：log 39/0，layout OK（布局测试桩补上 `hidden` 不建控件的语义）。
 - **不损坏：钩子不再被落地存档拆掉（从旧日志里挖出来的）**：翻 `Selfblox_log.txt`（05:22–05:29，248 个样本）看到 `钩子 48 → 0 → 48` 来回掉了 6 次：05:22:56、05:23:16、05:25:17、05:27:28、05:28:02、05:29:49，每次掉的同时 `零件 0`（查询补丁也撤了），对应的是「最新存档 airborne 不是 true」——落地/重生的存档一来，保护就整个卸掉，下次装要等 10 秒。改动：①落地只还原零件查询（建造要点选），**Damage/Wreck 钩子留着**，装一次留到用户关掉；②没装上时每秒重试一次（原来 10 秒一档）；③状态行追加 `已装/未装: 原因`，面板那行显示 `机 N · 不损坏 开 · 拦 X / 放 Y · 已装`。另据同一份日志：`拦 44 / 放 17157` 里拦下的是 `holes` 和 `lose`（真正写损坏的两个入口），放行的全是 `strengthOf/plateOf/tearShare` 这类纯计算——所以「拦得少」本身不说明失效。验证：build 367,114 B / `c7a9c538`；compilecheck 三档；deadscan 0；flight 162/27（新增 A32/A33，27 项既有失败）；log/layout/moc/plane_log OK；unittest 55。**飞机是否还被打坏，仍未在真机验证**。

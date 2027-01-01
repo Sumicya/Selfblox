@@ -1569,7 +1569,8 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		-- ② 我的飞机零件 CanQuery=false: 射线和范围查询打不到它。只在存档说在天上时改, 落地 / 进机库还原 (建造时点选零件靠它)。
 		-- 不拦的: 名字带 crash / wreck / touch 的 (游戏自己的坠毁流程, 拦了会卡在「已判坠毁但没变残骸」) —— 撞地还是会坠毁。装了哪些函数、拦下 / 放行了哪些调用, 记在 dump 的「飞机不损坏」那几行里。
 		-- (单独一个函数: 飞机段这一个块里的局部变量已顶到 Luau 的 200 个上限, 再加就编不过)
-		local gVerb, gVerbOrd, gWasFlying = {}, {}, false -- 拦截明细: 哪个函数被拦了多少次 (清空 notes 也留得住)
+		local gHold = 12 -- 落地后零件补丁再留几秒 (真机四次 DESTROYED 全在「未飞」那一刻)
+                local gVerb, gVerbOrd, gWasFlying, gLandAt = {}, {}, false, -1e9 -- 拦截明细: 哪个函数被拦了多少次 (清空 notes 也留得住)
 	local gHooks, gNotes, gSeen, gSeenP, gBlocked, gPassed, gParts, gAt, gWrapped, gSeenK, gStoreN, gOff = {}, {}, {}, {}, 0, 0, setmetatable({}, { __mode = "k" }), -1e9, setmetatable({}, { __mode = "k" }), {}, 0, 0
 	local wCnt, wOrd = {}, {} -- Wreck 调用: {次数, 拦下, 首参类型}; 撞地/坠毁走这里, 不拦就一直坠毁
 		guardWake = function() if F.pguard then gAt = -1e9; if #gHooks == 0 then gReAt = -1e9 end end end -- 第一次收到飞行存档就装, 不再等 10 秒那一档
@@ -1590,7 +1591,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			local okRestore = pcall(hookfunction, a, o)
 			return okCall and result == 1 and okRestore
 		end
-		local HIT = { "hit", "damage", "hurt", "lose", "break", "destroy", "burn", "blast", "explode", "strike", "ignite", "detach", "sever", "overheat", "scorch", "smash", "shatter", "rupture", "inflict", "collide", "impact", "detonate", "holes", "onClient" } -- 名字里带这些就算「让零件坏掉」; holes/onClient 是真机 Damage 里实际调用、但旧名单漏掉的入口
+		local HIT = { "hit", "damage", "hurt", "lose", "break", "destroy", "burn", "blast", "explode", "strike", "ignite", "detach", "sever", "overheat", "scorch", "smash", "shatter", "rupture", "inflict", "collide", "impact", "detonate", "holes", "onClient", "tear" } -- 名字里带这些就算「让零件坏掉」; holes/onClient 是真机 Damage 里实际调用、但旧名单漏掉的入口
 		local SAFE = { "report", "summary", "card", "callout", "feed", "percent", "ratio", "share", "text", "label", "format", "color", "icon", "sound", "hud", "log", "count", "total", "info" } -- 带这些的是给界面看的, 拦了界面会炸
 		local PRIO = { "parts", "design", "geometry", "wings", "fuselage", "owner", "ownerId", "userId", "player", "groups", "lost", "eject", "body" } -- 先找归属键, 别让大表把预算耗在无关字段
 		local function has(list, n, from) for _, p in ipairs(list) do if n:find(p, from or 1, true) then return true end end end
@@ -1857,11 +1858,13 @@ local function setGuard(v)
 				if gWasFlying then
 						gWasFlying = false
 						local pg = me and me:FindFirstChildOfClass("PlayerGui")
-						gNote(`飞行状态结束 (HUD={tostring(pg ~= nil and pg:FindFirstChild("PlaneFlightHud") ~= nil)} 存档 airborne={tostring(snap and snap.airborne)}, 拦 {gBlocked}); 钩子留着`)
+						gLandAt = now
+						gNote(`飞行状态结束 (HUD={tostring(pg ~= nil and pg:FindFirstChild("PlaneFlightHud") ~= nil)} 存档 airborne={tostring(snap and snap.airborne)}, 拦 {gBlocked}); 钩子留着, 零件补丁再留 {gHold}s`)
 				end
-				-- 真机 05:22–05:29 记录: 钩子 48→0→48 来回掉了 6 次, 每次掉都是「最新存档 airborne 不是 true」; 落地/重生的存档一来保护就没了。装一次就留到用户关掉或本机模型没了。
-				if next(gParts) then restorePatches(gParts) end
-				gStoreN, gOff = 0, 0
+				-- 真机 05:22–05:29: 钩子 48→0→48 掉了 6 次, 每次都是「存档 airborne 不是 true」。钩子已经留着, 但零件补丁 (CanQuery=false) 原来就在这一刻还原,
+				-- 于是落地那一撞照旧打坏零件: 2027-01-01 日志 08:34:48 / 08:39:08 / 08:47:17 / 08:56:38 四次「未飞」时刻的损坏卡片都是 DESTROYED。
+				-- 落地后留 gHold 秒再还原, 覆盖落地+滑停; 期间再起飞就接着用。
+				if now - gLandAt > gHold and next(gParts) then restorePatches(gParts); gStoreN, gOff = 0, 0 end
 				gReAt = 0
 				return
 			end
