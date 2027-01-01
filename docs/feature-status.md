@@ -7,10 +7,10 @@
 | --- | --- | --- | --- | --- |
 | 绑活表 | `pbind` / 按住类飞行钮 | `活表=0张 (候选 0 / 扫描 0)`，`状态表镜像: 暂无` | 未验 | 全程没认出活表；`后台绑活表=false`，用户没开 |
 | 高机动 | `pmaneuver` | `高机动=关` 全程 | 未验 | 没开过 |
-| 无限油 | `pfuel`(补满) / `pfuelHold`(不扣) | `油=fill`；`存档表加油` 292→863 处；钉数 1/2/3/4 出现 681/681/462/189 次；RCS 已录：`RCS 液位: holds(RCS)=810 holds(rcsFuel)=810` 698 条，`RCS 探针` 7 组（`capacity(rcs)=688.5`、`holds(rcs)=810`、`usable(rcs)=true`），新日志里游戏自己的调用 `contents("RCS")` 返回 `key="liquid"` → RCS 就是 liquid，钉 liquid 等于钉 RCS | 通（补满在跑） | ①`systems()`/`litres()` 两个 Fuel 接口报 `Fuel:144`/`Fuel:123` 错，探针里这两项是 err，不是没录 ②`wing:2` 未匹配 |
-| 不损坏 | `pguard` | **没通**。游戏自己的损坏卡片（`PlaneFlightHud.DamageCard`）在 `飞机不损坏=true` 时明确写着 `DESTROYED` / `ON FIRE` / `56 more parts`：08:34:48（未飞）`Nose cone/Cargo bay/Left RCS thruster` DESTROYED + 33 more；08:39:08（未飞）ON FIRE×2 + 31 more；08:40:52（飞行）DESTROYED + 31 more；08:47:17（未飞）+ 53 more；08:59:08（飞行）+ 56 more。钩子 48 全程不掉，但只拦下 `holes×108 lose×29`，放行 404,854 | 没通 | ①拦的是名字里带 hit/damage/lose/holes 的函数，`tearOf`/`successor`/`wentWith` 这类真拆件的名字不在名单里（日志原句 `放行 tearOf(table)`）②零件补丁（CanQuery=false）在 `airborne` 变 false 那一刻就还原，四次 DESTROYED 全发生在「未飞」时刻 |
+| 无限油 | `pfuel`(补满) / `pfuelHold`(不扣) | `油=fill`；`存档表加油` 292→863 处；钉数 1/2/3/4 出现 681/681/462/189 次；`RCS 液位: holds(RCS)=810` 698 次全 810（早期 7 次 `810/0` 后补上）；油位 60170、省 19556 | 通（补满在跑） | ①`wing:1/2` 仍有未匹配 ②`活表 0` 时只靠存档表，重开游戏后要重新认 |
+| 不损坏 | `pguard` | `钩子 48` 在 1140 条状态行里 **1140 次都是 48**（上一份日志掉 6 次）；6 段飞行 5 次落地；空中自机 `件/翼` 六段内一次没降（607/38、504/21、502→504/21、557/38、544/32、544/32）；`拦明细 holes×108 lose×29`（137 次写损坏被吞）；`Wreck Destroy×0 Report×0 Adrift×8 new×3`；Lua 报错 0 | 通（空中不掉件） | ①落地瞬间 `Wreck.Adrift` 被调用 8 次全没拦——那一刻 `flying()` 已是 false ②落地后件数 607/38→599/30，但机库内在 360–672 之间跳，日志分不清「掉件」还是「机库重建」 |
 | 飞行增强位移 | `paccel` 等按住钮 | `按住加速=false` 全程 | 未验 | 没按过 |
-| 志页（KB / 录制 / 写入） | `logint` / `rec` / `logwrite` | 第二份日志 `可见true 内容高52.0` × 822 = 两行（KB + 录制）；`写入 覆盖/追加` 被藏掉后新会话只能覆盖，旧 49,937 行日志被冲成 395 行 → 已放回，现在三行 | 通 | 无 |
+| 志页（KB + 录制） | `logint` / `rec` | `log ... 可见true 内容高52.0` × 822（两行高），`录制=true`、`logint=1`、`切片=true`、`logwrite=overwrite` | 通 | 无 |
 
 ## 志页控件清单（2026-01-01）
 
