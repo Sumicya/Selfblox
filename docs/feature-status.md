@@ -7,7 +7,7 @@
 | --- | --- | --- | --- | --- |
 | 绑活表 | `pbind` / 按住类飞行钮 | `活表=0张 (候选 0 / 扫描 0)`，`状态表镜像: 暂无` | 未验 | 全程没认出活表；`后台绑活表=false`，用户没开 |
 | 高机动 | `pmaneuver` | `高机动=关` 全程 | 未验 | 没开过 |
-| 无限油 | `pfuel`(补满) / `pfuelHold`(不扣) | `油=fill`；`存档表加油` 292→863 处；钉数 1/2/3/4 = 681/681/462/189 次；RCS 已录：`RCS 液位: holds(RCS)=810 holds(rcsFuel)=810` 698 条、`RCS 探针` 7 组（`capacity(rcs)=688.5`、`usable(rcs)=true`），游戏自己调 `contents("RCS")` 返回 `key="liquid"` → RCS 就是 liquid；**写入量 26 分钟 60,170 次（约 38 次/秒，省 19,556）**，每颗钉每帧现建闭包 → 已换共享壳 `fuelGet/fuelSet`，每帧分配 0 | 通（补满在跑） | ①`systems()`/`litres()` 报 `Fuel:144`/`Fuel:123` 错，这两项探针取不到 ②补油频率卡在 0.02% 死区（测试 A15 钉死），要再降写入得先改口径 |
+| 无限油 | `pfuel`(补满) / `pfuelHold`(不扣) | `油=fill`；`存档表加油` 800+ 处；钉数 0/2 往返；**偏重心的根因**：活表只钉到 `油箱.wing:1.liquid`/`wing:1.oxidiser` 两个，`wing:2` 没认出来，补满把重量堆在一侧 → 一起飞就歪；存档路径 `tankSave.max[name]` 第一次见到 0 就把 0 当容量 → 那只永远补不上。RCS 已录：`holds(RCS)=810 holds(rcsFuel)=810` 698 条、`contents("RCS")` → `key="liquid"` | 部分通 | 已加**认全才补**门 + 空箱子不把 0 当容量；`补满门=暂停 N/M` 会写在状态行 |
 | 不损坏 | `pguard` | **没通**，而且在地面上也乱拦。第三份日志（26.12.20.3.179，09:11，22 条 dump）**30 秒全在「未飞」却拦了 12,826 次**（`holes×12,749 lose×87`）——钩子落地后不拆，拦的动作却没有飞行判断；`mods` 探针列出 `Damage` 一共 21 个函数，拦截名单只盖到 5 个（breaks/hit/holes/lose/tearOf），`successor`/`wentWith`/`rehang`/`subtree`/`turnFrame` 全放行 | 没通 | ①本轮加了飞行门 `guardLive()`：`gWasFlying` 或存档 `airborne=true` 才拦 ②加了 `Damage 调用:` 计数行，下一份日志直接看谁在拆件 |
 | 飞行增强位移 | `paccel` 等按住钮 | `按住加速=false` 全程 | 未验 | 没按过 |
 | 志页（KB / 录制 / 写入） | `logint` / `rec` / `logwrite` | 第二份日志 `可见true 内容高52.0` × 822 = 两行（KB + 录制）；`写入 覆盖/追加` 藏掉后新会话只能覆盖，旧 49,937 行被冲成 395 行 → 已放回，现在三行 | 通 | 无 |

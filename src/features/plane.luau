@@ -349,6 +349,9 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	local holdDenied = 0 -- 不扣: 游戏往小里写被挡下的次数 (真机日志里 >0 才证明接管真的在拦)
 	local TANK_STEP, TANK_BUDGET, TANK_EVERY, TANK_RETRY, TANK_RETRY_MAX = 4096, 0.001, 180, 15, 120 -- GC 候选扫描每帧最多约 1ms; 常规重扫 180 秒, 无新候选时按 15→30→60→120 秒退避
 	local tankSave = { max = {}, hold = {}, cap = {}, capOx = {}, orig = {}, n = 0, ex = nil } -- 存档表直接加油: 容量(钉上时记)/本次见过最大值/开启那刻的油量
+	local tankMissing, tankAll = 0, 0 -- 存档里几个油箱没认出来 / 一共几个
+	local gPartialOnce = false
+	local function tankFull() return tankAll > 0 and tankMissing == 0 end -- 认全才许补: 补一半等于把重量堆在一侧
 	local FUEL_BAND_RATIO, FUEL_BAND_MIN = 0.005, 0.05 -- 不扣油回填死区: 最多低于容量 0.5% + 0.05, 避免每帧写回同一滴油
 	local function tankBand(cap) return math.min(cap * 0.5, math.max(FUEL_BAND_MIN, cap * FUEL_BAND_RATIO)) end
 	local function fullEps(cap) return math.max(0.02, cap * 0.0002) end -- 补满模式只容 0.02%; 低于它时游戏 HUD 不再算满/绿色
@@ -776,6 +779,9 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 			end
 		end
 		table.sort(missingNames)
+		tankMissing = missing
+		tankAll = 0
+		for _, saved in pairs(s.tanks) do if type(saved) == "table" and type(saved[1]) == "number" then tankAll += 1 end end
 		if missing == 0 then
 			tankRetryAt, tankStale, tankNoNew = -1e9, false, 0
 		else
@@ -1104,10 +1110,10 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 				for name, t in pairs(s.tanks) do
 					if type(t) == "table" and type(t[1]) == "number" then
 						local mx = tankSave.max[name]
-						if not mx or t[1] > mx then mx = t[1]; tankSave.max[name] = mx end
+						if t[1] > 0 and (not mx or t[1] > mx) then mx = t[1]; tankSave.max[name] = mx end -- 空箱子第一次见到时别把 0 当容量, 否则这只永远补不上、又跟对面配不平
 						if not tankSave.hold[name] then tankSave.hold[name] = t[1] end
 						tankSave.orig[name] = { t[1], t[2] }
-						local target = F.pfuelHold and tankSave.hold[name] or (tankSave.cap[name] or mx)
+						local target = F.pfuelHold and tankSave.hold[name] or (tankSave.cap[name] or ((mx and mx > 0) and mx or nil)) -- 容量未知(0)就别写, 写 0 等于把这只留空
 						if target and t[1] < target - 0.05 then
 							if not tankSave.ex then tankSave.ex = `{tostring(name)} {string.format("%.4g", t[1])}→{string.format("%.4g", target)}` end
 							t[1] = target
@@ -1233,6 +1239,11 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	end
 	local function fuelTick()
 		if #fuel == 0 then return end
+		if F.pfuel and not tankFull() then -- 只认到一部分油箱时补满 = 把重量堆到认出来的那几只上, 飞起来就歪; 宁可先不补
+			fuelNear += 1
+			if not gPartialOnce and #notes < 20 then gPartialOnce = true; notes[#notes + 1] = `补满暂停: 存档 {tankAll} 个油箱只认出 {#fuel} 个 (缺 {tankMissing}); 补一半会偏重心, 认全了自动开始` end
+			return
+		end
 		local hold = F.pfuelHold
 		for i = #fuel, 1, -1 do
 			local e = fuel[i]
@@ -2010,7 +2021,7 @@ local function setGuard(v)
 					end
 				end
 			end
-			L[#L + 1] = `-- 飞行增强: 力度={S.pthrust}(生效 {string.format("%g", math.clamp(nn(S.pthrust), 0, THRUST_MAX))}) 按住加速={tostring(F.paccel)} 按住减速={tostring(F.pdecel)} 左移={tostring(F.pshiftL)} 右移={tostring(F.pshiftR)} {maneuver} 响应={tostring(F.presp)}/{S.presp} 翻滚={roll ~= "" and roll or "无"}/{S.proll} 油={tostring(F.oil)}(补满={tostring(F.pfuel)} 不扣={tostring(F.pfuelHold)}) 活表={#liveT}张 (候选 {(cands and #cands or 0)} / 钉 {#fuel} / 扫描 {scanN} / 未果 {fails} / 写 速{wrV} 气{wrS} 姿{wrR} 坡{wrB} 角{wrA} 移{wrP} 油{wrF} 省{fuelNear} / 油箱表 {tankN}张 认{tankHits} 托{holdActive} 挡{holdDenied} 回填{holdFallback} 不可写{holdBlocked} 写失败{fuelWriteFail} / 位移速率 {string.format("%.0f", vNow)})`
+			L[#L + 1] = `-- 飞行增强: 力度={S.pthrust}(生效 {string.format("%g", math.clamp(nn(S.pthrust), 0, THRUST_MAX))}) 按住加速={tostring(F.paccel)} 按住减速={tostring(F.pdecel)} 左移={tostring(F.pshiftL)} 右移={tostring(F.pshiftR)} {maneuver} 响应={tostring(F.presp)}/{S.presp} 翻滚={roll ~= "" and roll or "无"}/{S.proll} 油={tostring(F.oil)}(补满={tostring(F.pfuel)} 不扣={tostring(F.pfuelHold)}) 活表={#liveT}张 (候选 {(cands and #cands or 0)} / 钉 {#fuel} / 扫描 {scanN} / 未果 {fails} / 写 速{wrV} 气{wrS} 姿{wrR} 坡{wrB} 角{wrA} 移{wrP} 油{wrF} 省{fuelNear} / 补满门={tankFull() and "认全" or `暂停 {#fuel}/{tankAll}`} / 油箱表 {tankN}张 认{tankHits} 托{holdActive} 挡{holdDenied} 回填{holdFallback} 不可写{holdBlocked} 写失败{fuelWriteFail} / 位移速率 {string.format("%.0f", vNow)})`
 			if c then
 				local gb, gp = geoAtt(c.r, c.x, c.y, c.z)
 				local spd = math.sqrt(c.vx * c.vx + c.vy * c.vy + c.vz * c.vz)
