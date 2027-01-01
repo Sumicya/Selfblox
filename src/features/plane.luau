@@ -1221,10 +1221,12 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	end
 	local fuelWriteFail = 0 -- 单个油箱字段不可写/写后未生效: 记数并隔离, 不能让整轮飞行增强中断
 	local fuelNear = 0 -- 在死区内、没有写回的帧数 (状态行用来说明省了多少写)
+	local function fuelGet(t, k) return t[k] end -- 共享读写壳: 原来每颗钉每帧现建一个闭包再 pcall, 15 钉 × 60 帧 = 900 次闭包分配/秒
+	local function fuelSet(t, k, v) t[k] = v end
 	local function fuelWrite(e, target)
-		local ok = pcall(function() e.t[e.k] = target end)
+		local ok = pcall(fuelSet, e.t, e.k, target)
 		if not ok then fuelWriteFail += 1; return false end
-		local okAfter, after = pcall(function() return e.t[e.k] end)
+		local okAfter, after = pcall(fuelGet, e.t, e.k)
 		if not okAfter or type(after) ~= "number" or after < target - 1e-6 * (1 + math.abs(target)) then fuelWriteFail += 1; return false end
 		wrF += 1
 		return true
@@ -1252,7 +1254,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 					end
 				end
 			end
-			local okRead, v = pcall(function() return e.t[e.k] end)
+			local okRead, v = pcall(fuelGet, e.t, e.k)
 			if not okRead or not finite(v) or not finite(e.g) then
 				table.remove(fuel, i)
 				tankStale, tankRetryAt, tankNoNew = true, -1e9, 0 -- 字段被换掉/暂时不可读: 触发分帧重扫, 不把丢失油箱静默留到 180 秒后
