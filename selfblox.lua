@@ -5376,7 +5376,12 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 		-- ② 我的飞机零件 CanQuery=false: 射线和范围查询打不到它。只在存档说在天上时改, 落地 / 进机库还原 (建造时点选零件靠它)。
 		-- 不拦的: 名字带 crash / wreck / touch 的 (游戏自己的坠毁流程, 拦了会卡在「已判坠毁但没变残骸」) —— 撞地还是会坠毁。装了哪些函数、拦下 / 放行了哪些调用, 记在 dump 的「飞机不损坏」那几行里。
 		-- (单独一个函数: 飞机段这一个块里的局部变量已顶到 Luau 的 200 个上限, 再加就编不过)
+		-- 只在飞行中拦: 真机 09:11 那份日志 30 秒全在「未飞」, 却拦了 12,826 次 (holes 12,749), 等于在地面上也挡游戏自己的损坏记账
 		local gVerb, gVerbOrd, gWasFlying = {}, {}, false -- 拦截明细: 哪个函数被拦了多少次 (清空 notes 也留得住)
+		-- 真机 mods 探针列出的 Damage 21 个函数: 只数这些被调了多少次 (拦不拦另说), 下一份日志就能看出到底谁在拆件, 不用再猜名字
+		local D_NAMES = {} for n in ("breaks carry distance halvesOf hit holes index lose match modules pose posed rehang rideHalvesOf subtree successor swingRideOf tearOf turnFrame turnsOf wentWith"):gmatch("%S+") do D_NAMES[n] = true end
+		local gDmgN, gDmgO = {}, {}
+		local function guardLive() return gWasFlying or (snap ~= nil and snap.airborne == true) end
 	local gHooks, gNotes, gSeen, gSeenP, gBlocked, gPassed, gParts, gAt, gWrapped, gSeenK, gStoreN, gOff = {}, {}, {}, {}, 0, 0, setmetatable({}, { __mode = "k" }), -1e9, setmetatable({}, { __mode = "k" }), {}, 0, 0
 	local wCnt, wOrd = {}, {} -- Wreck 调用: {次数, 拦下, 首参类型}; 撞地/坠毁走这里, 不拦就一直坠毁
 		guardWake = function() if F.pguard then gAt = -1e9; if #gHooks == 0 then gReAt = -1e9 end end end -- 第一次收到飞行存档就装, 不再等 10 秒那一档
@@ -5507,7 +5512,8 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 						return table.unpack(rs, 1, rs.n)
 					end
 					local h = clo(function(...)
-						if F.pguard then
+						if F.pguard and guardLive() then
+						local dc = D_NAMES[n] and (gDmgN[n] or 0); if dc then if dc == 0 then gDmgO[#gDmgO + 1] = n end; gDmgN[n] = dc + 1 end
 							local owner = if hit then mine((...)) else false
 							if not hit or owner ~= true then
 								gPassed += 1
@@ -5706,6 +5712,11 @@ local function setGuard(v)
 			local parts = {}
 			for i = 1, math.min(#gVerbOrd, 6) do local n = gVerbOrd[i]; parts[#parts + 1] = `{n}×{gVerb[n]}` end
 			L[#L + 1] = "  拦明细: " .. table.concat(parts, " ")
+			if #gDmgO > 0 then
+				local ds = {}
+				for _, n in ipairs(gDmgO) do ds[#ds + 1] = `{n}×{gDmgN[n]}` end
+				L[#L + 1] = "  Damage 调用: " .. table.concat(ds, " ")
+			end
 		end
 			if #wOrd > 0 then
 				local wl = {}

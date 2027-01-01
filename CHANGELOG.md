@@ -1,4 +1,9 @@
-## 2027-01-01
+## 2027-01-01（第三份日志）
+- **地面上也在拦损坏（已在真机日志里坐实）**：09:11 那份 30 秒全在「未飞」，却拦了 12,826 次（`holes×12,749 lose×87`）。钩子落地不拆是对的，但拦的动作没有飞行判断，等于在地面上挡游戏自己的损坏记账。加 `guardLive()`：`gWasFlying` 或存档 `airborne=true` 才拦。
+- **拦截名单覆盖率 5/21**：`mods` 探针列出 `Damage` 21 个函数，名单只匹配到 `breaks`/`hit`/`holes`/`lose`/`tearOf`，`successor`/`wentWith`/`rehang`/`subtree`/`turnFrame`/`rideHalvesOf` 等 16 个全放行。本轮不猜，改成先数：新增 `Damage 调用: <名字>×<次数>` 行，下次飞行日志直接给出谁在拆件。
+- **日志读数**：`油` 写入 213,268 是整场会话累计（志页只在打开时 dump，本份只有 22 条 dump）；单条状态行增量约 40 次/秒，与上一份一致。
+- **验证**：`selfblox.lua` 366,527 B，SHA-256 `07356aa5066d024a9f86ccdcb997ad2024f64ee00074136c140585e6e43d3cec`；`compilecheck` 三档、`flight` 162/27（基线同批）、`moc` 43/0、`log` 40/0、`layout` OK、`weap` 8 FAIL（基线同批）。
+
 - **回滚上一轮「不损坏」改动**：落地留 12 秒零件补丁 + 拦 `tear` 都没有真机证据，主人实测更糟，`git revert b70e290`（`7030b1c`）。状态板写明「没通」，判据改用游戏自己的 `PlaneFlightHud.DamageCard`（真机在 `飞机不损坏=true` 时写着 `DESTROYED` / `ON FIRE` / `56 more parts`）。
 - **不损坏为什么没通（日志原句）**：拦截按函数名，`Damage` 模块里 `tearOf`/`successor`/`wentWith` 都不含 hit/damage/lose → `放行 tearOf(table)`；四次 `DESTROYED` 全在「未飞」那一秒，因为零件补丁（CanQuery=false）在 `airborne` 变 false 时就还原。
 - **RCS 一直录着**：`RCS 液位: holds(RCS)=810 holds(rcsFuel)=810` 698 条、`RCS 探针` 7 组（`capacity(rcs)=688.5`、`usable(rcs)=true`）；游戏自己调 `contents("RCS")` 返回 `key="liquid"` → RCS 就是 liquid，钉 liquid 即钉 RCS；`systems()/litres()` 报 `Fuel:144`/`Fuel:123` 错，是探针取不到，不是没录。

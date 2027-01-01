@@ -8,7 +8,7 @@
 | 绑活表 | `pbind` / 按住类飞行钮 | `活表=0张 (候选 0 / 扫描 0)`，`状态表镜像: 暂无` | 未验 | 全程没认出活表；`后台绑活表=false`，用户没开 |
 | 高机动 | `pmaneuver` | `高机动=关` 全程 | 未验 | 没开过 |
 | 无限油 | `pfuel`(补满) / `pfuelHold`(不扣) | `油=fill`；`存档表加油` 292→863 处；钉数 1/2/3/4 = 681/681/462/189 次；RCS 已录：`RCS 液位: holds(RCS)=810 holds(rcsFuel)=810` 698 条、`RCS 探针` 7 组（`capacity(rcs)=688.5`、`usable(rcs)=true`），游戏自己调 `contents("RCS")` 返回 `key="liquid"` → RCS 就是 liquid；**写入量 26 分钟 60,170 次（约 38 次/秒，省 19,556）**，每颗钉每帧现建闭包 → 已换共享壳 `fuelGet/fuelSet`，每帧分配 0 | 通（补满在跑） | ①`systems()`/`litres()` 报 `Fuel:144`/`Fuel:123` 错，这两项探针取不到 ②补油频率卡在 0.02% 死区（测试 A15 钉死），要再降写入得先改口径 |
-| 不损坏 | `pguard` | **没通**。游戏自己的损坏卡片 `PlaneFlightHud.DamageCard` 在 `飞机不损坏=true` 时写着 `DESTROYED` / `ON FIRE` / `56 more parts`：08:34:48（未飞）33 more、08:39:08（未飞）31 more + 火×2、08:40:52（飞行）31 more、08:47:17（未飞）53 more、08:59:08（飞行）56 more；钩子 48 全程不掉，只拦下 `holes×108 lose×29`，放行 404,854 | 没通 | ①拦截靠函数名，`tearOf`/`successor`/`wentWith` 不在名单（日志原句 `放行 tearOf(table)`）②零件补丁在 `airborne=false` 那一刻还原，四次 DESTROYED 全在「未飞」时刻 ③上轮「落地留 12 秒 + 拦 tear」没有真机证据、主人反馈更糟，已 `git revert b70e290`（`7030b1c`） |
+| 不损坏 | `pguard` | **没通**，而且在地面上也乱拦。第三份日志（26.12.20.3.179，09:11，22 条 dump）**30 秒全在「未飞」却拦了 12,826 次**（`holes×12,749 lose×87`）——钩子落地后不拆，拦的动作却没有飞行判断；`mods` 探针列出 `Damage` 一共 21 个函数，拦截名单只盖到 5 个（breaks/hit/holes/lose/tearOf），`successor`/`wentWith`/`rehang`/`subtree`/`turnFrame` 全放行 | 没通 | ①本轮加了飞行门 `guardLive()`：`gWasFlying` 或存档 `airborne=true` 才拦 ②加了 `Damage 调用:` 计数行，下一份日志直接看谁在拆件 |
 | 飞行增强位移 | `paccel` 等按住钮 | `按住加速=false` 全程 | 未验 | 没按过 |
 | 志页（KB / 录制 / 写入） | `logint` / `rec` / `logwrite` | 第二份日志 `可见true 内容高52.0` × 822 = 两行（KB + 录制）；`写入 覆盖/追加` 藏掉后新会话只能覆盖，旧 49,937 行被冲成 395 行 → 已放回，现在三行 | 通 | 无 |
 
