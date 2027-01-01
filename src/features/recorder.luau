@@ -281,7 +281,7 @@ local function installRecorder(C) -- ═════════ 志: 统一长�
 		onerr = function(err) say("log_status", `记录出错 (下一轮再试): {tostring(err)}`) end }
 	feature{ group = "录制", hidden = true, key = "logdetail", save = "logdetail", label = "录明细", set = function(v) if v then table.clear(lastDump) end end }
 	feature{ group = "录制", hidden = true, key = "logslice", save = "logslice", def = true, label = "25MB切片" }
-	feature{ group = "录制", hidden = true, kind = "cycle", key = "logwrite", save = "logwrite", def = "overwrite", label = "日志写入",
+	feature{ group = "录制", kind = "cycle", key = "logwrite", save = "logwrite", def = "overwrite", label = "日志写入",
 		cycle = { "overwrite", "append" }, text = { overwrite = "写入 覆盖", append = "写入 追加" },
 		set = function(v) inited = false; count, written, sliceIdx = 0, 0, 0; if v == "append" then cleanupStatus = "追加模式待启动" else cleanupStatus = "覆盖模式待启动" end end }
 	-- 录制相关的控件全在这一页: 下面这些原来在 机 / 枪 页, 函数还在各自的块里, 通过 logFns 调

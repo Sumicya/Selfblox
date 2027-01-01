@@ -175,10 +175,12 @@ for _,key in ipairs({"pmaneuver:toggle","oil:cycle","pguard:toggle"}) do
 end
 assert(found["pmYawL:hold"]==nil and found["pmPitchUp:hold"]==nil and found["pmanrate:num"]==nil)
 assert(found["carmode:cycle"] and found["oil:cycle"])
-assert(not found["logwrite:cycle"] and not found["logint:num"] and not found["logdetail:toggle"] and not found["logslice:toggle"] and not found["wdiag:toggle"], "志页控件全隐藏")
+assert(not found["logint:num"] and not found["logdetail:toggle"] and not found["logslice:toggle"] and not found["wdiag:toggle"], "志页调试控件隐藏")
 assert(found["log_status:text"], "志页只留 KB 状态行")
 local rb = assert(found["rec:toggle"], "录制按钮还在")
 assert(rb[2] == 1/3, "录制按钮标准 1/3 行")
+local lw = assert(found["logwrite:cycle"], "写入 覆盖/追加 按钮还在 (藏了就没法追加)")
+assert(lw[2] == 1/3, "写入按钮标准 1/3 行")
 assert(not found["clipmode:cycle"] and not found["carclip:toggle"])
 assert(pages.gun and not pages.aim and not pages.grab and not pages.hud and #FAILED==0)
 assert(pages.gun.Parent==scroll)

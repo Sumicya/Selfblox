@@ -153,6 +153,8 @@ do
 	check("C1 录制: 志页只留 KB 行和这个按钮, 默认就开着, every = max(0.2, 间隔)", rec.hidden == nil and rec.save == "rec" and rec.def == true and rec.every() == 0.2, rec.every())
 	S.logint = 7; check("C2 录制: 间隔 7 秒时 every = 7", rec.every() == 7)
 	check("C3 录明细 / 25MB切片: 存盘键还在, 但志页不再露控件 (hidden), 25MB切片默认开", ld.save == "logdetail" and ls.save == "logslice" and ls.def == true and ld.hidden == true and ls.hidden == true)
+	local lw = feat("日志写入")
+	check("C3b 写入 覆盖/追加: 志页露着 (藏了就没法追加)", lw ~= nil and lw.hidden == nil and lw.save == "logwrite" and lw.kind == "cycle")
 	take()
 	rec.loop()
 	local txt = files["Selfblox_log.txt"] or ""
