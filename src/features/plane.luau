@@ -1615,7 +1615,20 @@ local nKey, nVal, exVal, candList = 0, 0, nil, {}
 		-- 真机 mods 探针列出的 Damage 21 个函数: 只数这些被调了多少次 (拦不拦另说), 下一份日志就能看出到底谁在拆件, 不用再猜名字
 		local D_NAMES = {} for n in ("breaks carry distance halvesOf hit holes index lose match modules pose posed rehang rideHalvesOf subtree successor swingRideOf tearOf turnFrame turnsOf wentWith"):gmatch("%S+") do D_NAMES[n] = true end
 		local gDmgN, gDmgO = {}, {}
-		local function guardLive() return gWasFlying or (snap ~= nil and snap.airborne == true) end
+		local gStuckRel, gLastMove, gLastPos = 0, 0, nil -- 卡住放行: 自机 4 秒没动就暂停拦截 5 秒, 让游戏自己把卡住的飞机弄出来 (机头撞地卡死)
+		local function guardBlocking() return F.pguard and os.clock() > gStuckRel end -- 拦截总闸: 卡住期间一律放行
+		local function trackStuck() -- 每 0.5 秒调: 用 ★我 那架的 ref 零件位置判断「动没动」
+			local rp
+			for _, pl in ipairs(planes) do if pl.mine and pl.ref and pl.ref.Parent then rp = pl.ref; break end end
+			if not rp then return end
+			local ok, pos = pcall(function() return rp.Position end)
+			if not ok then return end
+			if not gLastPos or (pos - gLastPos).Magnitude > 2 then gLastPos, gLastMove = pos, os.clock() end
+			if F.pguard and os.clock() - gLastMove > 4 and os.clock() > gStuckRel then
+				gStuckRel = os.clock() + 5
+				gNote("卡住 >4 秒: 放行 5 秒让游戏自己恢复 (机头/机身撞地卡死)")
+			end
+		end
 	local gHooks, gNotes, gSeen, gSeenP, gBlocked, gPassed, gParts, gAt, gWrapped, gSeenK, gStoreN, gOff = {}, {}, {}, {}, 0, 0, setmetatable({}, { __mode = "k" }), -1e9, setmetatable({}, { __mode = "k" }), {}, 0, 0
 	local wCnt, wOrd = {}, {} -- Wreck 调用: {次数, 拦下, 首参类型}; 撞地/坠毁走这里, 不拦就一直坠毁
 		guardWake = function() if F.pguard then gAt = -1e9; if #gHooks == 0 then gReAt = -1e9 end end end -- 第一次收到飞行存档就装, 不再等 10 秒那一档
@@ -1678,7 +1691,7 @@ local nKey, nVal, exVal, candList = 0, 0, nil, {}
 			table.sort(out)
 			return table.concat(out, ",")
 		end
-		local function mine(a) -- 首参所有权: 有界递归追踪机架表里的零件与 owner; 不完整时保守拦截
+		local function mine(a) -- 首参所有权: 有界递归追踪机架表里的零件与 owner; 不完整时返 nil(不明)=放行; 只有能追到自机零件/owner 才拦
 			if typeof(a) == "Instance" then return which(a) ~= 0 end
 			if type(a) ~= "table" then return true end
 			local stack, seen = { { t = a, d = 0 } }, {}
@@ -1725,7 +1738,7 @@ local nKey, nVal, exVal, candList = 0, 0, nil, {}
 			if other and complete then return false end
 			local ok, ks = pcall(keysOf, a)
 			if ok and not gSeenK[ks] then gSeenK[ks] = true; gNote(`认不出首参(表): {ks}{not complete and " (扫描到上限)" or ""}`) end
-			return true
+			return nil -- 不明: 放行 (以前这里返 true, 机库里 30 秒误拦 12826 次就是它)
 		end
 		local function wrap(t, depth, hk, names) -- 表里的函数换成带开关的壳 (子表 / 元表 __index 也换; 工厂返回的表由 call 接着换)
 			if gWrapped[t] then return end
@@ -1746,7 +1759,7 @@ local nKey, nVal, exVal, candList = 0, 0, nil, {}
 						return table.unpack(rs, 1, rs.n)
 					end
 					local h = clo(function(...)
-						if F.pguard and guardLive() then
+						if guardBlocking() then -- 不再要求在天上: 真机反馈「地上撞一下机翼就碎」= 地面完全没保护; 归属判定用 which()==1 (明确是自机), 不再靠保守 true
 						local dc = D_NAMES[n] and (gDmgN[n] or 0); if dc then if dc == 0 then gDmgO[#gDmgO + 1] = n end; gDmgN[n] = dc + 1 end
 							local owner = if hit then mine((...)) else false
 							if not hit or owner ~= true then
@@ -1805,7 +1818,7 @@ local nKey, nVal, exVal, candList = 0, 0, nil, {}
 						rec[1] += 1
 						local first = select(1, ...)
 						rec[3] = typeof(first)
-						if F.pguard and flying() and mine(first) then
+						if guardBlocking() and mine(first) == true then
 							rec[2] += 1
 							if rec[2] == 1 then gNote(`拦 Wreck.{name}({rec[3]}) -- 撞地/坠毁入口被吞掉`) end
 							return nil
@@ -2311,6 +2324,7 @@ local function setGuard(v)
 	feature{ kind = "tick", tick = function(dt)
 		local fok = pcall(flyTick) -- 154 飞测采样/汇报: 出错就作废本轮, 不影响飞行增强
 		if not statAt or os.clock() - statAt > 0.5 then
+				pcall(trackStuck)
 			statAt = os.clock()
 			local w = W.plane_status
 			if w and w.Parent then w.Text = if F.pguard then `机 {#planes} · 不损坏 开 · 拦 {guardStat.b} / 放 {guardStat.p} · {guardStat.s}` else `机 {#planes} · 不损坏 关` end
