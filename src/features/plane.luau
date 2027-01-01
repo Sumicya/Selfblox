@@ -2056,6 +2056,11 @@ local function setGuard(v)
 				local inL, inO = 0, 0
 				for _, e in ipairs(fuel) do local v = rawget(e.t, e.k); if type(v) == "number" then oSum += v; if e.kind == "liquid" then inL += v else inO += v end end end
 				L[#L + 1] = `-- 质量: 装配体={mOwn > 0 and string.format("%.0f", mOwn) or "未知"} 钉住油合计={string.format("%.0f", oSum)} (液 {string.format("%.0f", inL)} / 氧 {string.format("%.0f", inO)}) 钉 {#fuel} 颗`
+				do -- 能力清单: 依赖缺失的读数一律标 缺(依赖:x), 不用 —/0.0 冒充 (PlayerModule 缺失曾让一整块功能安静死掉 690 次)
+					local function cap(n) local ok, v = pcall(function() return _G[n] end); return ok and v ~= nil end
+					local ps = Players and Players.LocalPlayer and Players.LocalPlayer:FindFirstChild("PlayerScripts")
+					L[#L + 1] = `-- 能力: getgc={cap("getgc") and "有" or "无"} getconnections={cap("getconnections") and "有" or "无"} getconstants={(cap("getconstants") or (debug and debug.getconstants)) and "有" or "无"} sethidden={cap("sethiddenproperty") and "有" or "无"} PlayerModule={ps and ps:FindFirstChild("PlayerModule") and "有" or "无"}`
+				end
 			end
 			if c then
 				local gb, gp = geoAtt(c.r, c.x, c.y, c.z)

@@ -657,7 +657,8 @@ local function installPlaneWeapons(P) -- ═════════ 武: 无限
 			if not getgc then return nil, "没 getgc" end
 			local ok, gc = pcall(getgc, true)
 			if not ok or type(gc) ~= "table" then return nil, "getgc 不可用" end
-			local hits, t0, n = {}, os.clock(), 0
+			local hits, onlyR, rSample = {}, {}, nil -- onlyR: 只认 rearmed 的函数 (兜底); rSample: 它们认的别的常量样本
+			local t0, n = os.clock(), 0
 			for k, v in pairs(gc) do
 				local f = type(v) == "function" and v or (type(k) == "function" and k or nil)
 				if f then
@@ -672,12 +673,22 @@ local function installPlaneWeapons(P) -- ═════════ 武: 无限
 						if hasR and hasW then
 							hits[#hits + 1] = f
 							if #hits >= 3 then break end
+						elseif hasR then
+							onlyR[#onlyR + 1] = f -- 只认 rearmed、不认开火动词: 兜底用, 并记下它认的别的常量
+							if #onlyR >= 3 and not rSample then
+								local o = {}
+								for _, c in pairs(cs) do if type(c) == "string" and #o < 6 then o[#o + 1] = c end end
+								rSample = table.concat(o, "/")
+							end
 						end
 					end
 				end
 				if n % 256 == 0 and os.clock() - t0 > 0.12 then break end -- 手机上别卡死: 最多扫 0.12 秒
 			end
-			if #hits == 0 then return nil, `没找到 rearmed 处理 (扫 {n} 个函数)` end
+			if #hits == 0 then
+				if #onlyR > 0 then return onlyR, nil, `兜底: 只认 rearmed 的 {#onlyR} 个 (别的常量 {tostring(rSample)})` end -- 判据放宽到「认 rearmed」: 先能用, 原因写进日志
+				return nil, `没找到 rearmed 处理 (扫 {n} 个函数, 认得 rearmed 的 {#onlyR} 个)`
+			end
 			return hits
 		end
 		replayRearm = function() -- 把游戏自己的 "rearmed" 处理函数按 (me.UserId, true) 重放一遍: 服务器广播「谁补弹了」时, 客户端跑的就是它
