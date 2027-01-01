@@ -604,7 +604,8 @@ do
 	local stG = Cg.W.saveState()
 	stG.tanks["wing:1"][1] = capG * 0.5
 	Cg.invoke("flight", "save", { state = stG, plane = "Trainer copy 2", slot = 12 })
-	check("A31 存档表直接加油: 钩子把要发出去的 state.tanks 抬到容量", math.abs(stG.tanks["wing:1"][1] - capG) <= 1e-6, `{stG.tanks["wing:1"][1]} vs {capG}`)
+	-- 语义改了: 只抬到「这份存档里见过的最高液位」, 不抬到表上的容量。真机 wing:1 表容量 49804, 存档液位一直在 499 上下, 按容量补 = 油量翻 100 倍, 质量一边倒, 飞机直接倒。
+	check("A31 存档表加油: 只抬到见过的最高液位, 不按表容量 (按容量补会把油量放大到质量一边倒)", math.abs(stG.tanks["wing:1"][1] - capG * 0.5) <= 1e-6 and stG.tanks["wing:1"][1] < capG - 1e-6, `{stG.tanks["wing:1"][1]} vs 见过 {capG * 0.5} / 容量 {capG}`)
 end
 do
 	local Ci = newCase({ throttle = 0 })

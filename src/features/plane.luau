@@ -348,7 +348,7 @@ local function installPlane(C) -- ═════════ 机: Wing It 全�
 	local heldMeta = setmetatable({}, { __mode = "k" }) -- 只撤销仍由本模块持有的元表, 不覆盖游戏后续安装的元表
 	local holdDenied = 0 -- 不扣: 游戏往小里写被挡下的次数 (真机日志里 >0 才证明接管真的在拦)
 	local TANK_STEP, TANK_BUDGET, TANK_EVERY, TANK_RETRY, TANK_RETRY_MAX = 4096, 0.001, 180, 15, 120 -- GC 候选扫描每帧最多约 1ms; 常规重扫 180 秒, 无新候选时按 15→30→60→120 秒退避
-	local tankSave = { max = {}, hold = {}, cap = {}, capOx = {}, orig = {}, n = 0, ex = nil } -- 存档表直接加油: 容量(钉上时记)/本次见过最大值/开启那刻的油量
+	local tankSave = { max = {}, hold = {}, cap = {}, capOx = {}, orig = {}, see = {}, n = 0, ex = nil } -- 存档表直接加油: 容量(钉上时记)/本次见过最大值/开启那刻的油量
 	local tankMissing, tankAll = 0, 0 -- 存档里几个油箱没认出来 / 一共几个
 	local gPartialOnce = false
 	local tankDiag = "" -- 上次打印过的油箱明细, 变了才再写
@@ -1125,17 +1125,27 @@ local nKey, nVal, exVal, candList = 0, 0, nil, {}
 				local did = 0
 				for name, t in pairs(s.tanks) do
 					if type(t) == "table" and type(t[1]) == "number" then
+						local see = tankSave.see[name]
+						if not see or t[1] > see then see = t[1]; tankSave.see[name] = see end -- 这份存档里见过的最高液位: 补满只补到它, 不补到表上的容量
 						local mx = tankSave.max[name]
 						if t[1] > 0 and (not mx or t[1] > mx) then mx = t[1]; tankSave.max[name] = mx end -- 空箱子第一次见到时别把 0 当容量, 否则这只永远补不上、又跟对面配不平
 						if not tankSave.hold[name] then tankSave.hold[name] = t[1] end
 						tankSave.orig[name] = { t[1], t[2] }
-						local target = F.pfuelHold and tankSave.hold[name] or (tankSave.cap[name] or ((mx and mx > 0) and mx or nil)) -- 容量未知(0)就别写, 写 0 等于把这只留空
+						local capT = tankSave.cap[name] or ((mx and mx > 0) and mx or nil)
+						-- 表容量只在跟存档见过的最高液位同一量级时才采用: 真机 wing:1 表容量 49804, 存档液位一直在 499 上下, 按容量补 = 油量翻 100 倍, 质量一边倒, 飞机直接倒. 容量是猜的, 见过的是事实.
+						if capT and see and see > 0 and capT > see then -- 补满只补到「这份存档里见过的最高液位」: 表容量(49804)比见过的(499.5)大 100 倍, 按容量补 = 油量翻 100 倍, 质量一边倒, 飞机直接倒
+							if not tankSave.capWarn then tankSave.capWarn = true; notes[#notes + 1] = `补满: {tostring(name)} 表容量 {string.format("%.4g", capT)} 与存档液位 {string.format("%.4g", see)} 差太多, 不采用 (按见过的最高液位补)` end
+							capT = see
+						end
+						local target = F.pfuelHold and tankSave.hold[name] or capT
 						if target and t[1] < target - 0.05 then
 							if not tankSave.ex then tankSave.ex = `{tostring(name)} {string.format("%.4g", t[1])}→{string.format("%.4g", target)}` end
 							t[1] = target
 							did += 1
 						end
 						local oc = tankSave.capOx[name]
+						local osee = tankSave.see[name]
+						if oc and osee and osee > 0 and oc > osee then oc = osee end
 						if oc and type(t[2]) == "number" and t[2] < oc - 0.05 then t[2] = oc; did += 1 end
 					end
 				end
