@@ -12,6 +12,14 @@
 | 飞行增强位移 | `paccel` 等按住钮 | `按住加速=false` 全程 | 未验 | 没按过 |
 | 志页（KB + 录制） | `logint` / `rec` | `log ... 可见true 内容高52.0` × 822（两行高），`录制=true`、`logint=1`、`切片=true`、`logwrite=overwrite` | 通 | 无 |
 
+## 志页控件清单（2026-01-01）
+
+可见：`log_status`(KB 行) / `rec`(录制) / `logwrite`(写入 覆盖·追加)。
+隐藏：`logint`(间隔) / `logdetail`(录明细) / `logslice`(25MB切片) / `wdiag`(武器探针)。
+
+判据：`hidden` 只允许用于「设了就基本不用再动」的参数；凡是决定「这份日志会不会丢」的开关（录制、覆盖/追加）必须可见。
+检查命令：`grep -c 'hidden = true' src/features/recorder.luau` → 期望 4；`grep -c 'key = "logwrite", save = "logwrite"' src/features/recorder.luau` → 期望 1（该行不带 hidden）。
+
 ## 判定口径
 
 - 「证据」只写真机状态行里能读到的数字，不写推断。
